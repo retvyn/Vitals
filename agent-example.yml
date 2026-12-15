@@ -1,0 +1,45 @@
+# Vitals Agent Docker Compose 示例配置（仅适用于 Linux Docker 宿主机）
+# 其他系统请使用一键脚本：Linux / macOS 用 scripts/one-click.sh，Windows 用 scripts/one-click.ps1
+#
+# 修改下方 VITALS_SERVER_URL 与 VITALS_AGENT_TOKEN 后启动：
+#   docker compose -f agent-example.yml up -d
+
+services:
+  vitals-agent:
+    image: ghcr.io/retvyn/vitals-agent:latest
+    container_name: vitals-agent
+    restart: always
+    network_mode: "host"
+    pid: "host"
+
+    environment:
+      # 服务端接入地址（单端口部署通常为 25012；若服务端开启了 VITALS_SPLIT_PORT=true，请改为 25013）
+      VITALS_SERVER_URL: "http://YOUR_SERVER_IP:25012"
+
+      # 接入令牌或节点专属令牌（在管理后台「节点管理 → 接入 Agent」获取）
+      VITALS_AGENT_TOKEN: "YOUR_AGENT_TOKEN"
+
+      # 容器时区（默认 UTC；国内建议取消注释设为 Asia/Shanghai）
+      # TZ: "Asia/Shanghai"
+
+      # 固定节点 ID（可选；默认基于宿主机指纹自动派生稳定 UUID，重装系统迁移时填入原 Node ID 即可恢复历史数据）
+      # VITALS_NODE_ID: "YOUR_NODE_ID"
+
+      # 指标采样与上报周期（默认 "1s"）
+      # VITALS_INTERVAL: "1s"
+
+      # 指定流量统计网卡，多个用逗号分隔（默认自动过滤虚拟网卡并识别主网卡）
+      # VITALS_NET_IFACE: "eth0,ens3"
+
+      # 是否允许服务端下发内网/保留网段的探测目标（默认 "false"；仅受控内网探测需要时设为 "true"）
+      # VITALS_ALLOW_PRIVATE_REMOTE_TESTS: "false"
+
+      # 远程更新开关（默认 "0" 允许容器内原地热更新；设为 "1" 可彻底禁止远程更新）
+      # VITALS_DISABLE_UPDATE: "0"
+
+    volumes:
+      # 宿主机只读挂载（默认纯只读采集，rslave 用于感知宿主机动态挂载分区；策略下发仅驻留内存，仅容器内自更新时写入 /app）
+      - /:/host:ro,rslave
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /etc:/host/etc:ro

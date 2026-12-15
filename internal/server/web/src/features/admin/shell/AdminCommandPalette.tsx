@@ -1,0 +1,270 @@
+import { useEffect, useMemo } from "react";
+import {
+  ArrowUpRight,
+  Download,
+  Languages,
+  LogOut,
+  Monitor,
+  Moon,
+  Server,
+  Sun,
+} from "lucide-react";
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from "@/components/ui/command";
+import { publicMonitorPath } from "@/lib/api";
+import { resolveNodeId, resolveNodeName } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+import { useTheme } from "@/lib/theme";
+import type { AdminPage, NodeView } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { ADMIN_NAV_ITEMS } from "./admin-nav";
+
+export interface AdminCommandPaletteProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  nodes: NodeView[];
+  onNavigate: (page: AdminPage, section?: string | null) => void;
+  onExportConfig: () => Promise<void>;
+  onRequestLogout: () => void;
+}
+
+function normalizeIsoCode(region?: string | null): string {
+  const code = String(region || "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : "";
+}
+
+export function AdminCommandPalette({
+  open,
+  onOpenChange,
+  nodes,
+  onNavigate,
+  onExportConfig,
+  onRequestLogout,
+}: AdminCommandPaletteProps) {
+  const { locale, toggleLocale, t } = useI18n();
+  const { mode, setMode } = useTheme();
+  const isEn = locale === "en-US";
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        onOpenChange(!open);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onOpenChange]);
+
+  const pageEntries = useMemo(() => {
+    const items: Array<{
+      key: string;
+      page: AdminPage;
+      section: string | null;
+      label: string;
+      keywords: string;
+      icon: (typeof ADMIN_NAV_ITEMS)[number]["icon"];
+    }> = [];
+    for (const item of ADMIN_NAV_ITEMS) {
+      const baseLabel = t(item.labelKey);
+      items.push({
+        key: item.id,
+        page: item.id,
+        section: item.children?.[0]?.id ?? null,
+        label: baseLabel,
+        keywords: `${item.id} ${item.shortEn} ${item.shortZh} ${baseLabel}`,
+        icon: item.icon,
+      });
+      for (const child of item.children ?? []) {
+        const childLabel = !isEn && child.shortZh ? child.shortZh : t(child.labelKey);
+        items.push({
+          key: `${item.id}:${child.id}`,
+          page: item.id,
+          section: child.id,
+          label: `${baseLabel} / ${childLabel}`,
+          keywords: `${item.id} ${child.id} ${baseLabel} ${childLabel}`,
+          icon: item.icon,
+        });
+      }
+    }
+    return items;
+  }, [isEn, t]);
+
+  const runAndClose = (action: () => void) => {
+    onOpenChange(false);
+    action();
+  };
+
+  return (
+    <CommandDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("admin.commandPalette")}
+      description={t("admin.commandPlaceholder")}
+      className="geist-card max-w-xl"
+    >
+      <Command>
+        <CommandInput placeholder={t("admin.commandPlaceholder")} />
+        <CommandList className="max-h-80">
+          <CommandEmpty className="font-mono text-xs">{t("common.noResults")}</CommandEmpty>
+
+          <CommandGroup heading={isEn ? "Pages" : "页面导航"}>
+            {pageEntries.map((entry) => {
+              const Icon = entry.icon;
+              return (
+                <CommandItem
+                  key={entry.key}
+                  value={entry.keywords}
+                  onSelect={() => runAndClose(() => onNavigate(entry.page, entry.section))}
+                >
+                  <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                  <span className="truncate">{entry.label}</span>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+
+          {nodes.length > 0 ? (
+            <>
+              <CommandSeparator />
+              <CommandGroup heading={isEn ? "Nodes" : t("admin.nav.servers")}>
+                {nodes.map((node) => {
+                  const id = resolveNodeId(node);
+                  const name = resolveNodeName(node);
+                  const ip = node.stats.public_ipv4 || node.stats.public_ipv6 || "";
+                  const iso = normalizeIsoCode(node.region);
+                  const online = node.status === "online";
+                  return (
+                    <CommandItem
+                      key={id}
+                      value={`${name} ${id} ${ip} ${node.stats.hostname || ""} ${iso} ${(node.groups || []).join(" ")}`}
+                      onSelect={() =>
+                        runAndClose(() => {
+                          onNavigate("servers", null);
+                          window.dispatchEvent(
+                            new CustomEvent("cm:select-node", { detail: { nodeId: id } }),
+                          );
+                        })
+                      }
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "size-1.5 shrink-0 rounded-full",
+                          online ? "bg-[var(--ink-terminal)]" : "bg-[#ff1744]",
+                        )}
+                      />
+                      <Server aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                      {iso ? (
+                        <span className="rounded-[2px] px-1 py-px font-mono text-[10px] tracking-[0.04em] text-muted-foreground shadow-[var(--geist-shadow-subtle-2)]">
+                          {iso}
+                        </span>
+                      ) : null}
+                      <span className="truncate">{name}</span>
+                      {ip ? (
+                        <CommandShortcut className="font-mono tabular-nums">{ip}</CommandShortcut>
+                      ) : null}
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            </>
+          ) : null}
+
+          <CommandSeparator />
+
+          <CommandGroup heading={isEn ? "Actions" : t("admin.dashboard.quickActions")}>
+            <CommandItem
+              value={`theme paper light ${t("theme.light")} ${t("theme.paper")}`}
+              onSelect={() => runAndClose(() => setMode("light"))}
+            >
+              <Sun aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <span>
+                {t("theme.label")}: {t("theme.paper")}
+              </span>
+              {mode === "light" ? (
+                <CommandShortcut className="text-[var(--ink-terminal)]">✓</CommandShortcut>
+              ) : null}
+            </CommandItem>
+            <CommandItem
+              value={`theme carbon dark ${t("theme.dark")} ${t("theme.carbon")}`}
+              onSelect={() => runAndClose(() => setMode("dark"))}
+            >
+              <Moon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <span>
+                {t("theme.label")}: {t("theme.carbon")}
+              </span>
+              {mode === "dark" ? (
+                <CommandShortcut className="text-[var(--ink-terminal)]">✓</CommandShortcut>
+              ) : null}
+            </CommandItem>
+            <CommandItem
+              value={`theme auto system ${t("theme.auto")}`}
+              onSelect={() => runAndClose(() => setMode("auto"))}
+            >
+              <Monitor aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <span>
+                {t("theme.label")}: {t("theme.auto")}
+              </span>
+              {mode === "auto" ? (
+                <CommandShortcut className="text-[var(--ink-terminal)]">✓</CommandShortcut>
+              ) : null}
+            </CommandItem>
+            <CommandItem
+              value={`language locale ${t("locale.label")} zh en`}
+              onSelect={() => runAndClose(() => toggleLocale())}
+            >
+              <Languages aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <span>
+                {t("locale.label")}: {locale === "zh-CN" ? t("locale.enUS") : t("locale.zhCN")}
+              </span>
+              <CommandShortcut>{locale === "zh-CN" ? "EN" : "中"}</CommandShortcut>
+            </CommandItem>
+            <CommandItem
+              value={`public monitor status page ${t("admin.openPublic")}`}
+              onSelect={() =>
+                runAndClose(() => {
+                  window.open(publicMonitorPath(), "_blank", "noopener,noreferrer");
+                })
+              }
+            >
+              <ArrowUpRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <span>{t("admin.openPublic")}</span>
+              <CommandShortcut>↗</CommandShortcut>
+            </CommandItem>
+            <CommandItem
+              value={`export config backup json ${t("common.export")}`}
+              onSelect={() =>
+                runAndClose(() => {
+                  void onExportConfig();
+                })
+              }
+            >
+              <Download aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <span>
+                {t("common.export")} · {t("admin.settings.backup")}
+              </span>
+              <CommandShortcut>JSON</CommandShortcut>
+            </CommandItem>
+            <CommandItem
+              value={`logout sign out ${t("admin.logout")}`}
+              onSelect={() => runAndClose(() => onRequestLogout())}
+            >
+              <LogOut aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <span>{t("admin.logout")}</span>
+            </CommandItem>
+          </CommandGroup>
+        </CommandList>
+      </Command>
+    </CommandDialog>
+  );
+}

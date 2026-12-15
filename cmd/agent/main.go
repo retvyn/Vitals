@@ -1,0 +1,61 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"strings"
+	"time"
+
+	"vitals/internal/agent"
+	"vitals/internal/cmdutil"
+	"vitals/internal/updater"
+)
+
+var Version, Commit, BuildTime = "dev", "none", "unknown"
+
+func main() {
+	if updater.MaybeRunWindowsRestartHelper() {
+		return
+	}
+	var cfg agent.Config
+	showVersion := flag.Bool("version", false, "输出版本信息")
+	flag.StringVar(&cfg.ServerURL, "server-url", cmdutil.EnvOrDefault("VITALS_SERVER_URL", ""), "Agent 接入地址（public 入口）")
+	flag.DurationVar(&cfg.Interval, "interval", cmdutil.EnvDuration("VITALS_INTERVAL", time.Second), "采样间隔")
+	nodeID := flag.String("node-id", cmdutil.EnvOrDefault("VITALS_NODE_ID", ""), "节点 ID")
+	flag.StringVar(&cfg.AgentToken, "agent-token", cmdutil.EnvOrDefault("VITALS_AGENT_TOKEN", ""), "Agent Token")
+	flag.BoolVar(&cfg.DisableUpdate, "disable-update", cmdutil.EnvBool("VITALS_DISABLE_UPDATE", false), "禁用服务端下发的 Agent 远程更新")
+	flag.BoolVar(&cfg.AllowPrivateRemoteTests, "allow-private-remote-tests", cmdutil.EnvBool("VITALS_ALLOW_PRIVATE_REMOTE_TESTS", false), "允许服务端下发内网网络测试目标")
+	netIface := flag.String("net-iface", cmdutil.EnvOrDefault("VITALS_NET_IFACE", ""), "采集指定网卡(逗号分隔)")
+	flag.Parse()
+	cfg.AgentVersion = updater.ResolveRuntimeVersion(Version, os.Getenv("VITALS_VERSION"))
+	if *showVersion {
+		fmt.Printf("Vitals Agent %s (commit %s, build %s)\n", cfg.AgentVersion, updater.ResolveRuntimeCommit(Commit, os.Getenv("VITALS_COMMIT")), BuildTime)
+		return
+	}
+	if strings.TrimSpace(cfg.ServerURL) == "" {
+		log.Fatal("必须指定 Agent 接入地址: -server-url 或 VITALS_SERVER_URL")
+	}
+	if err := cmdutil.ValidateHTTPURL(cfg.ServerURL); err != nil {
+		log.Fatalf("-server-url / VITALS_SERVER_URL 配置无效 (%q): %v", cfg.ServerURL, err)
+	}
+	const minAgentInterval = 200 * time.Millisecond
+	if err := cmdutil.ValidateMinDuration("interval", cfg.Interval, minAgentInterval); err != nil {
+		log.Fatalf("采样间隔配置无效: %v", err)
+	}
+	isDocker := updater.DetectDeployMode() == updater.DeployModeDocker
+	if isDocker {
+		cfg.HostRoot = "/host"
+	}
+	var err error
+	if cfg.NodeID, err = agent.ResolveOrCreateNodeIDWithOptions(agent.NodeIDOptions{Explicit: *nodeID, IsDocker: isDocker, HostRoot: cfg.HostRoot}); err != nil {
+		log.Fatalf("初始化节点 ID 失败: %v", err)
+	}
+	cfg.NetIfaces = cmdutil.ParseCommaList(*netIface)
+	run := func(ctx context.Context) error { return agent.Run(ctx, cfg) }
+	cmdutil.RunApp(func() (bool, error) {
+		return maybeRunWindowsService("VitalsAgent", "Agent ", 20*time.Second, run)
+	}, run, true, "Agent 服务启动失败: %v", "Agent 运行失败: %v")
+}

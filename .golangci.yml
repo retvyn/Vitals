@@ -1,0 +1,138 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - govet
+    - errcheck
+    - staticcheck
+    - unused
+    - ineffassign
+    - bodyclose
+    - errorlint
+    - exhaustive
+    - unparam
+    - unconvert
+    - copyloopvar
+    - depguard
+    - gosec
+
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (io.ReadCloser).Close
+        - (*os.File).Close
+        - (net.Conn).Close
+        - (github.com/prometheus/prometheus/storage.Querier).Close
+        - (*vitals/internal/agent.controlPlaneTransport).Close
+
+    staticcheck:
+      checks:
+        - all
+        - -ST1000
+        - -ST1003
+        - -ST1005
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        - -ST1023
+        - -QF*
+
+    exhaustive:
+      default-signifies-exhaustive: true
+
+    gosec:
+      excludes:
+        - G101 # Env var name / test token false positives
+        - G104 # Covered by errcheck
+        - G115 # Noisy numeric narrowing in metrics/codec/history
+        - G124 # Dynamic Secure cookie flag supports LAN HTTP + HTTPS reverse proxy
+        - G204 # Intentional system binaries (ping, smartctl, lsblk, exec)
+        - G301 # Standard 0755 data/log directories
+        - G302 # False positive on directory 0700 chmod
+        - G304 # Intentional dynamic paths (/proc, /sys, data dir, staged binaries)
+        - G306 # Standard 0644/0755 files
+        - G702 # Taint-analysis false positive on syscall.Exec self-restart
+        - G703 # Taint-analysis false positives on host-root stat
+        - G704 # Taint-analysis false positives on local unix socket dial
+        - G706 # Taint-analysis false positives on log.Printf
+
+    depguard:
+      rules:
+        leaf-packages:
+          list-mode: lax
+          files:
+            - "**/internal/netguard/**"
+            - "**/internal/cmdutil/**"
+            - "**/internal/updater/**"
+          deny:
+            - pkg: "vitals/internal"
+              desc: "internal/netguard, internal/cmdutil, and internal/updater must remain leaf packages with no internal/ dependencies"
+
+        metrics-layer:
+          list-mode: lax
+          files:
+            - "**/internal/metrics/**"
+          allow:
+            - "vitals/internal/cmdutil"
+          deny:
+            - pkg: "vitals/internal"
+              desc: "internal/metrics may only import vitals/internal/cmdutil among internal packages"
+
+        metrics-consumers:
+          list-mode: lax
+          files:
+            - "**/internal/agentrpc/**"
+            - "**/internal/server/history/**"
+          allow:
+            - "vitals/internal/metrics"
+          deny:
+            - pkg: "vitals/internal"
+              desc: "internal/agentrpc and internal/server/history may only import vitals/internal/metrics among internal packages"
+
+        agent-boundary:
+          list-mode: lax
+          files:
+            - "**/internal/agent/**"
+          deny:
+            - pkg: "vitals/internal/server"
+              desc: "internal/agent must not depend on internal/server or internal/server/history"
+
+        server-boundary:
+          list-mode: lax
+          files:
+            - "**/internal/server/**"
+          allow:
+            - "vitals/internal/agentrpc"
+          deny:
+            - pkg: "vitals/internal/agent"
+              desc: "internal/server must not depend on internal/agent"
+
+  exclusions:
+    generated: lax
+    presets:
+      - common-false-positives
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - bodyclose
+          - errorlint
+          - exhaustive
+          - gosec
+          - unparam
+          - copyloopvar
+      - path: _test\.go
+        linters:
+          - staticcheck
+        text: "SA1019|SA2001"
+
+formatters:
+  enable:
+    - gofmt

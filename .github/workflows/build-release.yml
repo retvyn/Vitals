@@ -1,0 +1,548 @@
+name: Build, Release and Deploy
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（例如 1.0.0）'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  DOCKER_BUILD_SUMMARY: 'false'
+
+concurrency:
+  group: "release-${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}"
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      tag_sha: ${{ steps.version.outputs.tag_sha }}
+      build_time: ${{ steps.version.outputs.build_time }}
+      build_epoch: ${{ steps.version.outputs.build_epoch }}
+      image_repo: ${{ steps.version.outputs.image_repo }}
+      stable: ${{ steps.version.outputs.stable }}
+    steps:
+      - name: Checkout release ref
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 计算版本号
+        id: version
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            VERSION="${RAW_VERSION}"
+            if [ -z "$VERSION" ]; then
+              echo "workflow_dispatch requires an explicit version" >&2
+              exit 1
+            fi
+            if printf '%s' "$VERSION" | grep -Eq '^v'; then
+              echo "workflow_dispatch version must not include the v prefix" >&2
+              exit 1
+            fi
+            if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+){2}([.-][0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
+              echo "version must look like 1.0.0 or 1.0.0-rc.1" >&2
+              exit 1
+            fi
+            TAG="v${VERSION}"
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              TAG_SHA="$(git rev-list -n 1 "${TAG}^{commit}")"
+            else
+              TAG_SHA="$(git rev-parse HEAD)"
+              echo "workflow_dispatch tag ${TAG} does not exist; release will create it from ${TAG_SHA}"
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+            if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+(\.[0-9]+){2}([.-][0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
+              echo "tag must look like v1.0.0 or v1.0.0-rc.1" >&2
+              exit 1
+            fi
+            VERSION="${TAG#v}"
+            TAG_SHA="$(git rev-list -n 1 "${TAG}^{commit}")"
+          fi
+          STABLE="false"
+          if printf '%s' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+){2}$'; then
+            STABLE="true"
+          fi
+          BUILD_TIME="$(git show -s --format=%cI "$TAG_SHA")"
+          BUILD_EPOCH="$(git show -s --format=%ct "$TAG_SHA")"
+          REPO_OWNER="$(printf '%s' "${GITHUB_REPOSITORY%/*}" | tr '[:upper:]' '[:lower:]')"
+          REPO_NAME_KEBAB="$(printf '%s' "${GITHUB_REPOSITORY#*/}" | sed -E 's/([[:lower:][:digit:]])([[:upper:]])/\1-\2/g; s/[[:space:]_]+/-/g' | tr '[:upper:]' '[:lower:]')"
+          IMAGE_REPO="${REPO_OWNER}/${REPO_NAME_KEBAB}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tag_sha=$TAG_SHA" >> "$GITHUB_OUTPUT"
+          echo "build_time=$BUILD_TIME" >> "$GITHUB_OUTPUT"
+          echo "build_epoch=$BUILD_EPOCH" >> "$GITHUB_OUTPUT"
+          echo "image_repo=$IMAGE_REPO" >> "$GITHUB_OUTPUT"
+          echo "stable=$STABLE" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION"
+
+  build-web:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.tag_sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: 'npm'
+          cache-dependency-path: internal/server/web/package-lock.json
+
+      - name: Verify and build web assets
+        run: |
+          npm --prefix internal/server/web ci --no-audit --no-fund
+          npm --prefix internal/server/web run typecheck
+          npm --prefix internal/server/web run lint
+          npm --prefix internal/server/web test
+          npm --prefix internal/server/web run build
+          test -s internal/server/web/dist/index.html
+          test -s internal/server/web/dist/favicon.svg
+          test -s internal/server/web/dist/admin/index.html
+          test -s internal/server/web/dist/assets/theme-boot.js
+          test -s internal/server/web/dist/assets/geist-mono-latin.woff2
+          test -s internal/server/web/dist/assets/geist-OFL.txt
+
+      - name: Package synced web assets
+        env:
+          BUILD_EPOCH: ${{ needs.version.outputs.build_epoch }}
+        run: |
+          if tar --version 2>/dev/null | grep -qi 'GNU tar'; then
+            GZIP=-n tar --sort=name --mtime="@${BUILD_EPOCH}" --owner=0 --group=0 --numeric-owner -czf web-dist-sync.tar.gz -C internal/server/web dist
+          else
+            GZIP=-n tar -czf web-dist-sync.tar.gz -C internal/server/web dist
+          fi
+
+      - name: Upload synced web assets artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-dist-sync
+          path: web-dist-sync.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    needs: [version, build-web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.tag_sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download synced web assets
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist-sync
+
+      - name: Restore web assets
+        run: |
+          mkdir -p internal/server/web
+          tar -xzf web-dist-sync.tar.gz -C internal/server/web
+
+      - name: Verify Go vet and race tests
+        env:
+          VITALS_STRICT_INVARIANTS: '1'
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+  build-agent:
+    needs: [version, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.tag_sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build agent binaries
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.tag_sha }}
+          BUILD_TIME: ${{ needs.version.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          LDFLAGS="-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}"
+          targets=(
+            "linux:amd64::vitals-agent-linux-amd64"
+            "linux:arm64::vitals-agent-linux-arm64"
+            "linux:arm:7:vitals-agent-linux-armv7"
+            "darwin:amd64::vitals-agent-darwin-amd64"
+            "darwin:arm64::vitals-agent-darwin-arm64"
+            "windows:amd64::vitals-agent-windows-amd64.exe"
+            "windows:arm64::vitals-agent-windows-arm64.exe"
+            "freebsd:amd64::vitals-agent-freebsd-amd64"
+            "freebsd:arm64::vitals-agent-freebsd-arm64"
+          )
+          build_one() {
+            IFS=':' read -r os arch goarm out <<< "$1"
+            if [ -n "$goarm" ]; then
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" GOARM="$goarm" go build -trimpath -buildvcs=false -ldflags "$LDFLAGS" -o "dist/$out" ./cmd/agent
+            else
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags "$LDFLAGS" -o "dist/$out" ./cmd/agent
+            fi
+          }
+          max_jobs=4
+          running=0
+          failed=0
+          for target in "${targets[@]}"; do
+            build_one "$target" &
+            running=$((running + 1))
+            if [ "$running" -ge "$max_jobs" ]; then
+              if ! wait -n; then
+                failed=1
+              fi
+              running=$((running - 1))
+            fi
+          done
+          while [ "$running" -gt 0 ]; do
+            if ! wait -n; then
+              failed=1
+            fi
+            running=$((running - 1))
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "One or more agent binary builds failed" >&2
+            exit 1
+          fi
+          for target in "${targets[@]}"; do
+            IFS=':' read -r _ _ _ out <<< "$target"
+            test -s "dist/$out"
+          done
+          ls -lh dist/
+
+      - name: Upload agent binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent-binaries
+          path: dist/vitals-agent-*
+          if-no-files-found: error
+          retention-days: 7
+
+  build-server:
+    needs: [version, build-web, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.tag_sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download synced web assets
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist-sync
+
+      - name: Restore web assets
+        run: |
+          mkdir -p internal/server/web
+          tar -xzf web-dist-sync.tar.gz -C internal/server/web
+          test -s internal/server/web/dist/index.html
+          test -s internal/server/web/dist/favicon.svg
+          test -s internal/server/web/dist/admin/index.html
+          test -s internal/server/web/dist/assets/theme-boot.js
+          test -s internal/server/web/dist/assets/geist-mono-latin.woff2
+          test -s internal/server/web/dist/assets/geist-OFL.txt
+
+      - name: Build server binaries
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.tag_sha }}
+          BUILD_TIME: ${{ needs.version.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          LDFLAGS="-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}"
+          targets=(
+            "linux:amd64::vitals-server-linux-amd64"
+            "linux:arm64::vitals-server-linux-arm64"
+            "linux:arm:7:vitals-server-linux-armv7"
+            "darwin:amd64::vitals-server-darwin-amd64"
+            "darwin:arm64::vitals-server-darwin-arm64"
+            "windows:amd64::vitals-server-windows-amd64.exe"
+            "freebsd:amd64::vitals-server-freebsd-amd64"
+            "freebsd:arm64::vitals-server-freebsd-arm64"
+          )
+          build_one() {
+            IFS=':' read -r os arch goarm out <<< "$1"
+            if [ -n "$goarm" ]; then
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" GOARM="$goarm" go build -trimpath -buildvcs=false -ldflags "$LDFLAGS" -o "dist/$out" ./cmd/server
+            else
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags "$LDFLAGS" -o "dist/$out" ./cmd/server
+            fi
+          }
+          max_jobs=4
+          running=0
+          failed=0
+          for target in "${targets[@]}"; do
+            build_one "$target" &
+            running=$((running + 1))
+            if [ "$running" -ge "$max_jobs" ]; then
+              if ! wait -n; then
+                failed=1
+              fi
+              running=$((running - 1))
+            fi
+          done
+          while [ "$running" -gt 0 ]; do
+            if ! wait -n; then
+              failed=1
+            fi
+            running=$((running - 1))
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "One or more server binary builds failed" >&2
+            exit 1
+          fi
+          for target in "${targets[@]}"; do
+            IFS=':' read -r _ _ _ out <<< "$target"
+            test -s "dist/$out"
+          done
+          ls -lh dist/
+
+      - name: Upload server binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: server-binaries
+          path: dist/vitals-server-*
+          if-no-files-found: error
+          retention-days: 7
+
+  docker-images:
+    needs: [version, build-server, build-agent]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    env:
+      IMAGE_PREFIX: ghcr.io/${{ needs.version.outputs.image_repo }}
+    permissions:
+      contents: read
+      packages: write
+      actions: read
+    strategy:
+      matrix:
+        include:
+          - target: release-server-prebuilt
+            suffix: server
+            scope: server
+          - target: release-agent-prebuilt
+            suffix: agent
+            scope: agent
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.tag_sha }}
+          persist-credentials: false
+
+      - name: Download release binaries for image
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.suffix }}-binaries
+          path: docker-release
+
+      - name: Prepare image binaries
+        run: chmod +x docker-release/vitals-${{ matrix.suffix }}-linux-*
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ secrets.GHCR_TOKEN != '' && github.repository_owner || github.actor }}
+          password: ${{ secrets.GHCR_TOKEN != '' && secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Resolve image tags
+        id: image-tags
+        run: |
+          {
+            echo "tags<<EOF"
+            echo "${IMAGE_PREFIX}-${{ matrix.suffix }}:${{ needs.version.outputs.tag }}"
+            if [ "${{ needs.version.outputs.stable }}" = "true" ]; then
+              echo "${IMAGE_PREFIX}-${{ matrix.suffix }}:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.image-tags.outputs.tags }}
+          build-args: |
+            VERSION=${{ needs.version.outputs.version }}
+            COMMIT=${{ needs.version.outputs.tag_sha }}
+          cache-from: type=gha,scope=${{ matrix.scope }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.scope }}
+
+  release:
+    needs: [version, build-web, build-server, build-agent, docker-images]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+      actions: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.tag_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve changelog range
+        id: changelog
+        run: |
+          TAG="${{ needs.version.outputs.tag }}"
+          TAG_SHA="${{ needs.version.outputs.tag_sha }}"
+          if [ "${{ needs.version.outputs.stable }}" = "true" ]; then
+            PREV=$(git describe --tags --match 'v[0-9]*' --exclude '*-*' --abbrev=0 "${TAG_SHA}^" 2>/dev/null || true)
+          else
+            PREV=$(git describe --tags --match 'v[0-9]*' --abbrev=0 "${TAG_SHA}^" 2>/dev/null || true)
+          fi
+          if [ -z "$PREV" ]; then
+            HAS_PREV="false"
+            PREV="$TAG"
+            URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          else
+            HAS_PREV="true"
+            URL="https://github.com/${GITHUB_REPOSITORY}/compare/${PREV}...${TAG}"
+          fi
+          echo "has_prev=$HAS_PREV" >> "$GITHUB_OUTPUT"
+          echo "prev_tag=$PREV" >> "$GITHUB_OUTPUT"
+          echo "prev_version=${PREV#v}" >> "$GITHUB_OUTPUT"
+          echo "compare_url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Download synced web assets
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist-sync
+
+      - name: Restore synced web assets
+        run: |
+          mkdir -p internal/server/web
+          tar -xzf web-dist-sync.tar.gz -C internal/server/web
+
+      - name: Download release binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*-binaries'
+          path: release
+          merge-multiple: true
+
+      - name: Prepare release files and checksums
+        env:
+          BUILD_EPOCH: ${{ needs.version.outputs.build_epoch }}
+        run: |
+          find release -type f -name "vitals-*" ! -name "*.exe" -exec chmod +x {} \;
+          if tar --version 2>/dev/null | grep -qi 'GNU tar'; then
+            GZIP=-n tar --sort=name --mtime="@${BUILD_EPOCH}" --owner=0 --group=0 --numeric-owner -czf release/web-dist.tar.gz -C internal/server/web/dist .
+          else
+            GZIP=-n tar -czf release/web-dist.tar.gz -C internal/server/web/dist .
+          fi
+          (cd internal/server/web/dist && zip -qr ../../../../release/web-dist.zip .)
+          rm -f release/SHA256SUMS
+          (cd release && sha256sum vitals-* web-dist.tar.gz web-dist.zip > SHA256SUMS)
+          test -s release/SHA256SUMS
+          ls -lh release/
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          STABLE: ${{ needs.version.outputs.stable }}
+          HAS_PREV: ${{ steps.changelog.outputs.has_prev }}
+        run: |
+          TAG="${{ needs.version.outputs.tag }}"
+          if [ "$HAS_PREV" = "true" ]; then
+            NOTES="Full Changelog: [${{ steps.changelog.outputs.prev_tag }}...${TAG}](${{ steps.changelog.outputs.compare_url }})"
+          else
+            NOTES="Release Tag: [${TAG}](${{ steps.changelog.outputs.compare_url }})"
+          fi
+          CREATE_FLAGS=()
+          EDIT_FLAGS=()
+          if [ "$STABLE" = "true" ]; then
+            CREATE_FLAGS+=(--latest)
+            EDIT_FLAGS+=(--prerelease=false --draft=false --latest)
+          else
+            CREATE_FLAGS+=(--prerelease)
+            EDIT_FLAGS+=(--prerelease --draft=false)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/vitals-* release/web-dist.tar.gz release/web-dist.zip release/SHA256SUMS --clobber
+            gh release edit "$TAG" \
+              --title "$TAG" \
+              --notes "$NOTES" \
+              "${EDIT_FLAGS[@]}"
+          else
+            gh release create "$TAG" release/vitals-* release/web-dist.tar.gz release/web-dist.zip release/SHA256SUMS \
+              --title "$TAG" \
+              --notes "$NOTES" \
+              --target "${{ needs.version.outputs.tag_sha }}" \
+              "${CREATE_FLAGS[@]}"
+          fi

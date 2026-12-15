@@ -1,0 +1,268 @@
+import { useMemo } from "react";
+import type { ColumnDef } from "@tanstack/react-table";
+import { BraunTickMeter, DataTable } from "@/components/shared";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  formatUptime,
+  nodeDiskPercent,
+  resolveNodeId,
+  resolveNodeName,
+} from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+import type { NodeView } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import {
+  FleetEmptyActions,
+  resolveFleetEmptyMeta,
+  type FleetEmptyProps,
+} from "./FleetEmptyState";
+import {
+  formatNodeExpiryBadge,
+  formatOfflineDuration,
+  formatShortOS,
+  formatThroughputPair,
+  resolveNodeRegionStamp,
+  resolvePublicNodeStatus,
+} from "./public-helpers";
+
+export interface NodeCompactTableProps {
+  nodes: NodeView[];
+  nowSec: number;
+  loading: boolean;
+  onSelectNode: (node: NodeView) => void;
+  emptyProps: FleetEmptyProps;
+}
+
+function CompactMetricCell({ value, label }: { value: number | null; label: string }) {
+  const isValid = value !== null && Number.isFinite(value);
+  const pct = isValid ? Math.min(100, Math.max(0, value as number)) : null;
+  const isHigh = pct !== null && pct >= 90;
+  return (
+    <div className="mx-auto flex w-[104px] items-center justify-center gap-2.5">
+      <BraunTickMeter value={pct} ticks={14} compact label={label} className="w-[54px] shrink-0" />
+      <span
+        className={cn(
+          "w-9 shrink-0 text-right font-mono text-[11px] tabular-nums",
+          !isValid
+            ? "text-muted-foreground"
+            : isHigh
+              ? "text-[#ff1744] dark:text-[#ff4d6a]"
+              : "text-foreground",
+        )}
+      >
+        {pct !== null ? `${Math.round(pct)}%` : "—"}
+      </span>
+    </div>
+  );
+}
+
+export function NodeCompactTable({
+  nodes,
+  nowSec,
+  loading,
+  onSelectNode,
+  emptyProps,
+}: NodeCompactTableProps) {
+  const { locale, t } = useI18n();
+  const emptyMeta = resolveFleetEmptyMeta(emptyProps, locale);
+
+  const columns = useMemo<ColumnDef<NodeView>[]>(
+    () => [
+      {
+        id: "node",
+        header: locale === "en-US" ? "Host" : "节点",
+        accessorFn: (row) => resolveNodeName(row),
+        enableHiding: false,
+        cell: ({ row }) => {
+          const node = row.original;
+          const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
+          const regionStamp = resolveNodeRegionStamp(node);
+          return (
+            <div className="mx-auto flex h-6 w-[210px] max-w-[210px] items-center gap-2.5 text-left">
+              <span
+                aria-label={isOnline ? t("common.online") : t("common.offline")}
+                className={cn(
+                  "size-[6px] shrink-0 rounded-full",
+                  isOnline
+                    ? "bg-[#297a3a] dark:bg-[#3dd68c]"
+                    : "bg-[#a8a8a8] dark:bg-[#525252]",
+                )}
+              />
+              <span className="truncate text-[13px] font-medium tracking-[-0.015em] text-foreground">
+                {resolveNodeName(node)}
+              </span>
+              <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground">
+                {regionStamp.shortLoc}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        id: "system",
+        header: locale === "en-US" ? "OS" : "系统",
+        accessorFn: (row) => formatShortOS(row.stats.os),
+        cell: ({ row }) => {
+          const osRaw = row.original.stats.os;
+          return (
+            <div
+              className="mx-auto w-[104px] max-w-[104px] truncate text-center font-mono text-[11px] text-muted-foreground"
+              title={osRaw || undefined}
+            >
+              {formatShortOS(osRaw)}
+            </div>
+          );
+        },
+      },
+      {
+        id: "cpu",
+        header: "CPU",
+        accessorFn: (row) =>
+          resolvePublicNodeStatus(row, nowSec) === "online"
+            ? row.stats.cpu?.usage_percent ?? -1
+            : -1,
+        cell: ({ row }) => {
+          const isOnline = resolvePublicNodeStatus(row.original, nowSec) === "online";
+          return (
+            <CompactMetricCell
+              label="CPU"
+              value={isOnline ? row.original.stats.cpu?.usage_percent ?? null : null}
+            />
+          );
+        },
+      },
+      {
+        id: "memory",
+        header: locale === "en-US" ? "MEM" : "内存",
+        accessorFn: (row) =>
+          resolvePublicNodeStatus(row, nowSec) === "online"
+            ? row.stats.memory?.used_percent ?? -1
+            : -1,
+        cell: ({ row }) => {
+          const isOnline = resolvePublicNodeStatus(row.original, nowSec) === "online";
+          return (
+            <CompactMetricCell
+              label="MEM"
+              value={isOnline ? row.original.stats.memory?.used_percent ?? null : null}
+            />
+          );
+        },
+      },
+      {
+        id: "disk",
+        header: locale === "en-US" ? "DISK" : "磁盘",
+        accessorFn: (row) =>
+          resolvePublicNodeStatus(row, nowSec) === "online"
+            ? nodeDiskPercent(row.stats) ?? -1
+            : -1,
+        cell: ({ row }) => {
+          const isOnline = resolvePublicNodeStatus(row.original, nowSec) === "online";
+          return (
+            <CompactMetricCell
+              label="DISK"
+              value={isOnline ? nodeDiskPercent(row.original.stats) : null}
+            />
+          );
+        },
+      },
+      {
+        id: "network",
+        header: locale === "en-US" ? "Traffic" : "吞吐",
+        accessorFn: (row) =>
+          resolvePublicNodeStatus(row, nowSec) === "online"
+            ? (row.stats.network?.tx_bytes_per_sec || 0) +
+              (row.stats.network?.rx_bytes_per_sec || 0)
+            : -1,
+        cell: ({ row }) => {
+          const node = row.original;
+          const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
+          return (
+            <div className="mx-auto w-[156px] truncate text-center font-mono text-[11px] text-muted-foreground tabular-nums">
+              {isOnline
+                ? formatThroughputPair(
+                    node.stats.network?.tx_bytes_per_sec,
+                    node.stats.network?.rx_bytes_per_sec,
+                    "  ",
+                  )
+                : "—"}
+            </div>
+          );
+        },
+      },
+      {
+        id: "uptime",
+        header: locale === "en-US" ? "Uptime" : "时长",
+        accessorFn: (row) =>
+          resolvePublicNodeStatus(row, nowSec) === "online" ? row.stats.uptime_sec || 0 : -1,
+        cell: ({ row }) => {
+          const node = row.original;
+          const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
+          const expiry = formatNodeExpiryBadge(node, locale, nowSec);
+          return (
+            <div className="mx-auto flex w-[124px] items-center justify-center gap-2 font-mono text-[11px] tabular-nums">
+              <span
+                className={cn(
+                  "truncate",
+                  isOnline ? "text-muted-foreground" : "text-foreground",
+                )}
+              >
+                {isOnline
+                  ? formatUptime(node.stats.uptime_sec, locale)
+                  : `${locale === "en-US" ? "Offline" : "离线"} ${formatOfflineDuration(node, locale, nowSec)}`}
+              </span>
+              {expiry.isException && expiry.shortLabel ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      onClick={(e) => e.stopPropagation()}
+                      className={cn(
+                        "shrink-0 rounded-[2px] px-1.5 py-0.5 text-[10px] leading-none",
+                        expiry.state === "expired"
+                          ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
+                          : "border border-foreground/35 text-foreground",
+                      )}
+                    >
+                      {expiry.shortLabel}
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    <span className="text-[11px]">{expiry.tooltip}</span>
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ],
+    [locale, nowSec, t],
+  );
+
+  return (
+    <DataTable
+      columns={columns}
+      data={nodes}
+      loading={loading}
+      skeletonRows={6}
+      showSearch={false}
+      enableSorting
+      enableColumnVisibility={false}
+      enablePagination
+      pageSize={25}
+      centerColumns
+      getRowId={(row) => resolveNodeId(row)}
+      onRowClick={onSelectNode}
+      emptyTitle={emptyMeta.title}
+      emptyDescription={emptyMeta.description}
+      emptyAction={
+        <FleetEmptyActions
+          meta={emptyMeta}
+          onReconnect={emptyProps.onReconnect}
+          onResetFilters={emptyProps.onResetFilters}
+          onResetGroup={emptyProps.onResetGroup}
+          onResetStatus={emptyProps.onResetStatus}
+        />
+      }
+    />
+  );
+}

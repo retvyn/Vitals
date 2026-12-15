@@ -1,0 +1,207 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web typecheck, lint, test & build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: 'npm'
+          cache-dependency-path: internal/server/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix internal/server/web ci --no-audit --no-fund
+
+      - name: Typecheck web UI
+        run: npm --prefix internal/server/web run typecheck
+
+      - name: Lint web UI
+        run: npm --prefix internal/server/web run lint
+
+      - name: Run frontend contract & reachability tests
+        run: npm --prefix internal/server/web test
+
+      - name: Build embedded web assets
+        run: |
+          npm --prefix internal/server/web run build
+          test -s internal/server/web/dist/index.html
+          test -s internal/server/web/dist/favicon.svg
+          test -s internal/server/web/dist/admin/index.html
+          test -s internal/server/web/dist/assets/theme-boot.js
+          test -s internal/server/web/dist/assets/geist-mono-latin.woff2
+          test -s internal/server/web/dist/assets/geist-OFL.txt
+
+      - name: Upload built web assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-dist
+          path: internal/server/web/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  go:
+    name: Go check & race tests
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download built web assets
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: internal/server/web/dist
+
+      - name: Check gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:" >&2
+            printf '%s\n' "$unformatted" >&2
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16
+
+      - name: Run Go race tests
+        env:
+          VITALS_STRICT_INVARIANTS: '1'
+        run: go test -race -count=1 ./...
+
+      - name: Run short fuzz smoke checks
+        run: |
+          go test -run=^$ -fuzz=^FuzzIsAllowedPublicIP$ -fuzztime=3s ./internal/netguard
+          go test -run=^$ -fuzz=^FuzzBinCodecUnmarshal$ -fuzztime=3s ./internal/agentrpc
+          go test -run=^$ -fuzz=^FuzzServeEmbeddedAssets$ -fuzztime=2s ./internal/server
+
+  cross-compile:
+    name: Cross-compile (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: web
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: windows
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download built web assets
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: internal/server/web/dist
+
+      - name: Build server and agent binaries
+        env:
+          CGO_ENABLED: '0'
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p .tmp-cross
+          go build -trimpath -buildvcs=false -o .tmp-cross/ ./cmd/server ./cmd/agent
+          ls -lh .tmp-cross/
+
+  scripts-security:
+    name: Scripts & security check
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check one-click.ps1 is pure ASCII
+        run: |
+          python3 -c '
+          import pathlib, sys
+          p = pathlib.Path("scripts/one-click.ps1")
+          bad = [i for i, line in enumerate(p.read_bytes().splitlines(), 1) if any(b > 127 for b in line)]
+          if bad:
+              print(f"{p}: non-ASCII bytes on lines {bad[:10]}", file=sys.stderr)
+              sys.exit(1)
+          '
+
+      - name: Check shell script syntax
+        run: bash -n scripts/*.sh
+
+      - name: Lint shell scripts with shellcheck
+        run: shellcheck -S warning scripts/*.sh
+
+      - name: Run Z3 formal invariant proofs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          python3 scripts/verify_invariants_z3.py
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download built web assets
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: internal/server/web/dist
+
+      - name: Run govulncheck
+        continue-on-error: true
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...

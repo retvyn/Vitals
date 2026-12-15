@@ -1,0 +1,378 @@
+import { getWorldLandDots, latLonToVec3 } from "./geo-data";
+import {
+  drawGlobeBeaconsAndHud,
+  getGlobePalette,
+  type GlobeArc,
+  type GlobeBeacon,
+  type GlobeProjectionMode,
+  type ProjectedBeacon,
+} from "./globe-hud";
+
+export {
+  buildGlobeArcs,
+  buildGlobeBeacons,
+  type GlobeArc,
+  type GlobeBeacon,
+  type GlobeProjectionMode,
+  type ProjectedBeacon,
+} from "./globe-hud";
+
+const DEFAULT_GLOBE_ORIENTATION = { lon: 1.62, lat: 0.36 } as const;
+
+function clampGlobeLat(latRad: number): number {
+  return Math.max(-0.55, Math.min(0.62, latRad));
+}
+
+function computeSphericalMeanOrientation(
+  pool: ReadonlyArray<GlobeBeacon>,
+  minResultant = 0.45,
+): { lon: number; lat: number } {
+  if (pool.length === 0) {
+    return { lon: DEFAULT_GLOBE_ORIENTATION.lon, lat: DEFAULT_GLOBE_ORIENTATION.lat };
+  }
+
+  const byIso = new Map<string, { lat: number; lon: number }>();
+  for (const b of pool) {
+    if (!byIso.has(b.geo.iso)) {
+      byIso.set(b.geo.iso, { lat: b.geo.lat, lon: b.geo.lon });
+    }
+  }
+  const unique = Array.from(byIso.values());
+  let sumSin = 0;
+  let sumCos = 0;
+  let sumLat = 0;
+  for (const pt of unique) {
+    const rad = (pt.lon * Math.PI) / 180;
+    sumSin += Math.sin(rad);
+    sumCos += Math.cos(rad);
+    sumLat += pt.lat;
+  }
+  const resultant = Math.hypot(sumSin, sumCos) / unique.length;
+  if (resultant < minResultant) {
+    return { lon: DEFAULT_GLOBE_ORIENTATION.lon, lat: DEFAULT_GLOBE_ORIENTATION.lat };
+  }
+  const meanLon = Math.atan2(sumSin, sumCos);
+  const meanLat = clampGlobeLat(((sumLat / unique.length) * Math.PI) / 180);
+  return { lon: meanLon, lat: meanLat };
+}
+
+export function computeInitialGlobeOrientation(
+  beacons: ReadonlyArray<GlobeBeacon>,
+): { lon: number; lat: number } {
+  const pool = beacons.some((b) => b.online)
+    ? beacons.filter((b) => b.online)
+    : beacons;
+  return computeSphericalMeanOrientation(pool, 0.45);
+}
+
+export function computeFocusGlobeOrientation(
+  beacons: ReadonlyArray<GlobeBeacon>,
+  selectedRegion?: string | null,
+  selectedNodeId?: string | null,
+): { lon: number; lat: number } | null {
+  if (selectedNodeId) {
+    const target = beacons.find((b) => b.id === selectedNodeId);
+    if (target) {
+      return {
+        lon: (target.geo.lon * Math.PI) / 180,
+        lat: clampGlobeLat((target.geo.lat * Math.PI) / 180),
+      };
+    }
+  }
+  if (selectedRegion) {
+    const code = selectedRegion.trim().toUpperCase();
+    const matched = beacons.filter((b) => b.geo.iso.toUpperCase() === code);
+    if (matched.length > 0) {
+      return computeSphericalMeanOrientation(matched, 0);
+    }
+  }
+  if (beacons.length > 0) {
+    return computeInitialGlobeOrientation(beacons);
+  }
+  return null;
+}
+
+function rotatePoint(
+  x: number,
+  y: number,
+  z: number,
+  rotLon: number,
+  rotLat: number,
+): [number, number, number] {
+  const cosY = Math.cos(rotLon);
+  const sinY = Math.sin(rotLon);
+  const x1 = x * cosY - z * sinY;
+  const z1 = x * sinY + z * cosY;
+
+  const cosX = Math.cos(rotLat);
+  const sinX = Math.sin(rotLat);
+  const y2 = y * cosX - z1 * sinX;
+  const z2 = y * sinX + z1 * cosX;
+  return [x1, y2, z2];
+}
+
+function project2D(lat: number, lon: number, w: number, h: number): [number, number] {
+  const padX = 16;
+  const padY = 18;
+  const usableW = Math.max(1, w - padX * 2);
+  const usableH = Math.max(1, h - padY * 2);
+  const x = padX + ((lon + 180) / 360) * usableW;
+  const clampedLat = Math.max(-62, Math.min(78, lat));
+  const y = padY + ((78 - clampedLat) / 140) * usableH;
+  return [x, y];
+}
+
+export interface RenderGlobeParams {
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  mode: GlobeProjectionMode;
+  rotLon: number;
+  rotLat: number;
+  timeSec: number;
+  isDark: boolean;
+  beacons: ReadonlyArray<GlobeBeacon>;
+  arcs: ReadonlyArray<GlobeArc>;
+  hoveredId: string | null;
+  selectedNodeId?: string | null;
+  selectedRegion?: string | null;
+}
+
+export function renderGlobalSignalFrame(params: RenderGlobeParams): ProjectedBeacon[] {
+  const {
+    ctx,
+    width,
+    height,
+    mode,
+    rotLon,
+    rotLat,
+    timeSec,
+    isDark,
+    beacons,
+    arcs,
+    hoveredId,
+    selectedNodeId,
+    selectedRegion,
+  } = params;
+
+  const palette = getGlobePalette(isDark);
+  const landDots = getWorldLandDots();
+  ctx.clearRect(0, 0, width, height);
+
+  const projectedBeacons: ProjectedBeacon[] = [];
+
+  if (mode === "3d") {
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const radius = Math.max(64, Math.min(width, height) * 0.445);
+
+    ctx.save();
+    ctx.strokeStyle = palette.horizon;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = palette.graticule;
+    for (const lat of [-30, 0, 30, 60]) {
+      ctx.beginPath();
+      let started = false;
+      for (let lon = -180; lon <= 180; lon += 6) {
+        const [vx, vy, vz] = latLonToVec3(lat, lon);
+        const [rx, ry, rz] = rotatePoint(vx, vy, vz, rotLon, rotLat);
+        if (rz < 0) {
+          started = false;
+          continue;
+        }
+        const sx = cx + rx * radius;
+        const sy = cy - ry * radius;
+        if (!started) {
+          ctx.moveTo(sx, sy);
+          started = true;
+        } else {
+          ctx.lineTo(sx, sy);
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    for (let i = 0; i < landDots.length; i += 1) {
+      const d = landDots[i];
+      const [rx, ry, rz] = rotatePoint(d.x, d.y, d.z, rotLon, rotLat);
+      const sx = cx + rx * radius;
+      const sy = cy - ry * radius;
+      if (rz >= -0.04) {
+        const depth = Math.max(0.25, (rz + 0.04) / 1.04);
+        ctx.globalAlpha = 0.25 + depth * 0.72;
+        ctx.fillStyle = palette.dot;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 0.9 + depth * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = palette.dotBack;
+        ctx.fillRect(sx - 0.5, sy - 0.5, 1, 1);
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius + 0.5, 0, Math.PI * 2);
+    ctx.clip();
+
+    for (const arc of arcs) {
+      const [ax, ay, az] = arc.from.vec;
+      const [bx, by, bz] = arc.to.vec;
+      const dot = Math.max(-1, Math.min(1, ax * bx + ay * by + az * bz));
+      const omega = Math.acos(dot);
+      const sinOmega = Math.sin(omega);
+      const lift = 0.025 + Math.min(0.06, (omega / Math.PI) * 0.065);
+      const steps = 36;
+
+      ctx.strokeStyle = palette.arc;
+      ctx.lineWidth = 1;
+      let prev: [number, number, number] | null = null;
+      for (let s = 0; s <= steps; s += 1) {
+        const t = s / steps;
+        const w1 = sinOmega > 1e-4 ? Math.sin((1 - t) * omega) / sinOmega : 1 - t;
+        const w2 = sinOmega > 1e-4 ? Math.sin(t * omega) / sinOmega : t;
+        const elev = 1 + Math.sin(Math.PI * t) * lift;
+        const curr = rotatePoint(
+          (ax * w1 + bx * w2) * elev,
+          (ay * w1 + by * w2) * elev,
+          (az * w1 + bz * w2) * elev,
+          rotLon,
+          rotLat,
+        );
+        if (prev && prev[2] >= 0.02 && curr[2] >= 0.02) {
+          const minZ = Math.min(prev[2], curr[2]);
+          const fade = Math.min(1, (minZ - 0.02) / 0.24);
+          if (fade > 0.02) {
+            ctx.globalAlpha = fade;
+            ctx.beginPath();
+            ctx.moveTo(cx + prev[0] * radius, cy - prev[1] * radius);
+            ctx.lineTo(cx + curr[0] * radius, cy - curr[1] * radius);
+            ctx.stroke();
+          }
+        }
+        prev = curr;
+      }
+
+      const pt = (arc.phase + timeSec * arc.speed) % 1;
+      const pw1 = sinOmega > 1e-4 ? Math.sin((1 - pt) * omega) / sinOmega : 1 - pt;
+      const pw2 = sinOmega > 1e-4 ? Math.sin(pt * omega) / sinOmega : pt;
+      const pElev = 1 + Math.sin(Math.PI * pt) * lift;
+      const [prx, pry, prz] = rotatePoint(
+        (ax * pw1 + bx * pw2) * pElev,
+        (ay * pw1 + by * pw2) * pElev,
+        (az * pw1 + bz * pw2) * pElev,
+        rotLon,
+        rotLat,
+      );
+      if (prz >= 0.04 && Math.hypot(prx, pry) <= 0.985) {
+        ctx.globalAlpha = Math.min(1, (prz - 0.04) / 0.22);
+        ctx.fillStyle = palette.pulse;
+        ctx.beginPath();
+        ctx.arc(cx + prx * radius, cy - pry * radius, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    for (const beacon of beacons) {
+      const [rx, ry, rz] = rotatePoint(
+        beacon.vec[0],
+        beacon.vec[1],
+        beacon.vec[2],
+        rotLon,
+        rotLat,
+      );
+      projectedBeacons.push({
+        beacon,
+        x: cx + rx * radius,
+        y: cy - ry * radius,
+        z: rz,
+        visible: rz >= 0.02,
+      });
+    }
+  } else {
+    ctx.save();
+    ctx.strokeStyle = palette.graticule;
+    ctx.lineWidth = 1;
+
+    for (const lat of [60, 30, 0, -30, -60]) {
+      const [x1, y] = project2D(lat, -180, width, height);
+      const [x2] = project2D(lat, 180, width, height);
+      ctx.beginPath();
+      ctx.moveTo(x1, Math.round(y) + 0.5);
+      ctx.lineTo(x2, Math.round(y) + 0.5);
+      ctx.stroke();
+    }
+
+    for (const lon of [-120, -60, 0, 60, 120]) {
+      const [x, y1] = project2D(78, lon, width, height);
+      const [, y2] = project2D(-62, lon, width, height);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(x) + 0.5, y1);
+      ctx.lineTo(Math.round(x) + 0.5, y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = palette.dot;
+    for (let i = 0; i < landDots.length; i += 1) {
+      const d = landDots[i];
+      const [sx, sy] = project2D(d.lat, d.lon, width, height);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (const arc of arcs) {
+      const [x1, y1] = project2D(arc.from.geo.lat, arc.from.geo.lon, width, height);
+      const [x2, y2] = project2D(arc.to.geo.lat, arc.to.geo.lon, width, height);
+      const mx = (x1 + x2) * 0.5;
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      const my = (y1 + y2) * 0.5 - Math.min(48, dist * 0.2);
+
+      ctx.save();
+      ctx.strokeStyle = palette.arc;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(mx, my, x2, y2);
+      ctx.stroke();
+
+      const t = (arc.phase + timeSec * arc.speed) % 1;
+      const inv = 1 - t;
+      const px = inv * inv * x1 + 2 * inv * t * mx + t * t * x2;
+      const py = inv * inv * y1 + 2 * inv * t * my + t * t * y2;
+      ctx.fillStyle = palette.pulse;
+      ctx.beginPath();
+      ctx.arc(px, py, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const beacon of beacons) {
+      const [sx, sy] = project2D(beacon.geo.lat, beacon.geo.lon, width, height);
+      projectedBeacons.push({ beacon, x: sx, y: sy, z: 1, visible: true });
+    }
+  }
+
+  drawGlobeBeaconsAndHud(
+    ctx,
+    projectedBeacons,
+    width,
+    height,
+    timeSec,
+    palette,
+    hoveredId,
+    selectedNodeId,
+    selectedRegion,
+  );
+
+  return projectedBeacons;
+}

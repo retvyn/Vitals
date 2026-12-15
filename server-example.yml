@@ -1,0 +1,37 @@
+# Vitals Server Docker Compose 示例配置
+#
+# 启动服务：
+#   docker compose -f server-example.yml up -d
+#
+# 首次启动后查看随机生成的管理后台路径、初始管理员账号与密码（首次登录后自动销毁）：
+#   docker logs vitals-server
+
+services:
+  server:
+    image: ghcr.io/retvyn/vitals-server:latest
+    container_name: vitals-server
+    restart: always
+    network_mode: bridge
+
+    ports:
+      # 默认单端口模式：展示页 / 管理后台 / WebSocket / Agent gRPC 与 HTTP 共用容器内 25012 端口
+      - "25012:25012"
+      # 双端口硬隔离模式（可选）：将下方 VITALS_SPLIT_PORT 设为 "true" 并取消此行注释，
+      # 容器内才会开放 25013 端口作为公开展示页与 Agent 独立监听地址（此时 25012 仅开放管理后台）
+      # - "25013:25013"
+
+    environment:
+      # 容器时区（默认 UTC；国内建议取消注释设为 Asia/Shanghai）
+      # TZ: "Asia/Shanghai"
+
+      # 双端口硬隔离模式开关（默认 "false"；设为 "true" 时容器内开放 25013 为公开展示页与 Agent 独立监听端口）
+      VITALS_SPLIT_PORT: "false"
+
+      # 反向代理信任开关：前置 Nginx / Caddy / Cloudflare 等反代时改为 "true"，信任 X-Forwarded-* 头
+      # VITALS_TRUST_PROXY_HEADERS: "false"
+
+    volumes:
+      # 持久化 SQLite 数据库（vitals.db）、嵌入式 TSDB 时序数据与运行日志
+      - ./data:/data
+      # 默认挂载宿主机 Docker Socket 以开启管理后台一键更新（如不需要容器内自更新可注释此行）
+      - /var/run/docker.sock:/var/run/docker.sock

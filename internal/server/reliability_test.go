@@ -747,6 +747,49 @@ func TestDiskCheckIntervalSecNormalizationAndConfigSync(t *testing.T) {
 	if *adminView.Stats.DiskDetails[0].PowerOnHours != 420 || resolveDiskType(adminView, adminView.Stats) != "HDD" {
 		t.Fatalf("public Snapshot aliased DiskDetails pointer or resolveDiskType mismatch")
 	}
+
+	// Verify disabled (-1) option: persists, passes invariants & SanitizeLoadedState, syncs over RPC, clears stale DiskDetails, ignores incoming DiskDetails, and round-trips through Export/Import.
+	disabled := disabledDiskCheckIntervalSec
+	prof, ok, err := store.UpdateProfile(nodeID, NodeProfileUpdate{DiskCheckIntervalSec: &disabled})
+	if err != nil || !ok || prof.DiskCheckIntervalSec != disabledDiskCheckIntervalSec {
+		t.Fatalf("UpdateProfile(-1) = (%d, %v, %v), want -1", prof.DiskCheckIntervalSec, ok, err)
+	}
+	if err := store.VerifyInvariants(); err != nil {
+		t.Fatalf("VerifyInvariants failed with DiskCheckIntervalSec=-1: %v", err)
+	}
+	store.SanitizeLoadedState()
+	if got := store.AdminSnapshot()[0].DiskCheckIntervalSec; got != disabledDiskCheckIntervalSec {
+		t.Fatalf("SanitizeLoadedState corrupted DiskCheckIntervalSec=-1 to %d", got)
+	}
+	if !store.HasPendingAgentConfigRefresh(nodeID) {
+		t.Fatalf("expected RefreshConfig pending after disabling SMART")
+	}
+	rpcCfg, err = rpcSrv.GetConfig(context.Background(), &agentrpc.ConfigRequest{NodeID: nodeID, AgentToken: "secret-agent-token-1234567890"})
+	if err != nil || rpcCfg.DiskCheckIntervalSec != disabledDiskCheckIntervalSec {
+		t.Fatalf("unexpected disabled GetConfig RPC result: cfg=%+v err=%v", rpcCfg, err)
+	}
+	if adminDisabled := store.AdminSnapshot()[0]; len(adminDisabled.Stats.DiskDetails) != 0 || adminDisabled.Stats.DiskDetailsCollected {
+		t.Fatalf("expected stale DiskDetails cleared when disabled, got %+v", adminDisabled.Stats.DiskDetails)
+	}
+	if _, _, err := store.updateNodeStats(metrics.NodeStats{
+		NodeID: nodeID, NodeName: "disk-node", DiskType: "HDD", DiskDetailsCollected: true, DiskDetailsUpdatedAt: now.Add(time.Minute).Unix(),
+		DiskDetails: []metrics.DiskDevice{{Name: "sda", Model: "WD Red", Type: "HDD", PowerOnHours: &poh}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if adminAfter := store.AdminSnapshot()[0]; len(adminAfter.Stats.DiskDetails) != 0 || adminAfter.Stats.DiskDetailsCollected || resolveDiskType(adminAfter, adminAfter.Stats) != "HDD" {
+		t.Fatalf("expected incoming DiskDetails ignored while preserving DiskType when disabled, got %+v", adminAfter.Stats)
+	}
+	exportedDisabled := store.ExportConfig()
+	if exportedDisabled.Profiles[nodeID] == nil || exportedDisabled.Profiles[nodeID].DiskCheckIntervalSec != disabledDiskCheckIntervalSec {
+		t.Fatalf("expected exported DiskCheckIntervalSec=-1, got %+v", exportedDisabled.Profiles[nodeID])
+	}
+	if _, err := store.ImportConfig(exportedDisabled); err != nil {
+		t.Fatalf("ImportConfig with DiskCheckIntervalSec=-1 failed: %v", err)
+	}
+	if got := store.AdminSnapshot()[0].DiskCheckIntervalSec; got != disabledDiskCheckIntervalSec {
+		t.Fatalf("ImportConfig did not preserve DiskCheckIntervalSec=-1, got %d", got)
+	}
 }
 
 func TestVirtualizationMergeOverrideExportAndPublicSanitization(t *testing.T) {

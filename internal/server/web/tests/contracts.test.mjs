@@ -56,6 +56,11 @@ import {
   validateAgentEndpointInput,
   validatePublicImageURL,
 } from "../src/lib/validation.ts";
+import {
+  countMatchedNodes,
+  toProbeFormState,
+  validateProbeForm,
+} from "../src/features/admin/fleet/probes/probe-utils.ts";
 import { mergeNodeDelta } from "../src/lib/ws-helpers.ts";
 
 test("normalizeBasePath hardens against traversal, schemes, and malformed encodings", () => {
@@ -297,12 +302,40 @@ test("mergeNodeDelta and agent install command builders behave safely", () => {
   assert.doesNotMatch(winCmd, /-Mirror/);
   assert.match(winCmd, /-AgentToken 'tok''123'/);
   const dockerCmd = buildAgentDockerCommand("https://m.example.com", "tok'123", "n1");
-  assert.match(dockerCmd, /--network host --pid host/);
-  assert.match(dockerCmd, /-v \/:\/host:ro,rslave/);
-  assert.match(dockerCmd, /-v \/proc:\/host\/proc:ro/);
+  const dockerLines = dockerCmd.split(" \\\n  ");
+  assert.deepEqual(dockerLines, [
+    "docker run -d",
+    "--name vitals-agent",
+    "--restart always",
+    "--network host",
+    "--pid host",
+    "-v /:/host:ro,rslave",
+    "-v /proc:/host/proc:ro",
+    "-v /sys:/host/sys:ro",
+    "-v /etc:/host/etc:ro",
+    "-e VITALS_SERVER_URL='https://m.example.com'",
+    "-e VITALS_AGENT_TOKEN='tok'\\''123'",
+    "-e VITALS_NODE_ID='n1'",
+    "ghcr.io/retvyn/vitals-agent:latest",
+  ]);
+  for (const line of dockerLines) {
+    assert.ok((line.match(/-v /g) || []).length <= 1, `docker line should have at most one -v mount: ${line}`);
+  }
   assert.doesNotMatch(dockerCmd, /--read-only/);
-  assert.match(dockerCmd, /ghcr\.io\/retvyn\/vitals-agent:latest/);
-  assert.match(dockerCmd, /-e VITALS_AGENT_TOKEN='tok'\\''123'/);
+
+  // New probe items default to not auto-dispatched (scope = undefined) and match 0 auto-scoped nodes.
+  const newProbeForm = toProbeFormState();
+  assert.equal(newProbeForm.scope, undefined);
+  const validatedProbe = validateProbeForm(
+    { ...newProbeForm, name: "CF DNS", host: "1.1.1.1" },
+    "zh-CN",
+  );
+  assert.equal(validatedProbe.ok, true);
+  if (validatedProbe.ok) {
+    assert.equal(validatedProbe.item.scope, undefined);
+    const counts = countMatchedNodes(validatedProbe.item, merged.nodes);
+    assert.deepEqual(counts, { total: 0, scoped: 0, manual: 0 });
+  }
 });
 
 test("public homepage title/subtitle helpers and footer GitHub URL resolve cleanly", () => {

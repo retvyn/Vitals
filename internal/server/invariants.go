@@ -184,7 +184,7 @@ func (st *Store) VerifyInvariants() error {
 				return fmt.Errorf("profile %q in active state %q has non-positive lease=%d", id, updState, p.AgentUpdateLeaseUntil)
 			}
 		}
-		if p.NetSpeedMbps < 0 || p.ExpireAt < 0 || p.RenewIntervalSec < 0 || p.TestIntervalSec < 0 || p.DiskCheckIntervalSec < 0 {
+		if p.NetSpeedMbps < 0 || p.ExpireAt < 0 || p.RenewIntervalSec < 0 || p.TestIntervalSec < 0 || (p.DiskCheckIntervalSec < 0 && p.DiskCheckIntervalSec != disabledDiskCheckIntervalSec) {
 			return fmt.Errorf("profile %q has negative counter/interval: %+v", id, *p)
 		}
 		if !p.AutoRenew && p.RenewIntervalSec != 0 {
@@ -285,7 +285,7 @@ func (st *Store) SanitizeLoadedState() {
 		if p.TestIntervalSec < 0 {
 			p.TestIntervalSec = 0
 		}
-		if p.DiskCheckIntervalSec < 0 {
+		if p.DiskCheckIntervalSec < 0 && p.DiskCheckIntervalSec != disabledDiskCheckIntervalSec {
 			p.DiskCheckIntervalSec = 0
 		}
 		if !p.AutoRenew {

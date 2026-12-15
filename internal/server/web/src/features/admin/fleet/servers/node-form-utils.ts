@@ -39,7 +39,7 @@ export const TRAFFIC_UNIT_BYTES: Record<TrafficQuotaUnit, number> = {
   TiB: 1024 ** 4,
 };
 
-export type DiskCheckIntervalOption = "86400" | "604800" | "2592000";
+export type DiskCheckIntervalOption = "-1" | "86400" | "604800" | "2592000";
 
 export const RENEW_INTERVAL_OPTIONS = [
   { value: String(30 * 86400), zh: "每月 (30 天)", en: "Monthly (30d)" },
@@ -74,6 +74,7 @@ export interface NodeFormState {
 }
 
 export function normalizeDiskCheckInterval(sec?: number): DiskCheckIntervalOption {
+  if (sec === -1) return "-1";
   if (sec === 86400) return "86400";
   if (sec === 2592000) return "2592000";
   return "604800";

@@ -120,7 +120,6 @@ function AgentInstallDialogBody({
           usingSuggested={usingSuggested}
           isLoopback={isLoopback}
           tokenConfigured={tokenConfigured}
-          rawToken={rawToken}
           onOpenAgentSettings={goAgentSettings}
         />
 
@@ -145,7 +144,7 @@ function AgentInstallDialogBody({
               <TabsContent key={tab.key} value={tab.key} className="mt-3">
                 <div className="rounded-[6px] bg-card p-4 shadow-[var(--geist-shadow-subtle-2)]">
                   {cmd ? (
-                    <pre className="m-0 max-h-48 overflow-auto font-mono text-[12px] leading-[1.6] whitespace-pre-wrap break-all text-foreground select-all">
+                    <pre className="m-0 max-h-72 overflow-auto font-mono text-[12px] leading-[1.6] whitespace-pre-wrap break-all text-foreground select-all">
                       {cmd}
                     </pre>
                   ) : (

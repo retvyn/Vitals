@@ -123,6 +123,7 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value="-1">{isEn ? "Off (Disabled)" : "关闭"}</SelectItem>
               <SelectItem value="86400">{isEn ? "Every 1 day" : "每 1 天"}</SelectItem>
               <SelectItem value="604800">{isEn ? "Every 1 week" : "每 1 周"}</SelectItem>
               <SelectItem value="2592000">{isEn ? "Every 30 days" : "每 1 个月"}</SelectItem>
@@ -132,7 +133,7 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
 
         <div className="space-y-1.5">
           <Label htmlFor="node-edit-bandwidth" className="geist-eyebrow text-muted-foreground">
-            {isEn ? "BANDWIDTH CAP (MBPS)" : "标称带宽 (MBPS)"}
+            {isEn ? "BANDWIDTH CAP" : "标称带宽"} <span className="normal-case">(Mbps)</span>
           </Label>
           <Input
             id="node-edit-bandwidth"

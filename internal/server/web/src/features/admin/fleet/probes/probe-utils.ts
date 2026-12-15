@@ -3,9 +3,9 @@ import {
   MAX_TCP_INTERVAL,
   resolveNodeId,
   resolveNodeSelectionValues,
-} from "@/lib/format";
-import type { AlertScope, Locale, NodeView, ProbeType, TestCatalogItem } from "@/lib/types";
-import { isAmbiguousIPv4LiteralHost } from "@/lib/validation";
+} from "../../../../lib/format.ts";
+import type { AlertScope, Locale, NodeView, ProbeType, TestCatalogItem } from "../../../../lib/types.ts";
+import { isAmbiguousIPv4LiteralHost } from "../../../../lib/validation.ts";
 
 export const MAX_TCP_PORT = 65535;
 
@@ -125,7 +125,7 @@ export function toProbeFormState(item?: TestCatalogItem): ProbeFormState {
     host: item?.host || "",
     port: type === "tcp" && Number(item?.port) > 0 ? String(item?.port) : "",
     intervalSec: interval > 0 ? String(interval) : "",
-    scope: item ? normalizeProbeScope(item.scope) : { mode: "all" },
+    scope: item ? normalizeProbeScope(item.scope) : undefined,
   };
 }
 

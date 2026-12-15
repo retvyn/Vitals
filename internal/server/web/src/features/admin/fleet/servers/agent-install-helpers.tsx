@@ -1,6 +1,4 @@
-import { useState } from "react";
-import { AlertTriangle, Check, Copy } from "lucide-react";
-import { toast } from "sonner";
+import { AlertTriangle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,7 +6,6 @@ import {
   buildAgentInstallCommand,
   buildAgentWindowsInstallCommand,
 } from "@/lib/agent-install";
-import { copyTextToClipboard } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
 export type InstallPlatform = "unix" | "windows" | "docker";
@@ -38,31 +35,16 @@ export function AgentInstallNotices({
   usingSuggested,
   isLoopback,
   tokenConfigured,
-  rawToken,
   onOpenAgentSettings,
 }: {
   endpoint: string;
   usingSuggested: boolean;
   isLoopback: boolean;
   tokenConfigured: boolean;
-  rawToken: string;
   onOpenAgentSettings: () => void;
 }) {
   const { t, locale } = useI18n();
   const isEn = locale === "en-US";
-  const [tokenCopied, setTokenCopied] = useState(false);
-
-  const handleCopyToken = async () => {
-    if (!rawToken) return;
-    try {
-      await copyTextToClipboard(rawToken);
-      setTokenCopied(true);
-      toast.success(isEn ? "Agent token copied" : "通信令牌已复制");
-      window.setTimeout(() => setTokenCopied(false), 2000);
-    } catch {
-      toast.error(isEn ? "Failed to copy token" : "复制失败，请手动选中复制");
-    }
-  };
 
   return (
     <>
@@ -129,34 +111,6 @@ export function AgentInstallNotices({
             </Button>
           </AlertDescription>
         </Alert>
-      ) : rawToken ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-card px-3.5 py-2 text-xs text-muted-foreground shadow-[var(--geist-shadow-subtle-2)]">
-          <span className="min-w-0 flex-1 truncate">
-            {isEn ? "Agent token · " : "通信令牌 · "}
-            <span className="font-mono text-foreground select-all">{rawToken}</span>
-          </span>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyToken()}
-              className="inline-flex items-center gap-1 text-xs text-foreground underline underline-offset-4 hover:opacity-75"
-            >
-              {tokenCopied ? (
-                <Check aria-hidden="true" className="size-3 text-[#297a3a] dark:text-[#3dd68c]" />
-              ) : (
-                <Copy aria-hidden="true" className="size-3" />
-              )}
-              <span>{tokenCopied ? t("common.copied") : t("common.copy")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAgentSettings}
-              className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-            >
-              {isEn ? "Configure" : "修改"}
-            </button>
-          </div>
-        </div>
       ) : null}
     </>
   );

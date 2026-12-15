@@ -31,6 +31,8 @@ type fakeControlPlane struct {
 	reportedStats []metrics.NodeStats
 	updateReports []fakeUpdateReport
 	reportErr     error
+	fetchErr      error
+	remoteCfg     RemoteConfig
 }
 
 type fakeUpdateReport struct {
@@ -42,7 +44,12 @@ func (f *fakeControlPlane) RegisterNodeToken(context.Context, string, string) (s
 }
 
 func (f *fakeControlPlane) FetchConfig(context.Context, string, string) (RemoteConfig, error) {
-	return RemoteConfig{}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fetchErr != nil {
+		return RemoteConfig{}, f.fetchErr
+	}
+	return f.remoteCfg, nil
 }
 
 func (f *fakeControlPlane) ReportStats(_ context.Context, stats metrics.NodeStats, _ string) (bool, error) {
@@ -344,11 +351,12 @@ func TestAgentRunnerConfigHeartbeatAndDiskLifecycleBehavioral(t *testing.T) {
 			t.Fatalf("expected probes cleared on empty remote config, got tests=%+v iv=%v", tests, iv)
 		}
 
-		// DiskCheckIntervalSec accepts 86400/604800/2592000 and normalizes invalid inputs to 604800s.
+		// DiskCheckIntervalSec accepts -1/86400/604800/2592000 and normalizes invalid inputs to 604800s.
 		for _, tc := range []struct {
 			in   int
 			want time.Duration
 		}{
+			{-1, -time.Second},
 			{86400, 86400 * time.Second},
 			{604800, 604800 * time.Second},
 			{2592000, 2592000 * time.Second},
@@ -379,6 +387,115 @@ func TestAgentRunnerConfigHeartbeatAndDiskLifecycleBehavioral(t *testing.T) {
 		defer tp2.mu.Unlock()
 		if len(tp2.reportedStats) != 1 || !tp2.reportedStats[0].AgentRemoteUpdate {
 			t.Fatalf("expected AgentRemoteUpdate=true when deploy can update, got %+v", tp2.reportedStats)
+		}
+	})
+
+	t.Run("disabled DiskCheckIntervalSec (-1) completely stops SMART disk details detection and cancels in-flight sweeps", func(t *testing.T) {
+		var sweepMu sync.Mutex
+		sweeps := 0
+		inFlightStarted := make(chan struct{}, 1)
+		inFlightCanceled := make(chan struct{}, 1)
+
+		tp := &fakeControlPlane{fetchErr: context.DeadlineExceeded}
+		cfg := Config{ServerURL: "https://monitor.example.com", NodeID: "n-smart-off", NodeName: "n-smart-off"}
+		runner := newAgentRunner(cfg, tp, metrics.NewCollector("n-smart-off", "n-smart-off", "", nil))
+		runner.collectDiskDetails = func(callCtx context.Context) ([]metrics.DiskDevice, string) {
+			sweepMu.Lock()
+			sweeps++
+			cur := sweeps
+			sweepMu.Unlock()
+			if cur == 1 {
+				select {
+				case inFlightStarted <- struct{}{}:
+				default:
+				}
+				<-callCtx.Done()
+				select {
+				case inFlightCanceled <- struct{}{}:
+				default:
+				}
+				return nil, ""
+			}
+			poh := uint64(321)
+			return []metrics.DiskDevice{{Name: "nvme0n1", Model: "Test SSD", Type: "NVMe", System: true, PowerOnHours: &poh}}, "NVMe"
+		}
+
+		// 1. Cold-boot transient FetchConfig failure must not run SMART before learning server config.
+		runner.syncRemoteConfig(ctx)
+		runner.collectAndReport(ctx)
+		runner.diskWG.Wait()
+		sweepMu.Lock()
+		gotSweeps := sweeps
+		sweepMu.Unlock()
+		if gotSweeps != 0 {
+			t.Fatalf("expected 0 SMART sweeps while initial remote config has not loaded, got %d", gotSweeps)
+		}
+
+		// 2. Receiving DiskCheckIntervalSec=-1 keeps SMART disabled across multiple ticks.
+		tp.mu.Lock()
+		tp.fetchErr = nil
+		tp.remoteCfg = RemoteConfig{DiskCheckIntervalSec: DisabledDiskCheckIntervalSec}
+		tp.mu.Unlock()
+		runner.syncRemoteConfig(ctx)
+		for range 3 {
+			runner.collectAndReport(ctx)
+		}
+		runner.diskWG.Wait()
+		sweepMu.Lock()
+		gotSweeps = sweeps
+		sweepMu.Unlock()
+		if gotSweeps != 0 {
+			t.Fatalf("expected 0 SMART sweeps when DiskCheckIntervalSec=-1, got %d", gotSweeps)
+		}
+
+		// 3. Re-enabling starts sweep #1; switching back to -1 cancels the in-flight sweep immediately and discards results.
+		runner.applyRemoteConfig(ctx, RemoteConfig{DiskCheckIntervalSec: DailyDiskCheckIntervalSec})
+		runner.collectAndReport(ctx)
+		select {
+		case <-inFlightStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("expected in-flight SMART sweep to start after re-enabling")
+		}
+		runner.applyRemoteConfig(ctx, RemoteConfig{DiskCheckIntervalSec: DisabledDiskCheckIntervalSec})
+		select {
+		case <-inFlightCanceled:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("expected in-flight SMART sweep context to be canceled immediately on disable")
+		}
+		runner.diskWG.Wait()
+		runner.collectAndReport(ctx)
+		runner.collectAndReport(ctx)
+		runner.diskWG.Wait()
+		sweepMu.Lock()
+		gotSweeps = sweeps
+		sweepMu.Unlock()
+		if gotSweeps != 1 {
+			t.Fatalf("expected no additional SMART sweeps after disabling, got %d", gotSweeps)
+		}
+		tp.mu.Lock()
+		for i, rep := range tp.reportedStats {
+			if rep.DiskDetailsCollected || len(rep.DiskDetails) != 0 {
+				t.Fatalf("report %d unexpectedly carried DiskDetails while disabled: %+v", i, rep.DiskDetails)
+			}
+		}
+		tp.mu.Unlock()
+
+		// 4. Re-enabling again immediately runs sweep #2 on the next tick (lastAt was reset on disable).
+		runner.applyRemoteConfig(ctx, RemoteConfig{DiskCheckIntervalSec: DailyDiskCheckIntervalSec})
+		runner.collectAndReport(ctx)
+		runner.diskWG.Wait()
+		runner.collectAndReport(ctx)
+		sweepMu.Lock()
+		gotSweeps = sweeps
+		sweepMu.Unlock()
+		if gotSweeps != 2 {
+			t.Fatalf("expected immediate SMART sweep after re-enabling, got %d", gotSweeps)
+		}
+		tp.mu.Lock()
+		lastRep := tp.reportedStats[len(tp.reportedStats)-1]
+		tp.mu.Unlock()
+		if !lastRep.DiskDetailsCollected || len(lastRep.DiskDetails) != 1 || lastRep.DiskDetails[0].Name != "nvme0n1" {
+			t.Fatalf("expected fresh DiskDetails after re-enabling, got %+v", lastRep.DiskDetails)
 		}
 	})
 

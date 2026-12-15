@@ -65,38 +65,38 @@ import (
 )
 
 const (
-	maxJSONBodySize, maxPublicRequestBodySize                  = 4 * 1024 * 1024, 16 * 1024 * 1024
-	wsMaxClientMessageBytes, wsSendQueueSize                   = 4 * 1024, 8
-	wsWriteWait, wsPongWait, wsPingPeriod                      = 10 * time.Second, 60 * time.Second, 20 * time.Second
-	wsAppHeartbeatInterval, agentIngestWindow                  = 15 * time.Second, time.Second
-	agentUpdateStatePending, agentUpdateStateUpdating          = "pending", "updating"
-	agentUpdateStateRestarting, agentUpdateStateSucceeded      = "restarting", "succeeded"
-	agentUpdateStateFailed                                     = "failed"
-	defaultAgentIngestLimit, maxNetworkTestsPerNode            = 2, 128
-	maxLoginUsernameLen, maxAgentRateEntries                   = 256, 8192
-	nodeStatusOnline, nodeStatusOffline                        = "online", "offline"
-	nodeStatusWaitingRegistration                              = "waiting_registration"
-	publicVariantBalanced, adminVariant                        = "balanced", "admin"
-	adminSessionCookieName                                     = "vitals_admin_session"
-	publicWSGlobalLimit, publicWSPerIPLimit                    = 512, 8
-	defaultTestIntervalSec, defaultDiskCheckIntervalSec        = 5, 604800
-	agentUpdateDispatchTimeout, publicHistoryQueryTimeout      = time.Hour, 30 * time.Second
-	adminLogLevelAll, defaultAdminLogLimit, maxAdminLogLimit   = "all", 300, 1000
-	systemUpdateRefreshWindow, systemUpdateCheckTimeout        = 60 * time.Second, 15 * time.Second
-	adminTokenLength, configExportVersion, maxTestCatalogItems = 12, 1, 512
-	defaultSiteTitle, defaultHomeTitle, defaultHomeSub         = "Vitals", "Vitals", "主机监控"
-	defaultLocale, testHistoryFileName                         = "zh-CN", "test_history.json"
-	defaultAlertOfflineSec, maxDurationSettingSec              = 300, 30 * 24 * 3600
-	defaultLoginFailLimit, defaultLoginFailWindow              = 5, 15 * 60
-	defaultLoginLockSec                                        = 15 * 60
-	legacyFeishuChannelID, legacyTelegramChannelID             = "feishu", "telegram"
-	notifyChannelTypeTelegram, notifyChannelTypeFeishu         = "telegram", "feishu"
-	notifyChannelTypeBark, notifyChannelTypeSlack              = "bark", "slack"
-	notifyChannelTypeDingtalk, notifyChannelTypeWecom          = "dingtalk", "wecom"
-	notifyChannelTypeEmail, defaultTelegramAPIEndpoint         = "email", "https://api.telegram.org"
-	agentUpdateQueueNotFound                                   = agentUpdateQueueStatus("not_found")
-	agentUpdateQueueActive                                     = agentUpdateQueueStatus("active")
-	agentUpdateQueueQueued                                     = agentUpdateQueueStatus("queued")
+	maxJSONBodySize, maxPublicRequestBodySize                                         = 4 * 1024 * 1024, 16 * 1024 * 1024
+	wsMaxClientMessageBytes, wsSendQueueSize                                          = 4 * 1024, 8
+	wsWriteWait, wsPongWait, wsPingPeriod                                             = 10 * time.Second, 60 * time.Second, 20 * time.Second
+	wsAppHeartbeatInterval, agentIngestWindow                                         = 15 * time.Second, time.Second
+	agentUpdateStatePending, agentUpdateStateUpdating                                 = "pending", "updating"
+	agentUpdateStateRestarting, agentUpdateStateSucceeded                             = "restarting", "succeeded"
+	agentUpdateStateFailed                                                            = "failed"
+	defaultAgentIngestLimit, maxNetworkTestsPerNode                                   = 2, 128
+	maxLoginUsernameLen, maxAgentRateEntries                                          = 256, 8192
+	nodeStatusOnline, nodeStatusOffline                                               = "online", "offline"
+	nodeStatusWaitingRegistration                                                     = "waiting_registration"
+	publicVariantBalanced, adminVariant                                               = "balanced", "admin"
+	adminSessionCookieName                                                            = "vitals_admin_session"
+	publicWSGlobalLimit, publicWSPerIPLimit                                           = 512, 8
+	defaultTestIntervalSec, defaultDiskCheckIntervalSec, disabledDiskCheckIntervalSec = 5, 604800, -1
+	agentUpdateDispatchTimeout, publicHistoryQueryTimeout                             = time.Hour, 30 * time.Second
+	adminLogLevelAll, defaultAdminLogLimit, maxAdminLogLimit                          = "all", 300, 1000
+	systemUpdateRefreshWindow, systemUpdateCheckTimeout                               = 60 * time.Second, 15 * time.Second
+	adminTokenLength, configExportVersion, maxTestCatalogItems                        = 12, 1, 512
+	defaultSiteTitle, defaultHomeTitle, defaultHomeSub                                = "Vitals", "Vitals", "主机监控"
+	defaultLocale, testHistoryFileName                                                = "zh-CN", "test_history.json"
+	defaultAlertOfflineSec, maxDurationSettingSec                                     = 300, 30 * 24 * 3600
+	defaultLoginFailLimit, defaultLoginFailWindow                                     = 5, 15 * 60
+	defaultLoginLockSec                                                               = 15 * 60
+	legacyFeishuChannelID, legacyTelegramChannelID                                    = "feishu", "telegram"
+	notifyChannelTypeTelegram, notifyChannelTypeFeishu                                = "telegram", "feishu"
+	notifyChannelTypeBark, notifyChannelTypeSlack                                     = "bark", "slack"
+	notifyChannelTypeDingtalk, notifyChannelTypeWecom                                 = "dingtalk", "wecom"
+	notifyChannelTypeEmail, defaultTelegramAPIEndpoint                                = "email", "https://api.telegram.org"
+	agentUpdateQueueNotFound                                                          = agentUpdateQueueStatus("not_found")
+	agentUpdateQueueActive                                                            = agentUpdateQueueStatus("active")
+	agentUpdateQueueQueued                                                            = agentUpdateQueueStatus("queued")
 )
 
 //go:embed web/dist/index.html web/dist/favicon.svg web/dist/admin/index.html web/dist/assets/*
@@ -1131,7 +1131,9 @@ func wrapDataPathError(act, p string, err error) error {
 	suf := scIf(os.IsPermission(err) || errors.Is(err, os.ErrPermission), "（请检查 "+p+" 的所有者与读写权限）", "")
 	return fmt.Errorf("%s: %w%s", act, err, suf)
 }
-func normalizeDiskCheckIntervalSec(s int) int { return scIf(s == 86400 || s == 2592000, s, 604800) }
+func normalizeDiskCheckIntervalSec(s int) int {
+	return scIf(s == disabledDiskCheckIntervalSec || s == 86400 || s == 2592000, s, defaultDiskCheckIntervalSec)
+}
 func verifyEmbeddedWebAssets() error {
 	for _, page := range []string{"web/dist/index.html", "web/dist/admin/index.html"} {
 		data, err := webFS.ReadFile(page)
@@ -1643,6 +1645,13 @@ func verifyPassword(pass, stored string) bool {
 	}
 	return subtle.ConstantTimeCompare([]byte(stored), []byte(pass)) == 1
 }
+func (s *Store) clearNodeDiskDetailsLocked(nodeID string) {
+	if st, ok := s.nodes[nodeID]; ok && (len(st.Stats.DiskDetails) > 0 || st.Stats.DiskDetailsCollected || st.Stats.DiskDetailsUpdatedAt != 0) {
+		st.Stats.DiskDetails, st.Stats.DiskDetailsCollected, st.Stats.DiskDetailsUpdatedAt = nil, false, 0
+		s.nodes[nodeID] = st
+		s.persistDirtyGen++
+	}
+}
 func (s *Store) updateNodeStats(stats metrics.NodeStats) (bool, *offlineRecoveryCandidate, error) {
 	var persist, updateReconciled bool
 	var recovery *offlineRecoveryCandidate
@@ -1650,13 +1659,22 @@ func (s *Store) updateNodeStats(stats metrics.NodeStats) (bool, *offlineRecovery
 	s.mu.Lock()
 	prev, existed := s.nodes[stats.NodeID]
 	var newServerID string
+	diskDetailsDisabled := false
 	if p := s.profiles[stats.NodeID]; p == nil || scTrim(p.ServerID) == "" {
+		if p != nil && normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec) == disabledDiskCheckIntervalSec {
+			diskDetailsDisabled = true
+		}
 		id, err := s.scGenUniqueProfileTokenLocked(10, func(np *NodeProfile) string { return np.ServerID })
 		if err != nil {
 			s.mu.Unlock()
 			return false, nil, err
 		}
 		newServerID = id
+	} else if normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec) == disabledDiskCheckIntervalSec {
+		diskDetailsDisabled = true
+	}
+	if diskDetailsDisabled {
+		stats.DiskDetails, stats.DiskDetailsCollected, stats.DiskDetailsUpdatedAt = nil, false, 0
 	}
 	accept := scTrim(prev.Stats.NodeID) == "" || prev.Stats.Timestamp <= 0 || stats.Timestamp <= 0 || stats.Timestamp >= prev.Stats.Timestamp || prev.Stats.Timestamp-stats.Timestamp > 30 || (!prev.LastSeen.IsZero() && now.Sub(prev.LastSeen) >= 15*time.Second)
 	storedStats, mergedStats := prev.Stats, metrics.NodeStats{}
@@ -1672,6 +1690,9 @@ func (s *Store) updateNodeStats(stats metrics.NodeStats) (bool, *offlineRecovery
 		}
 	} else if stats.DiskDetailsCollected && len(stats.DiskDetails) > 0 && stats.DiskDetailsUpdatedAt >= storedStats.DiskDetailsUpdatedAt {
 		storedStats.DiskDetails, storedStats.DiskDetailsCollected, storedStats.DiskDetailsUpdatedAt, storedStats.DiskType = cloneDiskDevices(stats.DiskDetails), true, stats.DiskDetailsUpdatedAt, cmp.Or(scTrim(storedStats.DiskType), stats.DiskType)
+	}
+	if diskDetailsDisabled {
+		storedStats.DiskDetails, storedStats.DiskDetailsCollected, storedStats.DiskDetailsUpdatedAt = nil, false, 0
 	}
 	s.nodes[stats.NodeID] = NodeState{storedStats, now, scIf(prev.FirstSeen.IsZero(), now, prev.FirstSeen)}
 	scWhen(!existed, s.bumpProbesOverviewGen)
@@ -3558,6 +3579,11 @@ func (s *Store) ImportConfig(payload ConfigTransferData) (SettingsView, error) {
 	}
 	staged.settings.AdminPassPlain, staged.settings.BootstrapAdminPass = "", ""
 	s.settings, s.profiles = staged.settings, normProfiles
+	for id, p := range s.profiles {
+		if p != nil && p.DiskCheckIntervalSec == disabledDiskCheckIntervalSec {
+			s.clearNodeDiskDetailsLocked(id)
+		}
+	}
 	maps.DeleteFunc(s.alerted, func(id string, _ AlertedState) bool { return !isAlertEnabled(s.profiles[id]) })
 	s.clearRuleSamplesLocked()
 	s.bumpExpiryConfigGen()
@@ -3809,6 +3835,9 @@ func (s *Store) UpdateProfile(nodeID string, u NodeProfileUpdate) (NodeProfile, 
 	scSetFn(&p.Virtualization, u.Virtualization, func(v string) string { return cleanAgentText(v, 64) })
 	scSetFn(&p.DiskType, u.DiskType, scTrim)
 	cfgChanged = scSetFn(&p.DiskCheckIntervalSec, u.DiskCheckIntervalSec, normalizeDiskCheckIntervalSec) || cfgChanged
+	if p.DiskCheckIntervalSec == disabledDiskCheckIntervalSec {
+		s.clearNodeDiskDetailsLocked(nodeID)
+	}
 	scSetFn(&p.NetSpeedMbps, u.NetSpeedMbps, func(v int) int { return max(v, 0) })
 	if u.HideFromCR != nil || u.HideFromAll != nil {
 		scSet(&p.HideFromCR, u.HideFromCR)

@@ -45,7 +45,7 @@ import (
 
 const (
 	DefaultTestInterval, updateReportTimeout, agentShutdownWait                                                                                                                                               = 5 * time.Second, 10 * time.Second, 15 * time.Second
-	DailyDiskCheckIntervalSec, WeeklyDiskCheckIntervalSec, MonthlyDiskCheckIntervalSec, DefaultDiskCheckIntervalSec, maxAgentAPIErrorBodyBytes                                                                = 86400, 604800, 2592000, WeeklyDiskCheckIntervalSec, 4096
+	DisabledDiskCheckIntervalSec, DailyDiskCheckIntervalSec, WeeklyDiskCheckIntervalSec, MonthlyDiskCheckIntervalSec, DefaultDiskCheckIntervalSec, maxAgentAPIErrorBodyBytes                                  = -1, 86400, 604800, 2592000, WeeklyDiskCheckIntervalSec, 4096
 	remoteUpdateDuplicateSuppressWindow, remoteUpdateFailureMaxBackoff, agentTokenRegisterMinRetryInterval, agentTokenRegisterRetryInterval, agentConfigRecoveryRetryCooldown, repeatedErrorLogInterval       = 2 * time.Minute, time.Hour, 2 * time.Second, 30 * time.Second, 10 * time.Second, 5 * time.Minute
 	defaultGRPCFallbackBackoff, maxGRPCFallbackBackoff, defaultGRPCDialTimeout, defaultGRPCCallTimeout                                                                                                        = 30 * time.Second, 10 * time.Minute, 4 * time.Second, 4 * time.Second
 	grpcCodecProbing, grpcCodecBin, grpcCodecGob                                                                                                                                                        uint8 = 0, 1, 2
@@ -85,24 +85,25 @@ type errLog struct {
 	at  time.Time
 }
 type agentRunner struct {
-	cfg                                                                                                                                 Config
-	transport                                                                                                                           agentControlPlane
-	collector                                                                                                                           *metrics.Collector
-	runtimeCfg                                                                                                                          *runtimeConfig
-	testCache                                                                                                                           map[string]cachedTest
-	staticAcked, probeRunning, probeDirty, diskDetailsRunning, diskDetailsDirty, configSyncNeeded, updateCapable, updRunning, updFailed bool
-	probeMu, diskDetailsMu, errMu, updMu                                                                                                sync.Mutex
-	probeWG, diskWG, updateWG                                                                                                           sync.WaitGroup
-	probeLastConfigSig, agentToken, deployMode, updReportID, updState, updVer, updSig                                                   string
-	probeLastInterval, registerBackoff                                                                                                  time.Duration
-	probeNextDue, diskDetailsLastAt, nextRegisterAttempt, nextConfigSyncRetry, updAppliedAt                                             time.Time
-	probeSnapshot                                                                                                                       []metrics.NetworkTestResult
-	diskDetailsSnapshot                                                                                                                 []metrics.DiskDevice
-	probeSeq, diskDetailsSeq                                                                                                            uint64
-	diskDetailsUpdatedAt                                                                                                                int64
-	updFails                                                                                                                            int
-	collectDiskDetails                                                                                                                  func(context.Context) ([]metrics.DiskDevice, string)
-	errState                                                                                                                            map[string]errLog
+	cfg                                                                                                                                                     Config
+	transport                                                                                                                                               agentControlPlane
+	collector                                                                                                                                               *metrics.Collector
+	runtimeCfg                                                                                                                                              *runtimeConfig
+	testCache                                                                                                                                               map[string]cachedTest
+	staticAcked, probeRunning, probeDirty, diskDetailsRunning, diskDetailsDirty, configSyncNeeded, remoteConfigLoaded, updateCapable, updRunning, updFailed bool
+	probeMu, diskDetailsMu, errMu, updMu                                                                                                                    sync.Mutex
+	probeWG, diskWG, updateWG                                                                                                                               sync.WaitGroup
+	probeLastConfigSig, agentToken, deployMode, updReportID, updState, updVer, updSig                                                                       string
+	probeLastInterval, registerBackoff                                                                                                                      time.Duration
+	probeNextDue, diskDetailsLastAt, nextRegisterAttempt, nextConfigSyncRetry, updAppliedAt                                                                 time.Time
+	probeSnapshot                                                                                                                                           []metrics.NetworkTestResult
+	diskDetailsSnapshot                                                                                                                                     []metrics.DiskDevice
+	probeSeq, diskDetailsSeq                                                                                                                                uint64
+	diskDetailsUpdatedAt                                                                                                                                    int64
+	updFails                                                                                                                                                int
+	diskCancel                                                                                                                                              context.CancelFunc
+	collectDiskDetails                                                                                                                                      func(context.Context) ([]metrics.DiskDevice, string)
+	errState                                                                                                                                                map[string]errLog
 }
 
 var (
@@ -185,7 +186,7 @@ func (r *runtimeConfig) Update(remote RemoteConfig) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.interval = pick(remote.TestIntervalSec > 0, time.Duration(remote.TestIntervalSec)*time.Second, DefaultTestInterval)
-	r.diskCheckInterval = time.Duration(pick(slices.Contains([]int{DailyDiskCheckIntervalSec, WeeklyDiskCheckIntervalSec, MonthlyDiskCheckIntervalSec}, remote.DiskCheckIntervalSec), remote.DiskCheckIntervalSec, DefaultDiskCheckIntervalSec)) * time.Second
+	r.diskCheckInterval = time.Duration(pick(slices.Contains([]int{DisabledDiskCheckIntervalSec, DailyDiskCheckIntervalSec, WeeklyDiskCheckIntervalSec, MonthlyDiskCheckIntervalSec}, remote.DiskCheckIntervalSec), remote.DiskCheckIntervalSec, DefaultDiskCheckIntervalSec)) * time.Second
 	r.tests = slices.Clone(remote.Tests)
 	if len(r.tests) > 0 && !r.allowPrivateRem {
 		for i := range r.tests {
@@ -201,6 +202,9 @@ func (r *runtimeConfig) Snapshot() ([]metrics.NetworkTestConfig, time.Duration) 
 func (r *runtimeConfig) DiskCheckInterval() time.Duration {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	if r.diskCheckInterval < 0 {
+		return -time.Second
+	}
 	return posOr(r.diskCheckInterval, time.Duration(DefaultDiskCheckIntervalSec)*time.Second)
 }
 func Run(ctx context.Context, cfg Config) error {
@@ -341,7 +345,11 @@ func (r *agentRunner) registerAgentToken(ctx context.Context, label string) bool
 	}
 }
 func (r *agentRunner) applyRemoteConfig(ctx context.Context, remote RemoteConfig) {
+	r.remoteConfigLoaded = true
 	r.runtimeCfg.Update(remote)
+	if r.runtimeCfg.DiskCheckInterval() < 0 {
+		r.resetAndCancelDiskDetails()
+	}
 	r.updateAgentToken(orDef(strings.TrimSpace(remote.AgentToken), r.agentToken))
 	now := remoteUpdateNow()
 	if remote.Update == nil {
@@ -430,8 +438,14 @@ func (r *agentRunner) collectAndReport(ctx context.Context) {
 		}
 	}
 	r.probeMu.Unlock()
-	r.triggerDiskDetailsSweepIfNeeded(ctx, r.runtimeCfg.DiskCheckInterval())
-	r.syncMountedRemoteDiskDetails()
+	if !(r.configSyncNeeded && !r.remoteConfigLoaded) {
+		if diskInterval := r.runtimeCfg.DiskCheckInterval(); diskInterval < 0 {
+			r.resetAndCancelDiskDetails()
+		} else {
+			r.triggerDiskDetailsSweepIfNeeded(ctx, diskInterval)
+			r.syncMountedRemoteDiskDetails()
+		}
+	}
 	diskSnap, diskAt, diskSeq, hasDisk := r.peekPendingDiskDetails()
 	if hasDisk {
 		sample.DiskDetailsCollected, sample.DiskDetails, sample.DiskDetailsUpdatedAt = true, diskSnap, diskAt
@@ -478,7 +492,21 @@ func (r *agentRunner) triggerProbeSweepIfNeeded(ctx context.Context, tests []met
 	})
 	r.probeMu.Unlock()
 }
+func (r *agentRunner) resetAndCancelDiskDetails() {
+	r.diskDetailsMu.Lock()
+	cancel := r.diskCancel
+	r.diskCancel = nil
+	r.diskDetailsSnapshot, r.diskDetailsUpdatedAt, r.diskDetailsDirty, r.diskDetailsLastAt = nil, 0, false, time.Time{}
+	r.diskDetailsMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
 func (r *agentRunner) triggerDiskDetailsSweepIfNeeded(ctx context.Context, interval time.Duration) {
+	if interval < 0 {
+		r.resetAndCancelDiskDetails()
+		return
+	}
 	if r.collectDiskDetails == nil {
 		return
 	}
@@ -488,13 +516,23 @@ func (r *agentRunner) triggerDiskDetailsSweepIfNeeded(ctx context.Context, inter
 		r.diskDetailsMu.Unlock()
 		return
 	}
+	baseCtx := ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	diskCtx, cancel := context.WithCancel(baseCtx)
 	r.diskDetailsRunning = true
+	r.diskCancel = cancel
 	r.diskWG.Go(func() {
+		defer cancel()
 		var devices []metrics.DiskDevice
-		runRecovered("硬盘详情采集", func() { devices, _ = r.collectDiskDetails(ctx) })
+		runRecovered("硬盘详情采集", func() { devices, _ = r.collectDiskDetails(diskCtx) })
 		withLock(&r.diskDetailsMu, func() {
 			r.diskDetailsRunning = false
-			if ctx == nil || ctx.Err() == nil {
+			r.diskCancel = nil
+			if r.runtimeCfg.DiskCheckInterval() < 0 {
+				r.diskDetailsSnapshot, r.diskDetailsUpdatedAt, r.diskDetailsDirty, r.diskDetailsLastAt = nil, 0, false, time.Time{}
+			} else if diskCtx.Err() == nil {
 				if now := time.Now(); len(devices) == 0 {
 					r.diskDetailsLastAt = now.Add(-interval + 60*time.Second)
 				} else {
@@ -514,6 +552,9 @@ func (r *agentRunner) peekPendingDiskDetails() ([]metrics.DiskDevice, int64, uin
 	return cloneDiskDevices(r.diskDetailsSnapshot), r.diskDetailsUpdatedAt, r.diskDetailsSeq, true
 }
 func (r *agentRunner) markDiskDetailsDirtyIfPresent() {
+	if r.runtimeCfg.DiskCheckInterval() < 0 {
+		return
+	}
 	r.diskDetailsMu.Lock()
 	if len(r.diskDetailsSnapshot) > 0 {
 		r.diskDetailsDirty, r.diskDetailsSeq = true, r.diskDetailsSeq+1

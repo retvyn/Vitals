@@ -54,14 +54,23 @@ export function buildAgentDockerCommand(
   if (!normalizedEndpoint) return "";
   const normalizedToken = sanitizeCommandArg(token) || "<YOUR_AGENT_TOKEN>";
   const normalizedNodeId = typeof nodeId === "string" ? sanitizeCommandArg(nodeId) : "";
-  const nodeEnv = normalizedNodeId ? ` -e VITALS_NODE_ID=${escapeShell(normalizedNodeId)}` : "";
 
-  return [
-    "docker run -d --name vitals-agent --restart always",
-    "--network host --pid host",
-    "-v /:/host:ro,rslave -v /proc:/host/proc:ro -v /sys:/host/sys:ro -v /etc:/host/etc:ro",
+  const lines = [
+    "docker run -d",
+    "--name vitals-agent",
+    "--restart always",
+    "--network host",
+    "--pid host",
+    "-v /:/host:ro,rslave",
+    "-v /proc:/host/proc:ro",
+    "-v /sys:/host/sys:ro",
+    "-v /etc:/host/etc:ro",
     `-e VITALS_SERVER_URL=${escapeShell(normalizedEndpoint)}`,
-    `-e VITALS_AGENT_TOKEN=${escapeShell(normalizedToken)}${nodeEnv}`,
-    GITHUB_DOCKER_IMAGE,
-  ].join(" \\\n  ");
+    `-e VITALS_AGENT_TOKEN=${escapeShell(normalizedToken)}`,
+  ];
+  if (normalizedNodeId) {
+    lines.push(`-e VITALS_NODE_ID=${escapeShell(normalizedNodeId)}`);
+  }
+  lines.push(GITHUB_DOCKER_IMAGE);
+  return lines.join(" \\\n  ");
 }

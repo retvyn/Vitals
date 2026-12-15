@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useReducedMotion } from "motion/react";
-import { useTheme } from "@/lib/theme";
+import { useReducedMotion, useTheme } from "@/lib/theme";
 import type { NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
@@ -15,8 +14,9 @@ import {
 
 export type { GlobeProjectionMode } from "./globe-renderer";
 
-export interface GlobalSignalCanvasProps {
+interface GlobalSignalCanvasProps {
   nodes: ReadonlyArray<NodeView>;
+  nowSec?: number;
   mode?: GlobeProjectionMode;
   defaultMode?: GlobeProjectionMode;
   onModeChange?: (mode: GlobeProjectionMode) => void;
@@ -43,6 +43,7 @@ function shortestAngleDelta(from: number, to: number): number {
  */
 export function GlobalSignalCanvas({
   nodes,
+  nowSec,
   mode: controlledMode,
   defaultMode = "3d",
   onModeChange,
@@ -71,18 +72,20 @@ export function GlobalSignalCanvas({
   const [size, setSize] = useState({ width: 480, height });
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const beacons = useMemo(() => buildGlobeBeacons(nodes), [nodes]);
+  const beacons = useMemo(() => buildGlobeBeacons(nodes, nowSec), [nodes, nowSec]);
   const arcs = useMemo(() => buildGlobeArcs(beacons), [beacons]);
   const regionSignature = useMemo(
-    () => Array.from(new Set(beacons.map((b) => b.geo.iso))).sort().join(","),
-    [beacons],
+    () =>
+      Array.from(new Set(beacons.filter((b) => b.hasLocation && b.iso).map((b) => b.iso)))
+        .sort()
+        .join(","),
+    [beacons]
   );
 
-  const initialPose = computeInitialGlobeOrientation(beacons);
-  const rotRef = useRef({ lon: initialPose.lon, lat: initialPose.lat, vx: 0, vy: 0 });
+  const rotRef = useRef({ lon: 1.62, lat: 0.36, vx: 0, vy: 0 });
   const targetRotRef = useRef<{ lon: number; lat: number } | null>(null);
   const springVelRef = useRef({ lon: 0, lat: 0 });
-  const orientedRef = useRef(beacons.length > 0);
+  const orientedRef = useRef(false);
   const prevFocusKeyRef = useRef("");
   const dragRef = useRef({
     active: false,
@@ -93,6 +96,19 @@ export function GlobalSignalCanvas({
   });
   const projectedRef = useRef<ProjectedBeacon[]>([]);
   const hoveredIdRef = useRef<string | null>(null);
+  const inViewRef = useRef(true);
+  const startTsRef = useRef<number | null>(null);
+  const drawOnceRef = useRef<(() => void) | null>(null);
+  const renderStateRef = useRef({
+    size,
+    mode,
+    isDark,
+    beacons,
+    arcs,
+    selectedNodeId,
+    selectedRegion,
+    prefersReducedMotion,
+  });
 
   useEffect(() => {
     const focusKey = `${selectedNodeId || ""}|${selectedRegion || ""}|${regionSignature}`;
@@ -104,6 +120,7 @@ export function GlobalSignalCanvas({
       rotRef.current.lat = pose.lat;
       orientedRef.current = true;
       prevFocusKeyRef.current = focusKey;
+      drawOnceRef.current?.();
       return;
     }
 
@@ -120,51 +137,110 @@ export function GlobalSignalCanvas({
       rotRef.current.lat = target.lat;
       targetRotRef.current = null;
       springVelRef.current = { lon: 0, lat: 0 };
+      drawOnceRef.current?.();
     } else {
       targetRotRef.current = target;
     }
   }, [beacons, selectedRegion, selectedNodeId, regionSignature, prefersReducedMotion]);
 
   useEffect(() => {
+    renderStateRef.current = {
+      size,
+      mode,
+      isDark,
+      beacons,
+      arcs,
+      selectedNodeId,
+      selectedRegion,
+      prefersReducedMotion,
+    };
+    if (prefersReducedMotion) {
+      drawOnceRef.current?.();
+    }
+  }, [size, mode, isDark, beacons, arcs, selectedNodeId, selectedRegion, prefersReducedMotion]);
+
+  useEffect(() => {
     hoveredIdRef.current = hoveredId;
-  }, [hoveredId]);
+    if (prefersReducedMotion) {
+      drawOnceRef.current?.();
+    }
+  }, [hoveredId, prefersReducedMotion]);
 
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0) {
-        setSize({ width: Math.floor(rect.width), height });
+    const ro = new ResizeObserver((entries) => {
+      const nextWidth = Math.floor(entries[0]?.contentRect.width ?? 0);
+      if (nextWidth > 0) {
+        setSize((prev) =>
+          prev.width === nextWidth && prev.height === height ? prev : { width: nextWidth, height }
+        );
       }
-    };
-    update();
-    const ro = new ResizeObserver(update);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [height]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
+    const wrap = wrapRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-    canvas.width = Math.round(size.width * dpr);
-    canvas.height = Math.round(size.height * dpr);
+    if (startTsRef.current === null) {
+      startTsRef.current = performance.now();
+    }
 
     let rafId = 0;
     let lastTs = performance.now();
-    const startTs = lastTs;
-    const hasExplicitFocus = Boolean(selectedRegion || selectedNodeId);
+
+    const paint = (elapsed: number) => {
+      const state = renderStateRef.current;
+      const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+      const targetW = Math.round(state.size.width * dpr);
+      const targetH = Math.round(state.size.height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      projectedRef.current = renderGlobalSignalFrame({
+        ctx,
+        width: state.size.width,
+        height: state.size.height,
+        dpr,
+        mode: state.mode,
+        rotLon: rotRef.current.lon,
+        rotLat: rotRef.current.lat,
+        timeSec: elapsed,
+        isDark: state.isDark,
+        beacons: state.beacons,
+        arcs: state.arcs,
+        hoveredId: hoveredIdRef.current,
+        selectedNodeId: state.selectedNodeId,
+        selectedRegion: state.selectedRegion,
+      });
+    };
+
+    drawOnceRef.current = () => {
+      paint(0);
+    };
+
+    const canAnimate = () =>
+      !renderStateRef.current.prefersReducedMotion &&
+      inViewRef.current &&
+      (typeof document === "undefined" || !document.hidden);
 
     const drawFrame = (now: number) => {
+      rafId = 0;
+      const state = renderStateRef.current;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
-      const elapsed = prefersReducedMotion ? 0 : (now - startTs) / 1000;
+      const elapsed = state.prefersReducedMotion ? 0 : (now - (startTsRef.current ?? now)) / 1000;
+      const hasExplicitFocus = Boolean(state.selectedRegion || state.selectedNodeId);
 
-      if (mode === "3d" && !dragRef.current.active) {
+      if (state.mode === "3d" && !dragRef.current.active) {
         const target = targetRotRef.current;
         if (target) {
           const dLon = shortestAngleDelta(rotRef.current.lon, target.lon);
@@ -172,7 +248,10 @@ export function GlobalSignalCanvas({
           springVelRef.current.lon += (dLon * 32 - springVelRef.current.lon * 11) * dt;
           springVelRef.current.lat += (dLat * 32 - springVelRef.current.lat * 11) * dt;
           rotRef.current.lon += springVelRef.current.lon * dt;
-          rotRef.current.lat = Math.max(-0.82, Math.min(0.82, rotRef.current.lat + springVelRef.current.lat * dt));
+          rotRef.current.lat = Math.max(
+            -0.82,
+            Math.min(0.82, rotRef.current.lat + springVelRef.current.lat * dt)
+          );
           if (
             Math.abs(dLon) < 0.004 &&
             Math.abs(dLat) < 0.004 &&
@@ -185,46 +264,75 @@ export function GlobalSignalCanvas({
             springVelRef.current = { lon: 0, lat: 0 };
           }
         } else {
-          if (!prefersReducedMotion && !hoveredIdRef.current && !hasExplicitFocus) {
+          if (!state.prefersReducedMotion && !hoveredIdRef.current && !hasExplicitFocus) {
             rotRef.current.lon += dt * 0.085;
           }
           rotRef.current.lon += rotRef.current.vx;
-          rotRef.current.lat = Math.max(-0.82, Math.min(0.82, rotRef.current.lat + rotRef.current.vy));
-          rotRef.current.vx = Math.abs(rotRef.current.vx * 0.92) < 0.0001 ? 0 : rotRef.current.vx * 0.92;
-          rotRef.current.vy = Math.abs(rotRef.current.vy * 0.92) < 0.0001 ? 0 : rotRef.current.vy * 0.92;
+          rotRef.current.lat = Math.max(
+            -0.82,
+            Math.min(0.82, rotRef.current.lat + rotRef.current.vy)
+          );
+          rotRef.current.vx =
+            Math.abs(rotRef.current.vx * 0.92) < 0.0001 ? 0 : rotRef.current.vx * 0.92;
+          rotRef.current.vy =
+            Math.abs(rotRef.current.vy * 0.92) < 0.0001 ? 0 : rotRef.current.vy * 0.92;
         }
       }
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      projectedRef.current = renderGlobalSignalFrame({
-        ctx,
-        width: size.width,
-        height: size.height,
-        mode,
-        rotLon: rotRef.current.lon,
-        rotLat: rotRef.current.lat,
-        timeSec: elapsed,
-        isDark,
-        beacons,
-        arcs,
-        hoveredId: hoveredIdRef.current,
-        selectedNodeId,
-        selectedRegion,
-      });
+      paint(elapsed);
 
-      rafId = window.requestAnimationFrame(drawFrame);
+      if (canAnimate()) {
+        rafId = window.requestAnimationFrame(drawFrame);
+      }
     };
 
-    rafId = window.requestAnimationFrame(drawFrame);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [size, mode, isDark, beacons, arcs, selectedNodeId, selectedRegion, prefersReducedMotion]);
+    const syncLoop = () => {
+      if (canAnimate()) {
+        if (!rafId) {
+          lastTs = performance.now();
+          rafId = window.requestAnimationFrame(drawFrame);
+        }
+      } else {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (renderStateRef.current.prefersReducedMotion && inViewRef.current) {
+          paint(0);
+        }
+      }
+    };
 
-  const hitTest = (clientX: number, clientY: number): ProjectedBeacon | null => {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
-    const px = clientX - rect.left;
-    const py = clientY - rect.top;
+    const onVisibility = () => syncLoop();
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+
+    let io: IntersectionObserver | null = null;
+    if (wrap && typeof IntersectionObserver !== "undefined") {
+      io = new IntersectionObserver(
+        (entries) => {
+          inViewRef.current = Boolean(entries[0]?.isIntersecting);
+          syncLoop();
+        },
+        { threshold: 0.01 }
+      );
+      io.observe(wrap);
+    }
+
+    syncLoop();
+
+    return () => {
+      drawOnceRef.current = null;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      io?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
+  }, [prefersReducedMotion]);
+
+  const hitTest = (px: number, py: number): ProjectedBeacon | null => {
     let closest: ProjectedBeacon | null = null;
     let bestDist = 18;
     for (const pb of projectedRef.current) {
@@ -270,11 +378,12 @@ export function GlobalSignalCanvas({
       rotRef.current.lat = Math.max(-0.82, Math.min(0.82, rotRef.current.lat + dLat));
       rotRef.current.vx = dLon * 0.7;
       rotRef.current.vy = dLat * 0.7;
+      if (prefersReducedMotion) drawOnceRef.current?.();
       if (hoveredId !== null) setHoveredId(null);
       return;
     }
 
-    const hit = hitTest(event.clientX, event.clientY);
+    const hit = hitTest(event.nativeEvent.offsetX, event.nativeEvent.offsetY);
     const nextId = hit ? hit.beacon.id : null;
     if (nextId !== hoveredId) {
       setHoveredId(nextId);
@@ -290,11 +399,21 @@ export function GlobalSignalCanvas({
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     if (!wasMoved) {
-      const hit = hitTest(event.clientX, event.clientY);
+      const hit = hitTest(event.nativeEvent.offsetX, event.nativeEvent.offsetY);
       if (hit) {
         onSelectNode?.(hit.beacon.node);
         onSelectRegion?.(hit.beacon.geo.iso);
       }
+    }
+  };
+
+  const handlePointerCancel = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!interactive) return;
+    dragRef.current.active = false;
+    dragRef.current.moved = false;
+    dragRef.current.pointerId = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
     }
   };
 
@@ -318,12 +437,13 @@ export function GlobalSignalCanvas({
         >
           <button
             type="button"
+            aria-pressed={mode === "3d"}
             onClick={() => setMode("3d")}
             className={cn(
-              "px-1 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/40",
+              "px-1 py-0.5 transition-colors focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:outline-none",
               mode === "3d"
                 ? "font-medium text-foreground"
-                : "text-muted-foreground hover:text-foreground",
+                : "text-muted-foreground hover:text-foreground"
             )}
           >
             3D
@@ -333,12 +453,13 @@ export function GlobalSignalCanvas({
           </span>
           <button
             type="button"
+            aria-pressed={mode === "2d"}
             onClick={() => setMode("2d")}
             className={cn(
-              "px-1 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/40",
+              "px-1 py-0.5 transition-colors focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:outline-none",
               mode === "2d"
                 ? "font-medium text-foreground"
-                : "text-muted-foreground hover:text-foreground",
+                : "text-muted-foreground hover:text-foreground"
             )}
           >
             2D
@@ -351,7 +472,7 @@ export function GlobalSignalCanvas({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onPointerLeave={handlePointerLeave}
         className={cn(
           "block size-full touch-none select-none",
@@ -361,7 +482,7 @@ export function GlobalSignalCanvas({
               : mode === "3d"
                 ? "cursor-grab active:cursor-grabbing"
                 : "cursor-crosshair"
-            : "cursor-default",
+            : "cursor-default"
         )}
       />
     </div>

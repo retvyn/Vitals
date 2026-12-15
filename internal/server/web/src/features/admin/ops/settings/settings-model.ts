@@ -1,10 +1,6 @@
-import type {
-  AdminAuthSettings,
-  Locale,
-  SettingsUpdate,
-  SettingsView,
-} from "@/lib/types";
+import type { AdminAuthSettings, Locale, SettingsUpdate, SettingsView } from "@/lib/types";
 import { adminAppLocation } from "@/lib/api";
+import { normalizeLocale } from "@/lib/i18n";
 import {
   hasImportedSecretsRecovery,
   normalizeHTTPURLInput,
@@ -69,10 +65,6 @@ export function normalizeAdminPathCompare(raw: string): string {
   return prefixed.replace(/\/+$/, "") || "/";
 }
 
-export function normalizeLocaleValue(value?: string): Locale {
-  return value === "en-US" ? "en-US" : "zh-CN";
-}
-
 export function parseListValue(value: string): string[] {
   return value
     .split(/[\n,]/)
@@ -108,7 +100,7 @@ export function makeBasicSettingsDraft(settings: SettingsView | null): BasicSett
     siteBackgroundImage: settings?.site_background_image || "",
     homeTitle: settings?.home_title || "",
     homeSubtitle: settings?.home_subtitle || "",
-    locale: normalizeLocaleValue(settings?.locale),
+    locale: normalizeLocale(settings?.locale),
     regionGroupEnabled: settings?.region_group_enabled !== false,
     showConsoleButton: Boolean(settings?.show_console_button),
     loginFailLimit: String(settings?.login_fail_limit || 0),
@@ -170,7 +162,7 @@ export function buildAdminAuthPayload(auth: AdminAuthDraft): AdminAuthSettings {
 
 export function buildSettingsDiffPayload(
   draft: BasicSettingsDraft,
-  settings: SettingsView | null,
+  settings: SettingsView | null
 ): SettingsUpdate {
   const base = makeBasicSettingsDraft(settings);
   const payload: SettingsUpdate = {};
@@ -183,19 +175,30 @@ export function buildSettingsDiffPayload(
   if (JSON.stringify(draft.adminAuth) !== JSON.stringify(base.adminAuth)) {
     payload.admin_auth = buildAdminAuthPayload(draft.adminAuth);
   }
-  if (draft.loginFailLimit.trim() !== base.loginFailLimit.trim() && draft.loginFailLimit.trim() !== "") {
+  if (
+    draft.loginFailLimit.trim() !== base.loginFailLimit.trim() &&
+    draft.loginFailLimit.trim() !== ""
+  ) {
     payload.login_fail_limit = Number.parseInt(draft.loginFailLimit, 10) || 0;
   }
-  if (draft.loginFailWindow.trim() !== base.loginFailWindow.trim() && draft.loginFailWindow.trim() !== "") {
-    payload.login_fail_window_sec = Math.max(Number.parseInt(draft.loginFailWindow, 10) || 0, 0) * 60;
+  if (
+    draft.loginFailWindow.trim() !== base.loginFailWindow.trim() &&
+    draft.loginFailWindow.trim() !== ""
+  ) {
+    payload.login_fail_window_sec =
+      Math.max(Number.parseInt(draft.loginFailWindow, 10) || 0, 0) * 60;
   }
-  if (draft.loginLockMinutes.trim() !== base.loginLockMinutes.trim() && draft.loginLockMinutes.trim() !== "") {
+  if (
+    draft.loginLockMinutes.trim() !== base.loginLockMinutes.trim() &&
+    draft.loginLockMinutes.trim() !== ""
+  ) {
     payload.login_lock_sec = Math.max(Number.parseInt(draft.loginLockMinutes, 10) || 0, 0) * 60;
   }
   if (draft.turnstileSiteKey.trim() !== base.turnstileSiteKey.trim()) {
     payload.turnstile_site_key = draft.turnstileSiteKey.trim();
   }
-  if (draft.turnstileSecretKey.trim()) payload.turnstile_secret_key = draft.turnstileSecretKey.trim();
+  if (draft.turnstileSecretKey.trim())
+    payload.turnstile_secret_key = draft.turnstileSecretKey.trim();
   const nextAgentEndpoint = normalizeHTTPURLInput(draft.agentEndpoint);
   if (nextAgentEndpoint !== base.agentEndpoint.trim()) payload.agent_endpoint = nextAgentEndpoint;
   const nextPublicUrl = normalizeHTTPURLInput(draft.publicUrl);
@@ -212,8 +215,9 @@ export function buildSettingsDiffPayload(
     payload.site_background_image = draft.siteBackgroundImage.trim();
   }
   if (draft.homeTitle.trim() !== base.homeTitle.trim()) payload.home_title = draft.homeTitle.trim();
-  if (draft.homeSubtitle.trim() !== base.homeSubtitle.trim()) payload.home_subtitle = draft.homeSubtitle.trim();
-  if (draft.locale !== base.locale) payload.locale = normalizeLocaleValue(draft.locale);
+  if (draft.homeSubtitle.trim() !== base.homeSubtitle.trim())
+    payload.home_subtitle = draft.homeSubtitle.trim();
+  if (draft.locale !== base.locale) payload.locale = normalizeLocale(draft.locale);
   if (draft.regionGroupEnabled !== base.regionGroupEnabled) {
     payload.region_group_enabled = draft.regionGroupEnabled;
   }
@@ -223,7 +227,10 @@ export function buildSettingsDiffPayload(
   return payload;
 }
 
-export function redirectIfAdminPathChanged(nextPath: string | undefined, prevPath: string): boolean {
+export function redirectIfAdminPathChanged(
+  nextPath: string | undefined,
+  prevPath: string
+): boolean {
   if (!nextPath || nextPath === prevPath || typeof window === "undefined") return false;
   const target = adminAppLocation(nextPath);
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -252,7 +259,9 @@ export function loadStoredImportRecovery(): ImportedSecretsRecoverySummary | nul
     const summary: ImportedSecretsRecoverySummary = {
       missingChannelCount: Number(parsed.missingChannelCount) || 0,
       disabledOAuthProviders: Array.isArray(parsed.disabledOAuthProviders)
-        ? parsed.disabledOAuthProviders.filter((x): x is string => typeof x === "string" && Boolean(x))
+        ? parsed.disabledOAuthProviders.filter(
+            (x): x is string => typeof x === "string" && Boolean(x)
+          )
         : [],
       missingAIProviderCount: Number(parsed.missingAIProviderCount) || 0,
     };

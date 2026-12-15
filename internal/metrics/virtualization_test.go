@@ -43,8 +43,8 @@ func TestVirtualizationLabelAndPhysicalMarkerContract(t *testing.T) {
 		"zone": "Zone", "vmm": "OpenBSD VMM", "nvmm": "NVMM",
 	}
 	for input, want := range labelCases {
-		if got := NormalizeVirtualizationLabel(input); got != want {
-			t.Errorf("NormalizeVirtualizationLabel(%q) = %q, want %q", input, got, want)
+		if got := normalizeVirtualizationLabel(input); got != want {
+			t.Errorf("normalizeVirtualizationLabel(%q) = %q, want %q", input, got, want)
 		}
 	}
 }

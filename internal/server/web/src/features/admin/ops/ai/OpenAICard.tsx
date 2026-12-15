@@ -97,7 +97,7 @@ export function AIConnectivityPanel({
               text: bi(
                 locale,
                 `连通性验证通过 (${state.latencyMs ?? 0}ms) · ${target}`,
-                `Connection verified (${state.latencyMs ?? 0}ms) · ${target}`,
+                `Connection verified (${state.latencyMs ?? 0}ms) · ${target}`
               ),
             },
       ]}
@@ -135,11 +135,15 @@ export function OpenAICard({
       description={bi(
         locale,
         "配置官方或代理端点、密钥与默认模型，支持在线拉取模型列表。",
-        "Configure OpenAI or proxy endpoint, API key, and default model with live discovery.",
+        "Configure OpenAI or proxy endpoint, API key, and default model with live discovery."
       )}
       asideAction={
         <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onTest}>
-          {testing ? <Loader2 className="size-3.5 animate-spin" /> : <PlugZap className="size-3.5" />}
+          {testing ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <PlugZap className="size-3.5" />
+          )}
           <span>{testing ? t("common.testing") : t("admin.ai.testConnection")}</span>
         </Button>
       }
@@ -150,7 +154,7 @@ export function OpenAICard({
               {bi(
                 locale,
                 "请确保 Base URL 仅指向受信任的内部模型网关。",
-                "Ensure Base URL points only to a trusted internal gateway.",
+                "Ensure Base URL points only to a trusted internal gateway."
               )}
             </OpsNotice>
           ) : null}
@@ -211,7 +215,7 @@ export function OpenAICard({
         hint={bi(
           locale,
           "默认阻止私网与环回地址（SSRF 防护）。",
-          "Private and loopback addresses are blocked by default.",
+          "Private and loopback addresses are blocked by default."
         )}
       >
         <Switch

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { SaveBar } from "@/components/shared";
 import type { SettingsPageProps } from "@/features/admin/page-contracts";
@@ -13,7 +13,8 @@ import {
   missingSecretChannelsNotice,
   type ImportedSecretsRecoverySummary,
 } from "@/lib/validation";
-import { bi, useDirtySync, useDraftSync } from "../ops-shared";
+import { useDirtySync, useDraftSync } from "@/features/admin/use-draft-sync";
+import { bi } from "../ops-shared";
 import { AgentSection } from "./AgentSection";
 import { ConfirmSensitiveSaveDialog } from "./ConfirmSensitiveSaveDialog";
 import { CredentialsSection } from "./CredentialsSection";
@@ -37,7 +38,7 @@ import {
   type BasicFieldErrors,
 } from "./settings-validation";
 
-export function SettingsPage({
+export const SettingsPage = memo(function SettingsPage({
   settings,
   section,
   saving: externalSaving = false,
@@ -61,8 +62,8 @@ export function SettingsPage({
   const [isSaving, setIsSaving] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
-  const [importRecovery, setImportRecovery] = useState<ImportedSecretsRecoverySummary | null>(
-    () => loadStoredImportRecovery(),
+  const [importRecovery, setImportRecovery] = useState<ImportedSecretsRecoverySummary | null>(() =>
+    loadStoredImportRecovery()
   );
 
   const isBusy = isSaving || externalSaving || isImporting;
@@ -84,7 +85,7 @@ export function SettingsPage({
     conflictMessage: bi(
       locale,
       "服务端基础设置已更新，当前未保存修改已保留。",
-      "Server settings changed remotely; your unsaved edits were preserved.",
+      "Server settings changed remotely; your unsaved edits were preserved."
     ),
   });
 
@@ -100,7 +101,7 @@ export function SettingsPage({
 
   const handleFieldChange = <K extends keyof BasicSettingsDraft>(
     field: K,
-    value: BasicSettingsDraft[K],
+    value: BasicSettingsDraft[K]
   ) => {
     if (isBusy) return;
     setDraft((prev) => ({ ...prev, [field]: value }));
@@ -117,10 +118,7 @@ export function SettingsPage({
     });
   };
 
-  const handleAuthChange = <K extends keyof AdminAuthDraft>(
-    field: K,
-    value: AdminAuthDraft[K],
-  ) => {
+  const handleAuthChange = <K extends keyof AdminAuthDraft>(field: K, value: AdminAuthDraft[K]) => {
     if (isBusy) return;
     setDraft((prev) => ({ ...prev, adminAuth: { ...prev.adminAuth, [field]: value } }));
     setFieldErrors((prev) => {
@@ -172,8 +170,8 @@ export function SettingsPage({
           bi(
             locale,
             `后台路径已更新为 ${next.admin_path}，正在跳转…`,
-            `Admin path changed to ${next.admin_path}, redirecting…`,
-          ),
+            `Admin path changed to ${next.admin_path}, redirecting…`
+          )
         );
       }
       if (next.admin_user && next.admin_user !== prevUser) {
@@ -232,7 +230,7 @@ export function SettingsPage({
       toast.success(
         [bi(locale, "配置已导入", "Configuration imported"), missingNotice]
           .filter(Boolean)
-          .join(" · "),
+          .join(" · ")
       );
       if (nextSettings?.admin_path && nextSettings.admin_path !== prevPath) {
         if (needsRecovery) storeImportRecovery(recovery);
@@ -242,7 +240,7 @@ export function SettingsPage({
     } catch (error) {
       if (!(error instanceof AdminApiError && error.status === 401)) {
         toast.error(
-          getErrorMessage(error, bi(locale, "导入配置失败", "Failed to import configuration")),
+          getErrorMessage(error, bi(locale, "导入配置失败", "Failed to import configuration"))
         );
       }
     } finally {
@@ -329,6 +327,6 @@ export function SettingsPage({
       />
     </div>
   );
-}
+});
 
 export default SettingsPage;

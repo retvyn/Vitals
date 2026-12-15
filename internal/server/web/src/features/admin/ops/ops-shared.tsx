@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import type { ReactNode } from "react";
 import { NotifyChannelIcon } from "@/components/shared";
 import { Label } from "@/components/ui/label";
 import type { Locale, NotifyChannelType } from "@/lib/types";
@@ -32,7 +31,7 @@ export function SheetFieldLabel({
   const baseClass = cn(
     "text-[13px] leading-[1.4] font-medium text-foreground",
     htmlFor && "cursor-pointer",
-    className,
+    className
   );
   if (htmlFor) {
     return (
@@ -50,16 +49,23 @@ export function SheetFieldLabel({
   );
 }
 
-export function EditorialBandStack({ className, children }: { className?: string; children: ReactNode }) {
+export function EditorialBandStack({
+  className,
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className={cn("space-y-10 [&>*+*]:border-t [&>*+*]:border-border [&>*+*]:pt-10", className)}>
+    <div
+      className={cn("space-y-10 [&>*+*]:border-t [&>*+*]:border-border [&>*+*]:pt-10", className)}
+    >
       {children}
     </div>
   );
 }
 
 export interface EditorialSectionGridProps {
-  eyebrow?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   badge?: ReactNode;
@@ -74,7 +80,6 @@ export interface EditorialSectionGridProps {
 }
 
 export function EditorialSectionGrid({
-  eyebrow: _eyebrow,
   title,
   description,
   badge,
@@ -88,7 +93,9 @@ export function EditorialSectionGrid({
   children,
 }: EditorialSectionGridProps) {
   return (
-    <section className={cn("grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-10", className)}>
+    <section
+      className={cn("grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-10", className)}
+    >
       <div className="space-y-1.5 lg:col-span-4 lg:pt-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-heading text-[17px] leading-[1.3] font-medium tracking-[-0.02em] text-foreground">
@@ -96,7 +103,9 @@ export function EditorialSectionGrid({
           </h2>
           {badge}
         </div>
-        {description ? <p className="text-[13px] leading-[1.54] text-muted-foreground">{description}</p> : null}
+        {description ? (
+          <p className="text-[13px] leading-[1.54] text-muted-foreground">{description}</p>
+        ) : null}
         {asideAction ? <div className="pt-2">{asideAction}</div> : null}
       </div>
 
@@ -120,14 +129,12 @@ export function EditorialSectionGrid({
 }
 
 export function EditorialSectionHeading({
-  eyebrow: _eyebrow,
   title,
   description,
   badge,
   actions,
   className,
 }: {
-  eyebrow?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   badge?: ReactNode;
@@ -144,7 +151,9 @@ export function EditorialSectionHeading({
           {badge}
         </div>
         {description ? (
-          <p className="max-w-2xl text-[13px] leading-[1.54] text-muted-foreground">{description}</p>
+          <p className="max-w-2xl text-[13px] leading-[1.54] text-muted-foreground">
+            {description}
+          </p>
         ) : null}
       </div>
       {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
@@ -177,17 +186,30 @@ export function OpsNotice({
         : "bg-foreground";
 
   return (
-    <div role="alert" className={cn("rounded-[6px] bg-card px-4 py-3 text-card-foreground", ringClass, className)}>
+    <div
+      role="alert"
+      className={cn("rounded-[6px] bg-card px-4 py-3 text-card-foreground", ringClass, className)}
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <span aria-hidden="true" className={cn("mt-[6px] size-1.5 shrink-0 rounded-full", dotClass)} />
+          <span
+            aria-hidden="true"
+            className={cn("mt-[6px] size-1.5 shrink-0 rounded-full", dotClass)}
+          />
           <div className="min-w-0 flex-1 space-y-0.5">
             {title ? (
-              <div className={cn("text-[13px] leading-[1.4] font-medium", tone === "critical" ? "text-destructive" : "text-foreground")}>
+              <div
+                className={cn(
+                  "text-[13px] leading-[1.4] font-medium",
+                  tone === "critical" ? "text-destructive" : "text-foreground"
+                )}
+              >
                 {title}
               </div>
             ) : null}
-            {children ? <div className="text-[12px] leading-[1.5] text-muted-foreground">{children}</div> : null}
+            {children ? (
+              <div className="text-[12px] leading-[1.5] text-muted-foreground">{children}</div>
+            ) : null}
           </div>
         </div>
         {action ? <div className="shrink-0">{action}</div> : null}
@@ -196,8 +218,19 @@ export function OpsNotice({
   );
 }
 
-export function MonochromeChannelIcon({ type, className = "size-4" }: { type: NotifyChannelType; className?: string }) {
-  return <NotifyChannelIcon type={type} className={cn("shrink-0 grayscale contrast-125 opacity-85", className)} />;
+export function MonochromeChannelIcon({
+  type,
+  className = "size-4",
+}: {
+  type: NotifyChannelType;
+  className?: string;
+}) {
+  return (
+    <NotifyChannelIcon
+      type={type}
+      className={cn("shrink-0 opacity-85 contrast-125 grayscale", className)}
+    />
+  );
 }
 
 export function OpsFieldRow({
@@ -220,9 +253,16 @@ export function OpsFieldRow({
   children: ReactNode;
 }) {
   return (
-    <div className={cn("grid grid-cols-1 gap-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-[190px_minmax(0,1fr)] sm:items-start sm:gap-6", className)}>
+    <div
+      className={cn(
+        "grid grid-cols-1 gap-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-[190px_minmax(0,1fr)] sm:items-start sm:gap-6",
+        className
+      )}
+    >
       <div className="space-y-1 sm:pt-1.5">
-        <SheetFieldLabel htmlFor={htmlFor} required={required}>{label}</SheetFieldLabel>
+        <SheetFieldLabel htmlFor={htmlFor} required={required}>
+          {label}
+        </SheetFieldLabel>
         {hint ? <p className="text-[12px] leading-[1.45] text-muted-foreground">{hint}</p> : null}
       </div>
       <div className="min-w-0 space-y-1.5">
@@ -247,7 +287,9 @@ export function OpsSwitchRow({
   children: ReactNode;
 }) {
   return (
-    <div className={cn("flex items-start justify-between gap-6 py-4 first:pt-0 last:pb-0", className)}>
+    <div
+      className={cn("flex items-start justify-between gap-6 py-4 first:pt-0 last:pb-0", className)}
+    >
       <div className="min-w-0 flex-1 space-y-0.5">
         <SheetFieldLabel htmlFor={htmlFor}>{label}</SheetFieldLabel>
         {hint ? <p className="text-[12px] leading-[1.45] text-muted-foreground">{hint}</p> : null}
@@ -255,56 +297,4 @@ export function OpsSwitchRow({
       <div className="shrink-0 pt-0.5">{children}</div>
     </div>
   );
-}
-
-export function useDirtySync(onDirtyChange: ((dirty: boolean) => void) | undefined, dirty: boolean) {
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
-
-  useEffect(() => () => { onDirtyChange?.(false); }, [onDirtyChange]);
-}
-
-export function useDraftSync(options: {
-  draftSignature: string;
-  sourceSignature: string;
-  isBusy: boolean;
-  onReset: () => void;
-  conflictMessage: string;
-}) {
-  const { draftSignature, sourceSignature, isBusy, onReset, conflictMessage } = options;
-  const [baseSignature, setBaseSignature] = useState(sourceSignature);
-  const [prevSource, setPrevSource] = useState(sourceSignature);
-  const [conflictCount, setConflictCount] = useState(0);
-
-  if (!isBusy && sourceSignature !== prevSource) {
-    setPrevSource(sourceSignature);
-    const wasDirty = baseSignature !== draftSignature;
-    if (!wasDirty) {
-      onReset();
-      setBaseSignature(sourceSignature);
-    } else if (draftSignature === sourceSignature) {
-      setBaseSignature(sourceSignature);
-    } else {
-      setBaseSignature(sourceSignature);
-      setConflictCount((count) => count + 1);
-    }
-  }
-
-  useEffect(() => {
-    if (conflictCount > 0) toast.warning(conflictMessage);
-  }, [conflictCount, conflictMessage]);
-
-  const absorb = useCallback((nextSignature: string) => {
-    setBaseSignature(nextSignature);
-    setPrevSource(nextSignature);
-  }, []);
-
-  const discard = useCallback(() => {
-    onReset();
-    setBaseSignature(sourceSignature);
-    setPrevSource(sourceSignature);
-  }, [onReset, sourceSignature]);
-
-  return { isDirty: baseSignature !== draftSignature, absorb, discard };
 }

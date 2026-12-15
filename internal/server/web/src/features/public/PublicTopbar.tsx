@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { memo } from "react";
 import { AlertTriangle, ArrowUpRight, Moon, RefreshCw, Search, Sun } from "lucide-react";
-import { TriangleMark } from "@/components/canvas";
+import { TriangleMark } from "@/components/canvas/Primitives";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { apiPath } from "@/lib/api-core";
 import {
   normalizePublicIconURL,
   resolvePublicHomeSubtitle,
@@ -12,7 +13,6 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 import type { PublicSettings } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import type { SocketStatus, SocketStatusDetail } from "@/lib/ws";
 
 export interface PublicTopbarProps {
@@ -24,14 +24,11 @@ export interface PublicTopbarProps {
 function resolveConsoleHref(consolePath?: string): string {
   const raw = String(consolePath || "").trim() || "/admin";
   const normalized = raw.startsWith("/") ? raw : `/${raw}`;
-  return normalized.endsWith("/") ? normalized : `${normalized}/`;
+  const withSlash = normalized.endsWith("/") ? normalized : `${normalized}/`;
+  return apiPath(withSlash, "public");
 }
 
-export function PublicBackgroundBackdrop({
-  imageUrl,
-}: {
-  imageUrl?: string | null;
-}) {
+export function PublicBackgroundBackdrop({ imageUrl }: { imageUrl?: string | null }) {
   const safeUrl = normalizePublicIconURL(imageUrl);
   if (!safeUrl) return null;
   return (
@@ -100,42 +97,27 @@ export function PublicConnectionAlert({
   );
 }
 
-export function PublicTopbar({
+export const PublicTopbar = memo(function PublicTopbar({
   settings,
   onBrandClick,
   onFocusSearch,
 }: PublicTopbarProps) {
   const { locale, setLocale, t } = useI18n();
   const { resolvedTheme, setMode } = useTheme();
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    const onScroll = () => {
-      setScrolled(window.scrollY > 4);
-    };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
 
   const homeTitle = resolvePublicHomeTitle(settings);
   const homeSubtitle = resolvePublicHomeSubtitle(settings?.home_subtitle, locale);
   const isDark = resolvedTheme === "dark";
 
   return (
-    <header
-      className={cn(
-        "sticky top-0 z-30 h-14 w-full bg-background/85 backdrop-blur-[20px] transition-[border-color] duration-150",
-        scrolled ? "border-b border-border" : "border-b border-transparent",
-      )}
-    >
+    <header className="sticky top-0 z-30 h-14 w-full border-b border-border/75 bg-background/85 backdrop-blur-[20px]">
       <div className="mx-auto flex h-full max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         {/* Left: Monochrome Vitals Pulse Mark + Home Title & Subtitle */}
         <div className="flex min-w-0 items-center">
           <button
             type="button"
             onClick={onBrandClick}
-            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[4px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[4px] text-left focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
           >
             <TriangleMark size={18} label={homeTitle} />
             <span className="max-w-[200px] shrink-0 truncate text-[14px] font-medium tracking-[-0.02em] text-foreground sm:max-w-[280px]">
@@ -221,4 +203,4 @@ export function PublicTopbar({
       </div>
     </header>
   );
-}
+});

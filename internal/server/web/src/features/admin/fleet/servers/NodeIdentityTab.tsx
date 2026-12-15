@@ -87,10 +87,7 @@ export function NodeIdentityTab({
   const toggleGroupValue = (value: string) => {
     const normalized = normalizeSelectionValues(form.groups);
     if (normalized.includes(value)) {
-      onPatch(
-        "groups",
-        normalizeSelectionValues(normalized.filter((item) => item !== value)),
-      );
+      onPatch("groups", normalizeSelectionValues(normalized.filter((item) => item !== value)));
       return;
     }
     onPatch("groups", upsertSelectionValue(normalized, value));
@@ -160,7 +157,7 @@ export function NodeIdentityTab({
             <div className="flex h-8 min-w-28 items-center justify-center gap-1.5 rounded-[6px] bg-card px-2.5 shadow-[var(--geist-shadow-subtle-2)]">
               {resolvedRegion ? (
                 <>
-                  <span className="font-mono text-[10px] tracking-[0.071em] uppercase text-foreground">
+                  <span className="font-mono text-[10px] tracking-[0.071em] text-foreground uppercase">
                     {regionStamp}
                   </span>
                   {regionName ? (
@@ -226,7 +223,7 @@ export function NodeIdentityTab({
                           "flex w-full items-center justify-between gap-2 rounded-[4px] px-2 py-1.5 text-left text-xs transition-colors",
                           groupChecked
                             ? "bg-primary text-primary-foreground"
-                            : "text-foreground hover:bg-muted",
+                            : "text-foreground hover:bg-muted"
                         )}
                       >
                         <span className="flex min-w-0 items-center gap-1.5">
@@ -249,8 +246,8 @@ export function NodeIdentityTab({
                                 className={cn(
                                   "flex w-full items-center justify-between gap-2 rounded-[4px] px-2 py-1 text-left font-mono text-[11px] transition-colors",
                                   tagChecked
-                                    ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
-                                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                                    ? "bg-primary text-primary-foreground"
+                                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
                                 )}
                               >
                                 <span className="truncate">{tag}</span>
@@ -276,7 +273,7 @@ export function NodeIdentityTab({
               return (
                 <span
                   key={value}
-                  className="inline-flex h-6 items-center gap-1 rounded-[2px] bg-card pl-2 pr-1 font-mono text-[11px] text-foreground shadow-[var(--geist-shadow-subtle-2)]"
+                  className="inline-flex h-6 items-center gap-1 rounded-[2px] bg-card pr-1 pl-2 font-mono text-[11px] text-foreground shadow-[var(--geist-shadow-subtle-2)]"
                 >
                   <span>{label}</span>
                   <button
@@ -286,7 +283,7 @@ export function NodeIdentityTab({
                     onClick={() =>
                       onPatch(
                         "groups",
-                        form.groups.filter((item) => item !== value),
+                        form.groups.filter((item) => item !== value)
                       )
                     }
                     className="rounded-[2px] p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -321,7 +318,7 @@ export function NodeIdentityTab({
           label={t("admin.servers.hideFromAll")}
           description={
             isEn
-              ? "Show only inside its assigned groups, hidden from the \"All\" tab."
+              ? 'Show only inside its assigned groups, hidden from the "All" tab.'
               : "仅在所属分组中可见，不在公开页「全部」列表中展示。"
           }
           checked={form.hideFromAll}

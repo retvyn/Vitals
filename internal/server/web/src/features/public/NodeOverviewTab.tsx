@@ -1,5 +1,5 @@
 import { RefreshCw } from "lucide-react";
-import { BraunTickMeter } from "@/components/shared";
+import { BraunTickMeter } from "@/components/shared/metric-bar";
 import {
   formatBinaryBytes,
   formatByteRate,
@@ -24,23 +24,12 @@ import {
   resolveVirtualizationLabel,
 } from "./public-helpers";
 
-function SpecRow({
-  label,
-  value,
-  mono = true,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-}) {
+function SpecRow({ label, value, mono = true }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="flex flex-col gap-0.5 py-2">
       <span className="text-[11px] text-muted-foreground">{label}</span>
       <span
-        className={cn(
-          "truncate text-[13px] text-foreground",
-          mono && "font-mono tabular-nums",
-        )}
+        className={cn("truncate text-[13px] text-foreground", mono && "font-mono tabular-nums")}
         title={value || undefined}
       >
         {value || "—"}
@@ -53,6 +42,17 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
   const { locale, t } = useI18n();
   const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
   const disk = formatDiskMetricSummary(node);
+  const visibleDiskCount = node.stats.disk_details?.length ?? 0;
+  const diskCountLabel =
+    visibleDiskCount > 0
+      ? locale === "en-US"
+        ? `${visibleDiskCount} ${visibleDiskCount === 1 ? "disk" : "disks"}`
+        : `${visibleDiskCount} 块`
+      : "";
+  const diskDetail =
+    diskCountLabel && disk.detail !== "—"
+      ? `${disk.detail} · ${diskCountLabel}`
+      : diskCountLabel || disk.detail;
   const quota = formatTrafficQuota(node);
   const expiry = formatNodeExpiryBadge(node, locale, nowSec);
   const virt = resolveVirtualizationLabel(node, locale);
@@ -150,7 +150,7 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
               `${t("public.card.load")} ${formatLoad(
                 node.stats.cpu?.load1,
                 node.stats.cpu?.load5,
-                node.stats.cpu?.load15,
+                node.stats.cpu?.load15
               )}`,
             ]
               .filter(Boolean)
@@ -163,9 +163,9 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
             value={isOnline ? node.stats.memory?.used_percent : null}
             label={t("public.card.memory")}
             detail={`${formatBinaryBytes(node.stats.memory?.used)} / ${formatBinaryBytes(
-              node.stats.memory?.total,
+              node.stats.memory?.total
             )} · ${locale === "en-US" ? "Free" : "可用"} ${formatBinaryBytes(
-              node.stats.memory?.free,
+              node.stats.memory?.free
             )}`}
           />
 
@@ -174,7 +174,7 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
             ticks={28}
             value={isOnline ? disk.percent : null}
             label={t("public.card.disk")}
-            detail={disk.detail}
+            detail={diskDetail}
           />
         </div>
       </section>
@@ -190,7 +190,8 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
               {isOnline ? formatByteRate(node.stats.network?.tx_bytes_per_sec) : "—"}
             </div>
             <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
-              {locale === "en-US" ? "Total" : "累计"} {formatBinaryBytes(node.stats.network?.bytes_sent)}
+              {locale === "en-US" ? "Total" : "累计"}{" "}
+              {formatBinaryBytes(node.stats.network?.bytes_sent)}
             </div>
           </div>
 
@@ -202,7 +203,8 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
               {isOnline ? formatByteRate(node.stats.network?.rx_bytes_per_sec) : "—"}
             </div>
             <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
-              {locale === "en-US" ? "Total" : "累计"} {formatBinaryBytes(node.stats.network?.bytes_recv)}
+              {locale === "en-US" ? "Total" : "累计"}{" "}
+              {formatBinaryBytes(node.stats.network?.bytes_recv)}
             </div>
           </div>
         </div>
@@ -290,7 +292,7 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
             <div
               className={cn(
                 "flex flex-wrap items-center justify-between gap-2 font-mono text-xs tabular-nums",
-                quota.percent !== null && "border-t border-white/15 pt-3 dark:border-black/15",
+                quota.percent !== null && "border-t border-white/15 pt-3 dark:border-black/15"
               )}
             >
               <span className="text-[11px] text-white/65 dark:text-black/60">

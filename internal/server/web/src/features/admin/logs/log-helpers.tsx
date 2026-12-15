@@ -1,15 +1,13 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
+import { formatLocaleDateTime } from "@/lib/format";
 import type { I18nKey } from "@/lib/i18n";
 import type { AdminLogEntry, AdminLogLevel, Locale } from "@/lib/types";
 
 export function formatLogTimestamp(entry: AdminLogEntry, locale: Locale): string {
-  const date = new Date(entry.timestamp * 1000);
-  if (Number.isNaN(date.getTime())) {
-    return entry.time || "--";
-  }
-  return date.toLocaleString(locale, { hour12: false });
+  const formatted = formatLocaleDateTime(entry.timestamp, locale);
+  return formatted === "—" ? entry.time || "--" : formatted;
 }
 
 export function formatLogIsoTimestamp(entry: AdminLogEntry): string {
@@ -141,11 +139,11 @@ export function renderHighlightedLogMessage(message: string): ReactNode {
     segments.push(
       <span
         key={`kv-${match.index}`}
-        className="mx-0.5 inline-block rounded-[2px] bg-background px-1 py-px font-mono text-[11px] text-foreground shadow-[var(--geist-shadow-subtle-2)] tabular-nums"
+        className="mx-0.5 inline-block rounded-[2px] bg-background px-1 py-px font-mono text-[11px] text-foreground tabular-nums shadow-[var(--geist-shadow-subtle-2)]"
       >
         <span className="text-muted-foreground">{match[1]}=</span>
         <span>{match[2]}</span>
-      </span>,
+      </span>
     );
     cursor = match.index + match[0].length;
   }
@@ -161,7 +159,7 @@ export function formatEntryForCopy(entry: AdminLogEntry, locale: Locale): string
 
 export function buildLogColumns(
   locale: Locale,
-  t: (key: I18nKey) => string,
+  t: (key: I18nKey) => string
 ): ColumnDef<AdminLogEntry>[] {
   const isEn = locale === "en-US";
   return [
@@ -175,7 +173,7 @@ export function buildLogColumns(
           <time
             dateTime={iso}
             title={iso}
-            className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums"
+            className="font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums"
           >
             {compact}
           </time>

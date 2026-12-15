@@ -1,14 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import {
-  ArrowDown,
-  ArrowUp,
-  Check,
-  GripVertical,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, Check, GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
 import { CrosshairMark } from "@/components/canvas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,7 +64,7 @@ export function SortableTreeRow({
       className={cn(
         "relative flex flex-wrap items-center gap-2 px-3.5 py-2.5 transition-colors",
         isGroup ? "bg-card hover:bg-background/40" : "bg-background/60 pl-11 hover:bg-card",
-        isDragging && "z-20 rounded-[6px] bg-card shadow-[0_0_0_1px_var(--foreground)]",
+        isDragging && "z-20 rounded-[6px] bg-card shadow-[0_0_0_1px_var(--foreground)]"
       )}
     >
       {!isGroup ? (
@@ -185,7 +177,7 @@ export function SortableTreeRow({
                 "truncate",
                 isGroup
                   ? "font-heading text-sm font-[450] tracking-[-0.015em] text-foreground"
-                  : "font-mono text-xs text-[var(--ink-secondary)] group-hover:text-foreground",
+                  : "font-mono text-xs text-[var(--ink-secondary)] group-hover:text-foreground"
               )}
             >
               {currentName || (isEn ? "Untitled" : "未命名")}
@@ -197,11 +189,11 @@ export function SortableTreeRow({
 
       <div className="ml-auto flex items-center gap-1.5">
         {isGroup ? (
-          <span className="hidden h-5 items-center rounded-[2px] bg-background px-1.5 font-mono text-[10px] tracking-[0.05em] uppercase tabular-nums text-muted-foreground shadow-[var(--geist-shadow-subtle-2)] sm:inline-flex">
+          <span className="hidden h-5 items-center rounded-[2px] bg-background px-1.5 font-mono text-[10px] tracking-[0.05em] text-muted-foreground uppercase tabular-nums shadow-[var(--geist-shadow-subtle-2)] sm:inline-flex">
             {isEn ? `${row.tagCount} TAGS` : `${row.tagCount} 标签`}
           </span>
         ) : null}
-        <span className="inline-flex h-5 items-center rounded-[2px] bg-secondary px-1.5 font-mono text-[10px] tracking-[0.05em] uppercase tabular-nums text-foreground">
+        <span className="inline-flex h-5 items-center rounded-[2px] bg-secondary px-1.5 font-mono text-[10px] tracking-[0.05em] text-foreground uppercase tabular-nums">
           {t("admin.groups.nodeCount", { count: row.nodeCount })}
         </span>
 

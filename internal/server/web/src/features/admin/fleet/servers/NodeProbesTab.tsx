@@ -39,11 +39,11 @@ export function NodeProbesTab({
   const scopedIds = useMemo(() => new Set(node.scoped_test_ids || []), [node.scoped_test_ids]);
   const originalManualIds = useMemo(
     () => new Set((node.test_selections || []).map((s) => s.test_id).filter(Boolean)),
-    [node.test_selections],
+    [node.test_selections]
   );
   const catalogById = useMemo(
     () => new Map(catalog.filter((item) => item.id).map((item) => [item.id!, item])),
-    [catalog],
+    [catalog]
   );
 
   const inheritedItems = useMemo(
@@ -52,7 +52,7 @@ export function NodeProbesTab({
         id,
         item: catalogById.get(id),
       })),
-    [catalogById, node.scoped_test_ids],
+    [catalogById, node.scoped_test_ids]
   );
 
   const toggleManualProbe = (item: TestCatalogItem, checked: boolean) => {
@@ -62,7 +62,7 @@ export function NodeProbesTab({
       toast.warning(
         isEn
           ? `A node can have at most ${MAX_TESTS_PER_NODE} manual probe assignments.`
-          : `单个节点最多手动选择 ${MAX_TESTS_PER_NODE} 个探测项。`,
+          : `单个节点最多手动选择 ${MAX_TESTS_PER_NODE} 个探测项。`
       );
       return;
     }
@@ -108,7 +108,7 @@ export function NodeProbesTab({
             <span className="geist-eyebrow text-muted-foreground">
               {isEn ? "INHERITED CATALOG SCOPES (READ-ONLY)" : "来自探测目录自动下发（只读）"}
             </span>
-            <span className="font-mono text-[11px] tabular-nums text-foreground">
+            <span className="font-mono text-[11px] text-foreground tabular-nums">
               {inheritedItems.length}
             </span>
           </div>
@@ -120,7 +120,7 @@ export function NodeProbesTab({
               >
                 <span>{item?.name || id}</span>
                 {item ? (
-                  <span className="text-[10px] tracking-[0.071em] uppercase text-muted-foreground">
+                  <span className="text-[10px] tracking-[0.071em] text-muted-foreground uppercase">
                     {item.type}
                   </span>
                 ) : null}
@@ -137,7 +137,7 @@ export function NodeProbesTab({
           <span className="geist-eyebrow text-muted-foreground">
             {isEn ? "MANUAL PROBE SUBSCRIPTIONS & OVERRIDES" : "手动探测项分配与间隔覆盖"}
           </span>
-          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
             {Object.keys(form.testSelections).length} / {catalog.length}
           </span>
         </div>
@@ -159,7 +159,7 @@ export function NodeProbesTab({
             {catalog.map((item) => {
               const id = item.id || "";
               const manualActive = Boolean(
-                id && Object.prototype.hasOwnProperty.call(form.testSelections, id),
+                id && Object.prototype.hasOwnProperty.call(form.testSelections, id)
               );
               const inherited = Boolean(id && scopedIds.has(id));
               const scopedOnly = inherited && !manualActive;
@@ -182,7 +182,7 @@ export function NodeProbesTab({
                     htmlFor={`node-probe-${id}`}
                     className={cn(
                       "min-w-0 flex-1 cursor-pointer",
-                      (disabled || scopedOnly) && "cursor-default",
+                      (disabled || scopedOnly) && "cursor-default"
                     )}
                   >
                     <div className="flex items-center gap-1.5">
@@ -193,14 +193,14 @@ export function NodeProbesTab({
                         className={cn(
                           "inline-flex h-4 items-center rounded-[2px] px-1 font-mono text-[9px] tracking-[0.071em] uppercase",
                           isTcp
-                            ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
-                            : "bg-background text-foreground shadow-[var(--geist-shadow-subtle-2)]",
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-background text-foreground shadow-[var(--geist-shadow-subtle-2)]"
                         )}
                       >
                         {isTcp ? "TCP" : "ICMP"}
                       </span>
                       {scopedOnly ? (
-                        <span className="inline-flex h-4 items-center rounded-[2px] border border-dashed border-border px-1 font-mono text-[9px] tracking-[0.071em] uppercase text-muted-foreground">
+                        <span className="inline-flex h-4 items-center rounded-[2px] border border-dashed border-border px-1 font-mono text-[9px] tracking-[0.071em] text-muted-foreground uppercase">
                           {isEn ? "SCOPED" : "范围下发"}
                         </span>
                       ) : null}
@@ -216,11 +216,9 @@ export function NodeProbesTab({
                       min={0}
                       max={MAX_TCP_INTERVAL}
                       disabled={(!manualActive && !inherited) || !id || disabled}
-                      value={manualActive ? form.testSelections[id] ?? "" : ""}
+                      value={manualActive ? (form.testSelections[id] ?? "") : ""}
                       onChange={(e) => handleIntervalChange(id, e.target.value)}
-                      placeholder={
-                        defInterval > 0 ? `${defInterval}s` : isEn ? "Cont." : "持续"
-                      }
+                      placeholder={defInterval > 0 ? `${defInterval}s` : isEn ? "Cont." : "持续"}
                       aria-label={isEn ? `${item.name} interval` : `${item.name} 探测间隔`}
                       className="h-7 w-20 text-center font-mono text-xs tabular-nums"
                     />

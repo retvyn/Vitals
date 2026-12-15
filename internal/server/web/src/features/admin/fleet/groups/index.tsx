@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AlertTriangle, FolderTree, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { CrosshairMark } from "@/components/canvas";
@@ -6,6 +6,7 @@ import { PageHeader, SaveBar } from "@/components/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { GroupsPageProps } from "@/features/admin/page-contracts";
+import { useDirtySync, useDraftSync } from "@/features/admin/use-draft-sync";
 import { AdminApiError } from "@/lib/api";
 import { getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -29,13 +30,7 @@ import {
   type PendingDeletionMove,
 } from "./group-tree-utils";
 
-export function GroupsPage({
-  groupTree,
-  nodes,
-  saving,
-  onSave,
-  onDirtyChange,
-}: GroupsPageProps) {
+export function GroupsPage({ groupTree, nodes, saving, onSave, onDirtyChange }: GroupsPageProps) {
   const { t, locale } = useI18n();
   const isEn = locale === "en-US";
 
@@ -44,9 +39,8 @@ export function GroupsPage({
 
   const [draftTree, setDraftTree] = useState<EditableGroupNode[]>(() => incomingTree);
   const [baselineMap, setBaselineMap] = useState<Map<string, string>>(() =>
-    buildBaselineSelectionMap(incomingTree),
+    buildBaselineSelectionMap(incomingTree)
   );
-  const [absorbedSig, setAbsorbedSig] = useState<string>(() => incomingSignature);
   const [deletionMoves, setDeletionMoves] = useState<PendingDeletionMove[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [newGroupName, setNewGroupName] = useState("");
@@ -54,29 +48,32 @@ export function GroupsPage({
   const [localSaving, setLocalSaving] = useState(false);
 
   const draftSignature = useMemo(() => serializeEditableTree(draftTree), [draftTree]);
-  const isDirty = draftSignature !== absorbedSig || deletionMoves.length > 0;
   const isBusy = saving || localSaving;
-  const sourceConflict = isDirty && incomingSignature !== absorbedSig;
 
-  if (!isDirty && incomingSignature !== absorbedSig) {
+  const resetDraftToSource = useCallback(() => {
     setDraftTree(incomingTree);
     setBaselineMap(buildBaselineSelectionMap(incomingTree));
-    setAbsorbedSig(incomingSignature);
     setDeletionMoves([]);
     setEditingId(null);
-  }
+  }, [incomingTree]);
 
-  useEffect(() => {
-    onDirtyChange(isDirty);
-    return () => onDirtyChange(false);
-  }, [isDirty, onDirtyChange]);
+  const { isDirty, sourceConflict, absorb, discard } = useDraftSync({
+    draftSignature,
+    sourceSignature: incomingSignature,
+    isBusy: isBusy || editingId !== null || deleteTarget !== null,
+    onReset: resetDraftToSource,
+    conflictMode: "block",
+    extraDirty: deletionMoves.length > 0,
+  });
+
+  useDirtySync(onDirtyChange, isDirty);
 
   const validation = useMemo(() => validateDraftTree(draftTree, locale), [draftTree, locale]);
   const usageStats = useMemo(() => computeGroupUsageStats(nodes), [nodes]);
 
   const totalTags = useMemo(
     () => draftTree.reduce((acc, g) => acc + (g.children?.length || 0), 0),
-    [draftTree],
+    [draftTree]
   );
 
   const rows = useMemo<GroupTreeRow[]>(() => {
@@ -122,9 +119,7 @@ export function GroupsPage({
     if (isBusy) return;
     const created = createEditableTag("");
     setDraftTree((curr) =>
-      curr.map((g, idx) =>
-        idx === groupIndex ? { ...g, children: [...g.children, created] } : g,
-      ),
+      curr.map((g, idx) => (idx === groupIndex ? { ...g, children: [...g.children, created] } : g))
     );
     setEditingId(created.id);
   };
@@ -141,8 +136,8 @@ export function GroupsPage({
               ...g,
               children: g.children.map((tag, tIdx) => (tIdx === tagIndex ? { ...tag, name } : tag)),
             }
-          : g,
-      ),
+          : g
+      )
     );
   };
 
@@ -170,8 +165,8 @@ export function GroupsPage({
         curr.map((g, idx) =>
           idx === target.groupIndex
             ? { ...g, children: g.children.filter((_, tIdx) => tIdx !== target.tagIndex) }
-            : g,
-        ),
+            : g
+        )
       );
     }
 
@@ -183,11 +178,7 @@ export function GroupsPage({
   };
 
   const handleDiscard = () => {
-    setDraftTree(incomingTree);
-    setBaselineMap(buildBaselineSelectionMap(incomingTree));
-    setAbsorbedSig(incomingSignature);
-    setDeletionMoves([]);
-    setEditingId(null);
+    discard();
     toast.info(isEn ? "Reverted to saved group hierarchy." : "已恢复为服务端当前分组配置。");
   };
 
@@ -197,7 +188,7 @@ export function GroupsPage({
       toast.warning(
         isEn
           ? "Groups were updated elsewhere. Discard local edits and retry."
-          : "服务端分组配置已更新，请放弃本地修改后重试。",
+          : "服务端分组配置已更新，请放弃本地修改后重试。"
       );
       return;
     }
@@ -211,10 +202,12 @@ export function GroupsPage({
     setLocalSaving(true);
     try {
       const saved = await onSave(nextTree, groupMoves);
-      const canonical = toEditableTree(Array.isArray(saved.group_tree) ? saved.group_tree : nextTree);
+      const canonical = toEditableTree(
+        Array.isArray(saved.group_tree) ? saved.group_tree : nextTree
+      );
       setDraftTree(canonical);
       setBaselineMap(buildBaselineSelectionMap(canonical));
-      setAbsorbedSig(serializeEditableTree(canonical));
+      absorb(serializeEditableTree(canonical));
       setDeletionMoves([]);
       setEditingId(null);
       toast.success(
@@ -224,7 +217,7 @@ export function GroupsPage({
             : `分组配置已保存（同步应用 ${groupMoves.length} 条归属迁移）`
           : isEn
             ? "Groups saved"
-            : "分组配置已保存",
+            : "分组配置已保存"
       );
     } catch (error) {
       if (!(error instanceof AdminApiError && error.status === 401)) {
@@ -237,7 +230,7 @@ export function GroupsPage({
 
   const pendingMovesPreview = useMemo(
     () => collectGroupMoves(draftTree, baselineMap, deletionMoves),
-    [baselineMap, deletionMoves, draftTree],
+    [baselineMap, deletionMoves, draftTree]
   );
 
   return (
@@ -284,7 +277,7 @@ export function GroupsPage({
               <CrosshairMark className="absolute top-3 left-3" />
               <CrosshairMark className="absolute top-3 right-3" />
               <CrosshairMark className="absolute bottom-3 left-3" />
-              <CrosshairMark className="absolute bottom-3 right-3" />
+              <CrosshairMark className="absolute right-3 bottom-3" />
               <FolderTree className="size-7 text-muted-foreground" />
               <p className="font-heading text-lg font-[450] tracking-[-0.03em] text-foreground">
                 {t("admin.groups.empty")}
@@ -316,8 +309,8 @@ export function GroupsPage({
               onMoveTagStep={(gIdx, tIdx, offset) =>
                 setDraftTree((curr) =>
                   curr.map((g, idx) =>
-                    idx === gIdx ? { ...g, children: reorderAt(g.children, tIdx, offset) } : g,
-                  ),
+                    idx === gIdx ? { ...g, children: reorderAt(g.children, tIdx, offset) } : g
+                  )
                 )
               }
               onRequestDelete={setDeleteTarget}

@@ -15,6 +15,7 @@
 # Linux 需要 root（非 root 时自动通过 sudo 提权）。macOS 用 sudo 运行安装系统级服务（开机自启），
 # 不用 sudo 安装到当前用户（登录自启）。
 set -euo pipefail
+shopt -u patsub_replacement 2>/dev/null || true
 
 REPO="retvyn/Vitals"
 _HAS_SERVER_INSTALL_DIR="${SERVER_INSTALL_DIR:+1}"
@@ -514,6 +515,124 @@ resolve_release_tag_from_redirect() {
   fi
 }
 
+# read_json_string_field FILE FIELD：从顶层 JSON 对象读取字符串字段（纯 POSIX awk，兼容 BSD/GNU/BusyBox awk）。
+read_json_string_field() {
+  local file="$1" field="$2"
+  [[ -s "${file}" ]] || return 0
+  awk -v target="${field}" '
+    function hex_digit(ch, idx) {
+      idx = index("0123456789abcdef", tolower(ch))
+      return idx > 0 ? idx - 1 : -1
+    }
+    function skip_ws(    ch) {
+      while (pos <= len) {
+        ch = substr(buf, pos, 1)
+        if (ch == " " || ch == "\t" || ch == "\r" || ch == "\n") {
+          pos++
+        } else {
+          break
+        }
+      }
+    }
+    function parse_str(    out, ch, esc, h1, h2, h3, h4, code) {
+      out = ""
+      pos++ # skip opening quote
+      while (pos <= len) {
+        ch = substr(buf, pos, 1)
+        if (ch == "\\") {
+          pos++
+          if (pos > len) {
+            break
+          }
+          esc = substr(buf, pos, 1)
+          if (esc == "\"" || esc == "\\" || esc == "/") {
+            out = out esc
+          } else if (esc == "b") {
+            out = out "\b"
+          } else if (esc == "f") {
+            out = out "\f"
+          } else if (esc == "n") {
+            out = out "\n"
+          } else if (esc == "r") {
+            out = out "\r"
+          } else if (esc == "t") {
+            out = out "\t"
+          } else if (esc == "u" && pos + 4 <= len) {
+            h1 = hex_digit(substr(buf, pos + 1, 1))
+            h2 = hex_digit(substr(buf, pos + 2, 1))
+            h3 = hex_digit(substr(buf, pos + 3, 1))
+            h4 = hex_digit(substr(buf, pos + 4, 1))
+            if (h1 >= 0 && h2 >= 0 && h3 >= 0 && h4 >= 0) {
+              code = ((h1 * 16 + h2) * 16 + h3) * 16 + h4
+              if ((code >= 32 && code <= 126) || code == 9 || code == 10 || code == 13) {
+                out = out sprintf("%c", code)
+              } else {
+                out = out "\\u" substr(buf, pos + 1, 4)
+              }
+              pos += 4
+            } else {
+              out = out esc
+            }
+          } else {
+            out = out esc
+          }
+          pos++
+        } else if (ch == "\"") {
+          pos++
+          return out
+        } else {
+          out = out ch
+          pos++
+        }
+      }
+      return out
+    }
+    {
+      buf = (NR == 1 ? $0 : buf "\n" $0)
+    }
+    END {
+      len = length(buf)
+      pos = 1
+      depth = 0
+      while (pos <= len) {
+        skip_ws()
+        if (pos > len) {
+          break
+        }
+        c = substr(buf, pos, 1)
+        if (c == "{" || c == "[") {
+          depth++
+          stack[depth] = c
+          pos++
+        } else if (c == "}" || c == "]") {
+          if (depth > 0) {
+            depth--
+          }
+          pos++
+        } else if (c == "\"") {
+          tok = parse_str()
+          if (depth == 1 && stack[1] == "{") {
+            saved = pos
+            skip_ws()
+            if (pos <= len && substr(buf, pos, 1) == ":") {
+              pos++
+              skip_ws()
+              if (tok == target && pos <= len && substr(buf, pos, 1) == "\"") {
+                printf "%s\n", parse_str()
+                exit 0
+              }
+            } else {
+              pos = saved
+            }
+          }
+        } else {
+          pos++
+        }
+      }
+    }
+  ' "${file}"
+}
+
 resolve_release_tag_from_api() {
   local url="$1" accept="$2" field="$3" strip_prefix="$4" connect_timeout="$5" max_timeout="$6"
   local api_tmp="" api_code="" val=""
@@ -629,14 +748,15 @@ write_conf() {
     umask 077
     : >"${tmp}"
     chmod 600 "${tmp}"
-    local pair key value
+    local pair key value dbs='\\' dq='\"' ds='\$' dbt='\`'
     for pair in "$@"; do
       key="${pair%%=*}"
       value="${pair#*=}"
       if [[ "${OS}" == "linux" ]]; then
-        value="${value//\\/\\\\}"
-        value="${value//\"/\\\"}"
-        value="${value//\$/\\\$}"
+        value="${value//\\/${dbs}}"
+        value="${value//\"/${dq}}"
+        value="${value//\$/${ds}}"
+        value="${value//\`/${dbt}}"
         printf '%s="%s"\n' "${key}" "${value}" >>"${tmp}"
       else
         printf '%s=%s\n' "${key}" "${value}" >>"${tmp}"
@@ -654,10 +774,12 @@ read_conf() {
   [[ -f "${file}" ]] || return 0
   value="$(awk -v k="${key}=" 'index($0, k) == 1 { sub(/\r$/, ""); print substr($0, length(k) + 1); exit }' "${file}")"
   if [[ "${#value}" -ge 2 && "${value}" == \"*\" ]]; then
+    local bt='`' ds='$' dq='"' bs='\'
     value="${value:1:${#value}-2}"
-    value="${value//\\\$/\$}"
-    value="${value//\\\"/\"}"
-    value="${value//\\\\/\\}"
+    value="${value//\\\`/${bt}}"
+    value="${value//\\\$/${ds}}"
+    value="${value//\\\"/${dq}}"
+    value="${value//\\\\/${bs}}"
   fi
   printf '%s\n' "${value}"
 }
@@ -788,10 +910,12 @@ stop_service_if_running() {
 # ---------- 服务管理 ----------
 
 xml_escape() {
-  local v="$1"
-  v="${v//&/&amp;}"
-  v="${v//</&lt;}"
-  v="${v//>/&gt;}"
+  local v="$1" amp='&amp;' lt='&lt;' gt='&gt;' quot='&quot;' apos='&apos;'
+  v="${v//&/${amp}}"
+  v="${v//</${lt}}"
+  v="${v//>/${gt}}"
+  v="${v//\"/${quot}}"
+  v="${v//\'/${apos}}"
   printf '%s' "${v}"
 }
 
@@ -884,7 +1008,14 @@ restart_service() {
   if [[ "${OS}" == "linux" ]]; then
     systemctl restart "vitals-${type}"
   else
-    launchctl kickstart -k "${LAUNCHD_DOMAIN}/${LABEL_PREFIX}-${type}"
+    local label="${LABEL_PREFIX}-${type}"
+    local plist="${LAUNCHD_DIR}/${label}.plist"
+    if ! launchctl kickstart -k "${LAUNCHD_DOMAIN}/${label}" 2>/dev/null; then
+      if [[ -f "${plist}" ]]; then
+        launchctl bootstrap "${LAUNCHD_DOMAIN}" "${plist}" >/dev/null 2>&1 || true
+      fi
+      launchctl kickstart -k "${LAUNCHD_DOMAIN}/${label}"
+    fi
   fi
 }
 
@@ -1099,6 +1230,12 @@ urlencode() {
 
 normalize_server_url() {
   local raw="$1" scheme="" auth="" suffix="" host="" port=""
+  while [[ "${raw}" == [[:space:]]* ]]; do
+    raw="${raw#?}"
+  done
+  while [[ "${raw}" == *[[:space:]] ]]; do
+    raw="${raw%?}"
+  done
   while [[ "${raw}" == */ ]]; do
     raw="${raw%/}"
   done
@@ -1122,6 +1259,13 @@ normalize_server_url() {
     fi
   fi
   printf '%s\n' "${raw}"
+}
+
+validate_server_url() {
+  local url="$1"
+  if [[ ! "${url}" =~ ^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@[:space:]]+(/[^?#[:space:]]*)?$ ]]; then
+    die "Server 地址格式无效（${url}），必须以 http:// 或 https:// 开头且不含查询参数或片段（例如 https://monitor.example.com）"
+  fi
 }
 
 request_node_token() {
@@ -1183,6 +1327,7 @@ install_agent() {
   old_token_file="$(read_agent_setting "${src_conf}" VITALS_AGENT_TOKEN_FILE)"
   server_url="$(normalize_server_url "${server_url}")"
   [[ -n "${server_url}" ]] || die "缺少 --server-url"
+  validate_server_url "${server_url}"
   [[ -n "${token}" ]] || die "缺少 --agent-token"
 
   local id_file legacy_id_file=""
@@ -1230,6 +1375,7 @@ reconnect_agent() {
   [[ -n "${server_url}" ]] || server_url="$(read_agent_setting "${src_conf}" VITALS_SERVER_URL)"
   server_url="$(normalize_server_url "${server_url}")"
   [[ -n "${server_url}" ]] || die "缺少 --server-url（未检测到已安装的 Agent 配置）"
+  validate_server_url "${server_url}"
 
   local new_bin legacy_bin=""
   new_bin="$(component_bin_path agent)"
@@ -1533,4 +1679,6 @@ main() {
   esac
 }
 
-main "$@"
+if [[ "${VITALS_ONE_CLICK_SOURCE_ONLY:-0}" != "1" ]]; then
+  main "$@"
+fi

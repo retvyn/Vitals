@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 
-export type MicroSparklineVariant = "light" | "inverted" | "terminal";
+type MicroSparklineVariant = "light" | "inverted" | "terminal";
 
-export interface MicroSparklineProps {
+interface MicroSparklineProps {
   data: ReadonlyArray<number | null | undefined>;
   width?: number;
   height?: number;
@@ -80,7 +80,9 @@ export function MicroSparkline({
       if (current.length === 0) return;
       if (current.length === 1) {
         const pt = current[0];
-        paths.push(`M ${(pt.x - 0.5).toFixed(2)} ${pt.y.toFixed(2)} L ${(pt.x + 0.5).toFixed(2)} ${pt.y.toFixed(2)}`);
+        paths.push(
+          `M ${(pt.x - 0.5).toFixed(2)} ${pt.y.toFixed(2)} L ${(pt.x + 0.5).toFixed(2)} ${pt.y.toFixed(2)}`
+        );
       } else {
         const d = current
           .map((pt, i) => `${i === 0 ? "M" : "L"} ${pt.x.toFixed(2)} ${pt.y.toFixed(2)}`)
@@ -147,12 +149,7 @@ export function MicroSparkline({
           />
         ))}
         {showDot && geometry.lastPoint ? (
-          <circle
-            cx={geometry.lastPoint.x}
-            cy={geometry.lastPoint.y}
-            r={2}
-            fill="currentColor"
-          />
+          <circle cx={geometry.lastPoint.x} cy={geometry.lastPoint.y} r={2} fill="currentColor" />
         ) : null}
       </g>
     </svg>

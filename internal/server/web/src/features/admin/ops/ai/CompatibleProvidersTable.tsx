@@ -105,7 +105,7 @@ export function CompatibleProvidersTable({
         ),
       },
     ],
-    [disabled, locale, onDelete, onEdit, t],
+    [disabled, locale, onDelete, onEdit, t]
   );
 
   return (
@@ -114,7 +114,7 @@ export function CompatibleProvidersTable({
       description={bi(
         locale,
         "接入 DeepSeek、OpenRouter、自建 vLLM / Ollama 等 OpenAI 兼容服务商。",
-        "Connect DeepSeek, OpenRouter, or self-hosted vLLM / Ollama compatible endpoints.",
+        "Connect DeepSeek, OpenRouter, or self-hosted vLLM / Ollama compatible endpoints."
       )}
       card={false}
     >
@@ -126,7 +126,7 @@ export function CompatibleProvidersTable({
         searchPlaceholder={bi(
           locale,
           "搜索服务商名称、Base URL 或模型…",
-          "Search provider name, URL, or model…",
+          "Search provider name, URL, or model…"
         )}
         toolbarActions={
           <Button type="button" size="sm" disabled={disabled} onClick={onAdd}>
@@ -138,7 +138,7 @@ export function CompatibleProvidersTable({
         emptyDescription={bi(
           locale,
           "添加兼容接口后可在「默认指令 Provider」中切换使用。",
-          "Add an OpenAI-compatible profile to route AI commands through custom providers.",
+          "Add an OpenAI-compatible profile to route AI commands through custom providers."
         )}
         emptyAction={
           <Button type="button" size="sm" disabled={disabled} onClick={onAdd}>

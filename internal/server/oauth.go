@@ -75,7 +75,11 @@ func sfContainsTrimmed(values []string, target string) bool {
 	return target != "" && slices.ContainsFunc(values, func(v string) bool { return strings.TrimSpace(v) == target })
 }
 func adminOAuthRedirectURI(r *http.Request, trusted bool) string {
-	return fmt.Sprintf("%s://%s%s/api/v1/login/oauth/callback", scIf(requestIsSecure(r, trusted), "https", "http"), scDefaultedTrim(requestExternalHost(r, trusted), "127.0.0.1"), forwardedPrefix(r, trusted))
+	scheme := "http"
+	if requestIsSecure(r, trusted) {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s%s/api/v1/login/oauth/callback", scheme, scDefaultedTrim(requestExternalHost(r, trusted), "127.0.0.1"), forwardedPrefix(r, trusted))
 }
 func mergeAdminAuthSettings(existing, fallback AdminAuthSettings) AdminAuthSettings {
 	existing, fallback = normalizeAdminAuthSettings(existing), normalizeAdminAuthSettings(fallback)
@@ -144,7 +148,10 @@ func sfNormalizeList(values, fallback []string, lower bool) []string {
 	}
 	seen, out := make(map[string]struct{}, len(values)), make([]string, 0, len(values))
 	for _, v := range values {
-		item := scIf(lower, strings.ToLower(strings.TrimSpace(v)), strings.TrimSpace(v))
+		item := strings.TrimSpace(v)
+		if lower {
+			item = strings.ToLower(item)
+		}
 		if _, ok := seen[item]; item != "" && !ok {
 			seen[item] = struct{}{}
 			out = append(out, item)
@@ -153,11 +160,14 @@ func sfNormalizeList(values, fallback []string, lower bool) []string {
 	return out
 }
 func sfNormalizeDomains(values []string) []string {
-	out := sfNormalizeList(values, nil, true)
-	for i := range out {
-		out[i] = strings.TrimPrefix(out[i], "@")
+	stripped := make([]string, 0, len(values))
+	for _, v := range values {
+		item := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(v)), "@")
+		if item != "" && !strings.ContainsAny(item, " /\\") {
+			stripped = append(stripped, item)
+		}
 	}
-	return slices.DeleteFunc(out, func(v string) bool { return v == "" || strings.ContainsAny(v, " /\\") })
+	return sfNormalizeList(stripped, nil, true)
 }
 func sfValidateOIDCIssuerURL(raw string) error {
 	trimmed := strings.TrimSpace(raw)
@@ -193,7 +203,7 @@ func buildAdminLoginConfig(store *Store) map[string]any {
 		providers = append(providers, map[string]string{"id": "oidc", "display_name": s.OIDC.DisplayName, "type": "oidc"})
 	}
 	out := map[string]any{"password_login_enabled": s.PasswordLoginEnabled, "oauth_providers": providers}
-	if pubURL := cmp.Or(scTrim(creds.PublicURL), scTrim(creds.AgentEndpoint)); pubURL != "" {
+	if pubURL := cmp.Or(strings.TrimSpace(creds.PublicURL), strings.TrimSpace(creds.AgentEndpoint)); pubURL != "" {
 		out["public_url"] = pubURL
 	}
 	return out
@@ -269,6 +279,10 @@ func handleAdminOAuthCallback(store *Store, jwtSecret string, trusted bool) http
 		}
 		if errMsg != "" {
 			http.Error(w, errMsg, errCode)
+			return
+		}
+		if !store.consumeOAuthState(payload.State, payload.ExpiresAt, time.Now()) {
+			http.Error(w, "OAuth state already used", http.StatusUnauthorized)
 			return
 		}
 		fail := func(tag, msg string, err error) {
@@ -347,7 +361,11 @@ func sfOAuthConfigForProvider(ctx context.Context, providerID string, s AdminAut
 				}
 				oidcDiscoveryFailureCache.Delete(iss)
 			}
-			if provider, err = oidc.NewProvider(context.WithValue(ctx, oauth2.HTTPClient, adminOAuthHTTPClientFactory()), iss); err != nil {
+			pCtx := context.WithValue(ctx, oauth2.HTTPClient, adminOAuthHTTPClientFactory())
+			if provider, err = oidc.NewProvider(pCtx, iss); err != nil && !strings.HasSuffix(iss, "/") && strings.Contains(err.Error(), `"`+iss+`/"`) {
+				provider, err = oidc.NewProvider(pCtx, iss+"/")
+			}
+			if err != nil {
 				oidcDiscoveryFailureCache.Store(iss, time.Now().Add(30*time.Second))
 				return oauth2.Config{}, nil, "", err
 			}
@@ -410,9 +428,11 @@ func sfFetchGitHubIdentity(ctx context.Context, token *oauth2.Token) (adminOAuth
 			primary, primaryVerified = email, item.Verified
 		}
 	}
-	if best := sfFirstNonEmpty(scIf(primaryVerified, primary, ""), verified); best != "" {
-		id.Email, id.EmailVerified = best, true
-	} else if best = sfFirstNonEmpty(primary, id.Email, anyEmail); best != "" {
+	if primaryVerified && primary != "" {
+		id.Email, id.EmailVerified = primary, true
+	} else if verified != "" {
+		id.Email, id.EmailVerified = verified, true
+	} else if best := sfFirstNonEmpty(primary, id.Email, anyEmail); best != "" {
 		id.Email, id.EmailVerified = best, false
 	}
 	return id, nil
@@ -464,17 +484,25 @@ func matchOAuthEmail(identity adminOAuthIdentity, allowedEmails, allowedDomains 
 		}
 		unverifiedMatch = unverifiedMatch || emailHit || domainHit
 	}
-	return errors.New(scIf((requireVerified && !anyVerified) || unverifiedMatch, "email not verified", "email not allowed"))
+	if (requireVerified && !anyVerified) || unverifiedMatch {
+		return errors.New("email not verified")
+	}
+	return errors.New("email not allowed")
 }
 func sfSanitizeAdminReturnTo(raw, adminPath string) string {
-	norm, err := normalizeAdminPath(adminPath)
-	adminPath = scIf(err == nil, norm, "/admin")
+	if norm, err := normalizeAdminPath(adminPath); err == nil {
+		adminPath = norm
+	} else {
+		adminPath = "/admin"
+	}
 	v := strings.TrimSpace(raw)
 	p, err := url.Parse(v)
 	if v == "" || strings.Contains(v, "\\") || strings.HasPrefix(v, "//") || err != nil || p.IsAbs() || p.Host != "" {
 		return adminPath
 	}
-	p.Path = scIf(p.Path == "", adminPath, p.Path)
+	if p.Path == "" {
+		p.Path = adminPath
+	}
 	if slices.ContainsFunc(strings.Split(p.Path, "/"), func(s string) bool { return s == "." || s == ".." }) || (p.Path != adminPath && !strings.HasPrefix(p.Path, adminPath+"/")) {
 		return adminPath
 	}

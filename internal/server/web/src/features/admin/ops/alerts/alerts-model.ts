@@ -3,17 +3,16 @@ import {
   OFFLINE_ALERT_RULE_ID,
   buildRulePayload,
   generateRuleID,
+  makeRuleDraft,
   makeRuleDrafts,
   validateRuleDraft,
   type AlertRuleDraft,
 } from "@/lib/alert-rules";
 import {
   CHANNEL_TYPE_LABELS,
-  CHANNEL_TYPE_SPECS,
   buildChannelPayload,
-  generateChannelID,
+  makeChannelDraft,
   missingRequiredChannelFields,
-  normalizeChannelType,
   validateChannelDraft,
   type ChannelDraft,
   type ChannelFieldSpec,
@@ -35,7 +34,10 @@ export function channelTypeLabel(type: NotifyChannelType, locale: Locale): strin
   return locale === "en-US" ? CHANNEL_TYPE_LABELS_EN[type] : CHANNEL_TYPE_LABELS[type];
 }
 
-export function channelDisplayName(channel: Pick<ChannelDraft, "name" | "type">, locale: Locale): string {
+export function channelDisplayName(
+  channel: Pick<ChannelDraft, "name" | "type">,
+  locale: Locale
+): string {
   return channel.name.trim() || channelTypeLabel(channel.type, locale);
 }
 
@@ -46,34 +48,16 @@ export function ruleDisplayName(rule: AlertRuleDraft, locale: Locale): string {
 }
 
 export function makeChannelDraftFromView(channel: NotifyChannel): ChannelDraft {
-  const type = normalizeChannelType(channel.type);
-  const defaults = CHANNEL_TYPE_SPECS[type].defaults || {};
   return {
-    id: channel.id || generateChannelID(),
-    type,
-    name: channel.name || "",
+    ...makeChannelDraft(channel),
     enabled: Boolean(channel.enabled),
-    config: { ...defaults, ...(channel.config || {}) },
     secrets: {},
-    secretsSet: { ...(channel.secrets_set || {}) },
     secretsClear: [],
-    lastTest: channel.last_test ?? null,
   };
 }
 
 export function createNewChannelDraft(type: NotifyChannelType): ChannelDraft {
-  const normalized = normalizeChannelType(type);
-  return {
-    id: generateChannelID(),
-    type: normalized,
-    name: "",
-    enabled: true,
-    config: { ...(CHANNEL_TYPE_SPECS[normalized].defaults || {}) },
-    secrets: {},
-    secretsSet: {},
-    secretsClear: [],
-    lastTest: null,
-  };
+  return makeChannelDraft({ type, enabled: true });
 }
 
 export function copyChannelDraft(draft: ChannelDraft): ChannelDraft {
@@ -104,7 +88,7 @@ export function channelMissingFields(channel: ChannelDraft): ChannelFieldSpec[] 
     channel.config,
     channel.secrets,
     channel.secretsSet,
-    channel.secretsClear,
+    channel.secretsClear
   );
 }
 
@@ -182,25 +166,20 @@ export function alertsDraftSignature(bundle: AlertsDraftBundle): string {
 }
 
 export function createDefaultRuleDraft(): AlertRuleDraft {
-  return {
+  return makeRuleDraft({
     id: generateRuleID(),
     name: "",
     enabled: true,
     metric: "cpu",
     op: "gt",
-    threshold: "90",
-    durationSec: 300,
+    threshold: 90,
+    duration_sec: 300,
     ratio: DEFAULT_ALERT_RULE_RATIO,
-    scopeMode: "all",
-    scopeNodes: [],
-    scopeGroups: [],
-    scopeExclude: [],
-    channelIds: [],
-    notifyRecover: true,
+    scope: { mode: "all" },
+    channel_ids: [],
+    notify_recover: true,
     repeat: "once",
-    probeName: "",
-    leadDays: [],
-  };
+  });
 }
 
 export function parseLeadDaysTokens(raw: string): number[] {
@@ -213,15 +192,16 @@ export function parseLeadDaysTokens(raw: string): number[] {
 
 export function validateAlertsBundle(
   draft: AlertsDraftBundle,
-  locale: Locale,
+  locale: Locale
 ): { errors: Record<string, string>; firstKey?: string; offlineMinutes: number } {
   const errors: Record<string, string> = {};
-  const mins = Number.parseInt(draft.offlineMinutes, 10);
-  if (!Number.isFinite(mins) || mins < 1) {
+  const rawOffline = draft.offlineMinutes.trim();
+  const mins = /^\d+$/.test(rawOffline) ? Number.parseInt(rawOffline, 10) : Number.NaN;
+  if (!Number.isSafeInteger(mins) || mins < 1 || mins > 43200) {
     errors.offlineMinutes = bi(
       locale,
-      "请输入大于或等于 1 的离线判定分钟数。",
-      "Offline timeout must be at least 1 minute.",
+      "请输入 1 - 43200 分钟之间的整数离线判定时长。",
+      "Offline timeout must be an integer between 1 and 43200 minutes."
     );
   }
   for (const ch of draft.channels) {
@@ -235,7 +215,11 @@ export function validateAlertsBundle(
       errors[`rule:${r.id}:${k}`] = msg;
     }
     if (r.channelIds.some((id) => !chIds.has(id))) {
-      errors[`rule:${r.id}:channels`] = bi(locale, "规则引用了已删除渠道。", "Rule references a deleted channel.");
+      errors[`rule:${r.id}:channels`] = bi(
+        locale,
+        "规则引用了已删除渠道。",
+        "Rule references a deleted channel."
+      );
     }
   }
   return {
@@ -247,13 +231,13 @@ export function validateAlertsBundle(
 
 export function extractRuleErrorMap(
   ruleId: string | undefined,
-  fieldErrors: Record<string, string>,
+  fieldErrors: Record<string, string>
 ): Record<string, string> {
   if (!ruleId) return {};
   const prefix = `rule:${ruleId}:`;
   return Object.fromEntries(
     Object.entries(fieldErrors)
       .filter(([k, v]) => k.startsWith(prefix) && Boolean(v))
-      .map(([k, v]) => [k.slice(prefix.length), v]),
+      .map(([k, v]) => [k.slice(prefix.length), v])
   );
 }

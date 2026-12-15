@@ -34,7 +34,7 @@ export function SecuritySection({
 }: SecuritySectionProps) {
   const { locale, t } = useI18n();
   const auth = draft.adminAuth;
-  const oauthReady = isOAuthProviderReady(auth);
+  const oauthReady = isOAuthProviderReady(auth, settings);
   const canDisablePassword = auth.githubEnabled || auth.oidcEnabled;
   const turnstileSecretSet = Boolean(settings?.turnstile_site_key);
 
@@ -45,7 +45,7 @@ export function SecuritySection({
         description={bi(
           locale,
           "控制本地密码登录与第三方单点登录（GitHub OAuth2 / OIDC）。",
-          "Manage local password sign-in alongside OAuth2 / OIDC SSO.",
+          "Manage local password sign-in alongside OAuth2 / OIDC SSO."
         )}
         afterCard={
           !auth.passwordLoginEnabled ? (
@@ -54,18 +54,22 @@ export function SecuritySection({
                 {bi(
                   locale,
                   "建议先在无痕窗口验证 OAuth / OIDC 可用，再退出当前会话。",
-                  "Verify OAuth/OIDC sign-in in a private window before signing out.",
+                  "Verify OAuth/OIDC sign-in in a private window before signing out."
                 )}
               </OpsNotice>
             ) : (
               <OpsNotice
                 tone="critical"
-                title={bi(locale, "无法保存：缺少可用登录方式", "Cannot save: no valid login method")}
+                title={bi(
+                  locale,
+                  "无法保存：缺少可用登录方式",
+                  "Cannot save: no valid login method"
+                )}
               >
                 {bi(
                   locale,
                   "请先补全已启用 OAuth / OIDC 的 Client ID、密钥与白名单。",
-                  "Complete the enabled OAuth/OIDC provider before disabling password login.",
+                  "Complete the enabled OAuth/OIDC provider before disabling password login."
                 )}
               </OpsNotice>
             )
@@ -78,7 +82,7 @@ export function SecuritySection({
           hint={bi(
             locale,
             "关闭前须至少配置完整一个 OAuth 或 OIDC 提供商。",
-            "Requires at least one configured OAuth or OIDC provider before disabling.",
+            "Requires at least one configured OAuth or OIDC provider before disabling."
           )}
         >
           <Switch
@@ -103,7 +107,7 @@ export function SecuritySection({
         description={bi(
           locale,
           "连续登录失败超过阈值后临时锁定，设为 0 关闭。",
-          "Temporarily lock repeated failed logins. Set max failures to 0 to disable.",
+          "Temporarily lock repeated failed logins. Set max failures to 0 to disable."
         )}
       >
         <OpsFieldRow
@@ -173,7 +177,7 @@ export function SecuritySection({
         description={bi(
           locale,
           "在登录页启用人机验证，清空 Site Key 即可停用。",
-          "Enable Turnstile verification on login. Clear Site Key to disable.",
+          "Enable Turnstile verification on login. Clear Site Key to disable."
         )}
       >
         <OpsFieldRow

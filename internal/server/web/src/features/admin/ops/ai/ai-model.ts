@@ -130,7 +130,7 @@ export function buildAISettingsPayload(bundle: AIDraftBundle): AISettings {
 
 export function toProviderRequestKey(
   item: AIProviderDraft,
-  savedCompatibleIDs: ReadonlySet<string>,
+  savedCompatibleIDs: ReadonlySet<string>
 ): string {
   if (item.provider !== "openai_compatible") return "openai";
   return savedCompatibleIDs.has(item.id) ? `openai_compatible:${item.id}` : "openai_compatible";
@@ -144,7 +144,7 @@ export function toProviderTestConfig(item: AIProviderDraft): AIProviderConfig | 
 export function providerEndpointEditNeedsSave(
   item: AIProviderDraft,
   settings: SettingsView | null,
-  includeModel: boolean,
+  includeModel: boolean
 ): boolean {
   if (!item.keyConfigured || item.apiKey.trim()) return false;
   const saved =

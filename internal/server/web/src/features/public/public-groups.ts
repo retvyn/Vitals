@@ -1,8 +1,8 @@
 import {
   compareNodeDisplayName,
+  filterNodesBySearch,
   formatRegionName,
   parseSelectionValue,
-  resolveNodeId,
   resolveNodeName,
   resolveNodeSelections,
 } from "@/lib/format";
@@ -22,10 +22,6 @@ export interface GroupTabItem {
   count: number;
   kind: "all" | "region" | "group";
   children: GroupChildItem[];
-}
-
-export function getVisiblePublicNodes(nodes: NodeView[]): NodeView[] {
-  return nodes;
 }
 
 export function splitGroupSelection(selectedGroup: string): {
@@ -49,10 +45,7 @@ export function splitGroupSelection(selectedGroup: string): {
   return { parentGroup: parsed.group || DEFAULT_GROUP, childValue: parsed.tag };
 }
 
-export function filterNodesByGroupSelection(
-  nodes: NodeView[],
-  selectedGroup: string,
-): NodeView[] {
+export function filterNodesByGroupSelection(nodes: NodeView[], selectedGroup: string): NodeView[] {
   const { parentGroup, childValue } = splitGroupSelection(selectedGroup);
   if (parentGroup === DEFAULT_GROUP) {
     return nodes.filter((node) => node.hidden_from_all !== true);
@@ -65,7 +58,10 @@ export function filterNodesByGroupSelection(
     }
     const targetCode = childValue.toUpperCase();
     return crNodes.filter(
-      (node) => String(node.region || "").trim().toUpperCase() === targetCode,
+      (node) =>
+        String(node.region || "")
+          .trim()
+          .toUpperCase() === targetCode
     );
   }
   return nodes.filter((node) => {
@@ -84,7 +80,7 @@ export function filterNodesByGroupSelection(
 export function buildGroupTabs(
   visibleNodes: NodeView[],
   snapshot: Snapshot | null,
-  locale: Locale,
+  locale: Locale
 ): GroupTabItem[] {
   const regionEnabled = snapshot?.settings?.region_group_enabled !== false;
   const tabs: GroupTabItem[] = [];
@@ -103,7 +99,9 @@ export function buildGroupTabs(
     const regionCounts = new Map<string, number>();
     let unconfiguredCount = 0;
     for (const node of crNodes) {
-      const code = String(node.region || "").trim().toUpperCase();
+      const code = String(node.region || "")
+        .trim()
+        .toUpperCase();
       if (!code) unconfiguredCount += 1;
       else regionCounts.set(code, (regionCounts.get(code) || 0) + 1);
     }
@@ -207,47 +205,12 @@ export function buildGroupTabs(
 }
 
 export function filterPublicNodesBySearch(nodes: NodeView[], query: string): NodeView[] {
-  const tokens = String(query || "")
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (tokens.length === 0) return nodes;
-  return nodes.filter((node) => {
-    const haystack = [
-      resolveNodeName(node),
-      resolveNodeId(node),
-      node.alias,
-      node.stats.node_name,
-      node.stats.hostname,
-      node.group,
-      ...(node.groups || []),
-      ...(node.tags || []),
-      node.region,
-      formatRegionName(node.region, "zh-CN"),
-      formatRegionName(node.region, "en-US"),
-      node.stats.os,
-      node.stats.arch,
-      node.virtualization,
-      node.stats.virtualization,
-      node.stats.cpu?.model,
-      node.disk_type,
-      node.stats.disk_type,
-      ...(node.stats.disk || []).flatMap((d) => [d.device, d.mountpoint, d.fstype]),
-      ...(node.stats.disk_details || []).flatMap((d) => [d.name, d.model, d.type]),
-      ...(node.stats.gpu || []).flatMap((g) => [g.name, g.vendor]),
-      ...(node.stats.network_tests || []).map((p) => p.name),
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return tokens.every((tok) => haystack.includes(tok));
-  });
+  return filterNodesBySearch(nodes, query, { includePublicIPs: false });
 }
 
 export function sortPublicNodesWithStatus(
   nodes: NodeView[],
-  resolveStatus: (node: NodeView) => "online" | "offline",
+  resolveStatus: (node: NodeView) => "online" | "offline"
 ): NodeView[] {
   return [...nodes].sort((a, b) => {
     const aOnline = resolveStatus(a) === "online" ? 0 : 1;

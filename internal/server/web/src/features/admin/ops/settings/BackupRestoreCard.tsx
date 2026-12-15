@@ -16,10 +16,7 @@ import type { AdminNavigateFn } from "@/features/admin/page-contracts";
 import { AdminApiError } from "@/lib/api";
 import { getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import {
-  redactSecretsInObject,
-  type ImportedSecretsRecoverySummary,
-} from "@/lib/validation";
+import { redactSecretsInObject, type ImportedSecretsRecoverySummary } from "@/lib/validation";
 import { EditorialSectionGrid, OpsNotice, bi } from "../ops-shared";
 
 interface PendingImportPreview {
@@ -31,7 +28,7 @@ interface PendingImportPreview {
 
 function summarizeImportPayload(
   payload: Record<string, unknown>,
-  locale: "zh-CN" | "en-US",
+  locale: "zh-CN" | "en-US"
 ): string {
   const s = (payload.settings as Record<string, unknown> | undefined) ?? {};
   const rules = Array.isArray(s.alert_rules) ? s.alert_rules.length : 0;
@@ -77,7 +74,7 @@ export function BackupRestoreCard({
       const parsed = JSON.parse(await file.text()) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error(
-          bi(locale, "配置文件必须为 JSON 对象。", "Config file must be a JSON object."),
+          bi(locale, "配置文件必须为 JSON 对象。", "Config file must be a JSON object.")
         );
       }
       const record = parsed as Record<string, unknown>;
@@ -92,8 +89,8 @@ export function BackupRestoreCard({
       toast.error(
         getErrorMessage(
           error,
-          bi(locale, "配置文件不是有效的 JSON。", "Invalid JSON configuration file."),
-        ),
+          bi(locale, "配置文件不是有效的 JSON。", "Invalid JSON configuration file.")
+        )
       );
     }
   };
@@ -116,7 +113,7 @@ export function BackupRestoreCard({
       title={bi(
         locale,
         "导入完成：请补全以下已脱敏密钥",
-        "Import complete: re-enter redacted secrets",
+        "Import complete: re-enter redacted secrets"
       )}
     >
       <div className="space-y-3 pt-1">
@@ -127,7 +124,7 @@ export function BackupRestoreCard({
               {bi(
                 locale,
                 `${importRecovery.missingChannelCount} 个通知渠道缺少必填密钥（已自动停用）。`,
-                `${importRecovery.missingChannelCount} notification channel(s) missing required secrets (auto-disabled).`,
+                `${importRecovery.missingChannelCount} notification channel(s) missing required secrets (auto-disabled).`
               )}
             </li>
           ) : null}
@@ -137,7 +134,7 @@ export function BackupRestoreCard({
               {bi(
                 locale,
                 `OAuth / OIDC 缺少 Client Secret（已自动停用）：${importRecovery.disabledOAuthProviders.join(" / ")}`,
-                `OAuth/OIDC missing Client Secret (auto-disabled): ${importRecovery.disabledOAuthProviders.join(" / ")}`,
+                `OAuth/OIDC missing Client Secret (auto-disabled): ${importRecovery.disabledOAuthProviders.join(" / ")}`
               )}
             </li>
           ) : null}
@@ -147,7 +144,7 @@ export function BackupRestoreCard({
               {bi(
                 locale,
                 `${importRecovery.missingAIProviderCount} 个 AI 服务商缺少 API Key。`,
-                `${importRecovery.missingAIProviderCount} AI provider(s) missing API Key.`,
+                `${importRecovery.missingAIProviderCount} AI provider(s) missing API Key.`
               )}
             </li>
           ) : null}
@@ -196,7 +193,7 @@ export function BackupRestoreCard({
         description={bi(
           locale,
           "导出不含敏感密钥的配置快照，或从历史备份恢复。",
-          "Export redacted JSON snapshots or restore from a previous backup.",
+          "Export redacted JSON snapshots or restore from a previous backup."
         )}
         afterCard={recoveryChecklist}
       >
@@ -216,7 +213,11 @@ export function BackupRestoreCard({
             disabled={busy || exporting}
             onClick={() => void handleExportClick()}
           >
-            {exporting ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+            {exporting ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Download className="size-3.5" />
+            )}
             <span>{t("common.export")}</span>
           </Button>
         </div>
@@ -237,7 +238,11 @@ export function BackupRestoreCard({
             disabled={busy || importing}
             onClick={() => fileInputRef.current?.click()}
           >
-            {importing ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+            {importing ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Upload className="size-3.5" />
+            )}
             <span>{importing ? bi(locale, "导入中…", "Importing…") : t("common.import")}</span>
           </Button>
           <input
@@ -253,7 +258,10 @@ export function BackupRestoreCard({
         </div>
       </EditorialSectionGrid>
 
-      <AlertDialog open={pendingImport !== null} onOpenChange={(open) => !open && setPendingImport(null)}>
+      <AlertDialog
+        open={pendingImport !== null}
+        onOpenChange={(open) => !open && setPendingImport(null)}
+      >
         <AlertDialogContent className="sm:max-w-lg">
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -264,7 +272,7 @@ export function BackupRestoreCard({
                 ? bi(
                     locale,
                     `文件「${pendingImport.fileName}」（${pendingImport.summary}）。导入不会包含敏感密钥，迁移至新实例后缺失密钥的渠道与 OAuth 将自动停用。`,
-                    `File "${pendingImport.fileName}" (${pendingImport.summary}). Exported snapshots omit secrets; channels and OAuth providers without stored secrets will be disabled.`,
+                    `File "${pendingImport.fileName}" (${pendingImport.summary}). Exported snapshots omit secrets; channels and OAuth providers without stored secrets will be disabled.`
                   )
                 : null}
             </AlertDialogDescription>

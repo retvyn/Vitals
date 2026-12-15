@@ -113,7 +113,7 @@ func TestPropExportImportIdempotencyAndLegacySlashGroups(t *testing.T) {
 			tree = []GroupNode{}
 		}
 		_, err := store.UpdateSettings(SettingsUpdate{
-			SiteTitle: scPtr(fmt.Sprintf("Site-%d", iter)),
+			SiteTitle: new(fmt.Sprintf("Site-%d", iter)),
 			GroupTree: &tree,
 			AISettings: &AISettings{
 				CommandProvider: aiProviderOpenAI,
@@ -1428,7 +1428,7 @@ func TestPropAlertRuleStateMachineAndScopedEquivalence(t *testing.T) {
 			},
 			LastSeen: now, FirstSeen: now,
 		}
-		store.profiles["n1"] = &NodeProfile{ServerID: "s1", AlertEnabled: boolPointer(true)}
+		store.profiles["n1"] = &NodeProfile{ServerID: "s1", AlertEnabled: new(true)}
 		store.mu.Unlock()
 
 		// Step 1: Fire all 3 rules.
@@ -1540,7 +1540,7 @@ func TestPropAlertRuleStateMachineAndScopedEquivalence(t *testing.T) {
 			}
 			warm.profiles[nid] = &NodeProfile{
 				ServerID:     fmt.Sprintf("srv-%d", i),
-				AlertEnabled: boolPointer(rng.IntN(4) != 0),
+				AlertEnabled: new(rng.IntN(4) != 0),
 				Groups:       slices.Clone(allGroups[rng.IntN(len(allGroups))]),
 			}
 			warm.mu.Unlock()
@@ -1577,7 +1577,7 @@ func TestPropAlertRuleStateMachineAndScopedEquivalence(t *testing.T) {
 				cp.Groups = slices.Clone(p.Groups)
 				cp.Tags = slices.Clone(p.Tags)
 				if p.AlertEnabled != nil {
-					cp.AlertEnabled = boolPointer(*p.AlertEnabled)
+					cp.AlertEnabled = new(*p.AlertEnabled)
 				}
 				cold.profiles[id] = &cp
 			}

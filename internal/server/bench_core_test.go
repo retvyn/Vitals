@@ -105,7 +105,7 @@ func newBenchFleetStore(now time.Time, nodeCount int) (*Store, *Hub) {
 		}
 		store.profiles[id] = &NodeProfile{
 			ServerID:             fmt.Sprintf("srv%07d", i+1),
-			AlertEnabled:         boolPointer(true),
+			AlertEnabled:         new(true),
 			Alias:                fmt.Sprintf("%s-vps-%d", grp, (i*17)%nodeCount+1),
 			Group:                grp,
 			Tags:                 []string{child},

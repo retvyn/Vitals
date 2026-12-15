@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-export interface SaveBarProps {
+interface SaveBarProps {
   dirty: boolean;
   saving?: boolean;
   disabled?: boolean;
@@ -51,7 +51,7 @@ export function SaveBar({
         aria-live="polite"
         className={cn(
           "geist-card-inverted sticky bottom-4 z-30 mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5",
-          className,
+          className
         )}
       >
         <div className="flex items-center gap-2.5 text-sm">
@@ -61,7 +61,7 @@ export function SaveBar({
               "font-mono text-[11px] leading-none",
               errorCount > 0
                 ? "text-[#ff4d6a] dark:text-[#d91b38]"
-                : "text-[#3dd68c] dark:text-[#297a3a]",
+                : "text-[#3dd68c] dark:text-[#297a3a]"
             )}
           >
             ▲

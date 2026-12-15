@@ -118,6 +118,7 @@ jobs:
           npm --prefix internal/server/web ci --no-audit --no-fund
           npm --prefix internal/server/web run typecheck
           npm --prefix internal/server/web run lint
+          npm --prefix internal/server/web run format:check
           npm --prefix internal/server/web test
           npm --prefix internal/server/web run build
           test -s internal/server/web/dist/index.html
@@ -500,12 +501,13 @@ jobs:
           BUILD_EPOCH: ${{ needs.version.outputs.build_epoch }}
         run: |
           find release -type f -name "vitals-*" ! -name "*.exe" -exec chmod +x {} \;
+          TZ=UTC find internal/server/web/dist -exec touch -d "@${BUILD_EPOCH}" {} +
           if tar --version 2>/dev/null | grep -qi 'GNU tar'; then
             GZIP=-n tar --sort=name --mtime="@${BUILD_EPOCH}" --owner=0 --group=0 --numeric-owner -czf release/web-dist.tar.gz -C internal/server/web/dist .
           else
             GZIP=-n tar -czf release/web-dist.tar.gz -C internal/server/web/dist .
           fi
-          (cd internal/server/web/dist && zip -qr ../../../../release/web-dist.zip .)
+          (cd internal/server/web/dist && LC_ALL=C find . -type f | sort | TZ=UTC zip -qX -@ ../../../../release/web-dist.zip)
           rm -f release/SHA256SUMS
           (cd release && sha256sum vitals-* web-dist.tar.gz web-dist.zip > SHA256SUMS)
           test -s release/SHA256SUMS

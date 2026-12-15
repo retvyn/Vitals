@@ -33,7 +33,8 @@ export function NodeQuotaSection({ node, form, disabled, onPatch }: NodeQuotaSec
   const limitBytes = Number(node.traffic_limit_bytes || 0);
   const cycleStart = Number(node.traffic_cycle_start || 0);
   const hasUsage = usedBytes > 0 || limitBytes > 0 || cycleStart > 0;
-  const usagePct = limitBytes > 0 ? Math.min(100, Math.max(0, (usedBytes / limitBytes) * 100)) : null;
+  const usagePct =
+    limitBytes > 0 ? Math.min(100, Math.max(0, (usedBytes / limitBytes) * 100)) : null;
   const quotaEmpty = !form.trafficLimitValue.trim();
 
   const cycleStartLabel =
@@ -71,7 +72,7 @@ export function NodeQuotaSection({ node, form, disabled, onPatch }: NodeQuotaSec
               <span className="geist-eyebrow text-muted-foreground">
                 {isEn ? "CURRENT CYCLE USED (UNLIMITED)" : "本周期已用流量（不限量）"}
               </span>
-              <span className="font-mono text-sm tabular-nums text-foreground">
+              <span className="font-mono text-sm text-foreground tabular-nums">
                 {formatBinaryBytes(usedBytes)}
               </span>
             </div>

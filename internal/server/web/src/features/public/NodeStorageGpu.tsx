@@ -1,7 +1,12 @@
 import { Cpu, HardDrive } from "lucide-react";
 import siliconDieSrc from "@/assets/art/silicon-die.svg";
-import { BraunTickMeter } from "@/components/shared";
-import { formatBinaryBytes, formatByteRate } from "@/lib/format";
+import { BraunTickMeter } from "@/components/shared/metric-bar";
+import {
+  formatBinaryBytes,
+  formatByteRate,
+  isSensitivePublicDiskModel,
+  nodeDiskTotals,
+} from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { DiskDeviceView, GPUInfo, Locale, NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -18,12 +23,23 @@ function formatPowerOnHours(hours: number | undefined, locale: Locale): string {
 
 function DiskDeviceCard({
   disk,
+  index,
   locale,
 }: {
   disk: DiskDeviceView;
+  index: number;
   locale: Locale;
 }) {
   const { t } = useI18n();
+  const trimmedName = String(disk.name || "").trim();
+  const safeName = trimmedName && !/[/\\:]/.test(trimmedName) ? trimmedName : "";
+  const trimmedModel = String(disk.model || "").trim();
+  const safeModel =
+    trimmedModel && !isSensitivePublicDiskModel(trimmedModel, disk.name, disk.type)
+      ? trimmedModel
+      : "";
+  const title =
+    safeModel || safeName || (locale === "en-US" ? `Disk ${index + 1}` : `硬盘 ${index + 1}`);
   const hasCapacity = Number(disk.total || 0) > 0;
   const usedPct =
     disk.used_percent !== undefined && Number.isFinite(disk.used_percent)
@@ -36,12 +52,10 @@ function DiskDeviceCard({
     <div className="geist-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2 pb-3">
         <div className="min-w-0">
-          <h4 className="truncate text-[13px] font-medium text-foreground">
-            {disk.model || disk.name}
-          </h4>
-          {disk.model ? (
+          <h4 className="truncate text-[13px] font-medium text-foreground">{title}</h4>
+          {safeModel && safeName ? (
             <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-              {disk.name}
+              {safeName}
             </p>
           ) : null}
         </div>
@@ -106,103 +120,97 @@ function DiskDeviceCard({
 export function NodeStorageTab({ node }: { node: NodeView }) {
   const { locale, t } = useI18n();
   const details = node.stats.disk_details || [];
-  const partitions = node.stats.disk || [];
+  const diskTotals = nodeDiskTotals(node.stats);
   const io = node.stats.disk_io;
+  const hasAnyIO = Boolean(
+    (io?.read_bytes_per_sec && io.read_bytes_per_sec > 0) ||
+    (io?.write_bytes_per_sec && io.write_bytes_per_sec > 0) ||
+    (io?.read_bytes && io.read_bytes > 0) ||
+    (io?.write_bytes && io.write_bytes > 0)
+  );
+  const hasStorage = details.length > 0 || diskTotals.total > 0;
+  const showIOCard = hasStorage || hasAnyIO;
 
   return (
     <div className="space-y-5">
-      {/* Aggregate Disk I/O */}
-      <div className="geist-card grid grid-cols-2 gap-4 p-4 sm:grid-cols-4">
-        <div>
-          <div className="text-[11px] text-muted-foreground">
-            {locale === "en-US" ? "Read" : "实时读取"}
+      {showIOCard ? (
+        <div className="geist-card grid grid-cols-2 gap-4 p-4 sm:grid-cols-4">
+          <div>
+            <div className="text-[11px] text-muted-foreground">
+              {locale === "en-US" ? "Read" : "实时读取"}
+            </div>
+            <div className="mt-1 font-mono text-sm text-foreground tabular-nums">
+              {formatByteRate(io?.read_bytes_per_sec)}
+            </div>
           </div>
-          <div className="mt-1 font-mono text-sm text-foreground tabular-nums">
-            {formatByteRate(io?.read_bytes_per_sec)}
+          <div>
+            <div className="text-[11px] text-muted-foreground">
+              {locale === "en-US" ? "Write" : "实时写入"}
+            </div>
+            <div className="mt-1 font-mono text-sm text-foreground tabular-nums">
+              {formatByteRate(io?.write_bytes_per_sec)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-muted-foreground">
+              {locale === "en-US" ? "Total Read" : "累计读取"}
+            </div>
+            <div className="mt-1 font-mono text-sm text-foreground tabular-nums">
+              {formatBinaryBytes(io?.read_bytes)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-muted-foreground">
+              {locale === "en-US" ? "Total Write" : "累计写入"}
+            </div>
+            <div className="mt-1 font-mono text-sm text-foreground tabular-nums">
+              {formatBinaryBytes(io?.write_bytes)}
+            </div>
           </div>
         </div>
-        <div>
-          <div className="text-[11px] text-muted-foreground">
-            {locale === "en-US" ? "Write" : "实时写入"}
-          </div>
-          <div className="mt-1 font-mono text-sm text-foreground tabular-nums">
-            {formatByteRate(io?.write_bytes_per_sec)}
-          </div>
-        </div>
-        <div>
-          <div className="text-[11px] text-muted-foreground">
-            {locale === "en-US" ? "Total Read" : "累计读取"}
-          </div>
-          <div className="mt-1 font-mono text-sm text-foreground tabular-nums">
-            {formatBinaryBytes(io?.read_bytes)}
-          </div>
-        </div>
-        <div>
-          <div className="text-[11px] text-muted-foreground">
-            {locale === "en-US" ? "Total Write" : "累计写入"}
-          </div>
-          <div className="mt-1 font-mono text-sm text-foreground tabular-nums">
-            {formatBinaryBytes(io?.write_bytes)}
-          </div>
-        </div>
-      </div>
+      ) : null}
 
       {details.length > 0 ? (
         <div className="space-y-2.5">
-          <div className="text-[12px] font-medium text-muted-foreground">
-            {t("public.drawer.diskSmart")}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-muted-foreground">
+              {t("public.drawer.diskSmart")}
+            </span>
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {locale === "en-US"
+                ? `${details.length} ${details.length === 1 ? "Disk" : "Disks"}`
+                : `共 ${details.length} 块硬盘`}
+            </span>
           </div>
           <div className="space-y-3">
-            {details.map((disk) => (
+            {details.map((disk, index) => (
               <DiskDeviceCard
-                key={`${disk.name}-${disk.model || ""}`}
+                key={`${disk.name || index}-${disk.model || ""}-${index}`}
                 disk={disk}
+                index={index}
                 locale={locale}
               />
             ))}
           </div>
         </div>
-      ) : null}
-
-      {partitions.length > 0 ? (
-        <div className="space-y-2.5">
-          <div className="text-[12px] font-medium text-muted-foreground">
-            {t("public.drawer.partitions")}
-          </div>
-          <div className="geist-card divide-y divide-border/70">
-            {partitions.map((part) => (
-              <div
-                key={`${part.device}-${part.mountpoint}`}
-                className="space-y-2 px-4 py-3"
-              >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <div className="min-w-0 font-mono">
-                    <span className="text-foreground">{part.mountpoint || part.device}</span>
-                    <span className="ml-2 text-[11px] text-muted-foreground">{part.device}</span>
-                  </div>
-                  <span className="font-mono text-[10px] uppercase text-muted-foreground">
-                    {part.fstype || "—"}
-                  </span>
-                </div>
-                <BraunTickMeter
-                  ticks={28}
-                  warnAt={80}
-                  criticalAt={92}
-                  value={part.used_percent}
-                  detail={`${formatBinaryBytes(part.used)} / ${formatBinaryBytes(part.total)}`}
-                />
-              </div>
-            ))}
-          </div>
+      ) : diskTotals.total > 0 ? (
+        <div className="geist-card p-4">
+          <BraunTickMeter
+            size="md"
+            ticks={28}
+            warnAt={80}
+            criticalAt={92}
+            value={Math.min(100, Math.max(0, (diskTotals.used / diskTotals.total) * 100))}
+            label={locale === "en-US" ? "Total Capacity" : "总存储容量"}
+            detail={`${formatBinaryBytes(diskTotals.used)} / ${formatBinaryBytes(diskTotals.total)}`}
+          />
         </div>
-      ) : null}
-
-      {details.length === 0 && partitions.length === 0 ? (
+      ) : (
         <div className="flex flex-col items-center justify-center gap-2 rounded-[6px] border border-dashed border-border bg-card py-12 text-center">
           <HardDrive className="size-4 text-muted-foreground" />
           <p className="text-xs text-muted-foreground">{t("common.empty")}</p>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -213,7 +221,7 @@ function GpuDeviceCard({ gpu, locale }: { gpu: GPUInfo; locale: Locale }) {
   const sharedPct = hasShared
     ? Math.min(
         100,
-        (Math.max(0, Number(gpu.shared_memory_used || 0)) / Number(gpu.shared_memory_total)) * 100,
+        (Math.max(0, Number(gpu.shared_memory_used || 0)) / Number(gpu.shared_memory_total)) * 100
       )
     : 0;
   const temp = gpu.temperature_c;
@@ -233,7 +241,7 @@ function GpuDeviceCard({ gpu, locale }: { gpu: GPUInfo; locale: Locale }) {
           src={siliconDieSrc}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 h-full w-1/2 object-cover object-right opacity-[0.06] select-none [mask-image:linear-gradient(to_left,black_15%,transparent_85%)] dark:opacity-[0.09] dark:invert"
+          className="pointer-events-none absolute inset-y-0 right-0 h-full w-1/2 [mask-image:linear-gradient(to_left,black_15%,transparent_85%)] object-cover object-right opacity-[0.06] select-none dark:opacity-[0.09] dark:invert"
         />
         <div className="relative z-10 flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-0.5">
@@ -258,7 +266,7 @@ function GpuDeviceCard({ gpu, locale }: { gpu: GPUInfo; locale: Locale }) {
                   "rounded-[4px] px-2 py-0.5",
                   isHot
                     ? "bg-[#ff1744] text-white"
-                    : "border border-border bg-background/80 text-foreground",
+                    : "border border-border bg-background/80 text-foreground"
                 )}
               >
                 {Math.round(temp)}°C
@@ -300,7 +308,7 @@ function GpuDeviceCard({ gpu, locale }: { gpu: GPUInfo; locale: Locale }) {
             value={sharedPct}
             label={locale === "en-US" ? "Shared VRAM" : "共享显存"}
             detail={`${formatBinaryBytes(gpu.shared_memory_used)} / ${formatBinaryBytes(
-              gpu.shared_memory_total,
+              gpu.shared_memory_total
             )}`}
           />
         ) : null}

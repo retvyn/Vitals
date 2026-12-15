@@ -93,12 +93,40 @@ func TestPublicHistoryRange6HAndProbesOverview6H(t *testing.T) {
 	if histResp.Tests["Cloudflare Edge"] == nil || len(histResp.Tests) != 1 {
 		t.Fatalf("expected public history keyed only by display probe name \"Cloudflare Edge\", got keys=%v", histResp.Tests)
 	}
-	bodyLower := strings.ToLower(rec.Body.String())
-	for _, leak := range []string{"1.1.1.1", "443", "tcp|"} {
-		if strings.Contains(bodyLower, leak) {
-			t.Fatalf("sensitive probe metadata %q leaked in public history response: %s", leak, rec.Body.String())
+	var rawDecoded any
+	if err := json.Unmarshal(rec.Body.Bytes(), &rawDecoded); err != nil {
+		t.Fatalf("unmarshal raw public history JSON: %v", err)
+	}
+	var walkPublicHistory func(v any)
+	walkPublicHistory = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, val := range x {
+				kl := strings.ToLower(k)
+				if kl == "host" || kl == "port" || kl == "type" {
+					t.Fatalf("sensitive probe metadata key %q leaked in public history response: %s", k, rec.Body.String())
+				}
+				for _, leak := range []string{"1.1.1.1", "443", "tcp|"} {
+					if strings.Contains(kl, leak) {
+						t.Fatalf("sensitive probe metadata %q leaked in public history key %q: %s", leak, k, rec.Body.String())
+					}
+				}
+				walkPublicHistory(val)
+			}
+		case []any:
+			for _, item := range x {
+				walkPublicHistory(item)
+			}
+		case string:
+			sl := strings.ToLower(x)
+			for _, leak := range []string{"1.1.1.1", "443", "tcp|"} {
+				if strings.Contains(sl, leak) {
+					t.Fatalf("sensitive probe metadata %q leaked in public history string %q: %s", leak, x, rec.Body.String())
+				}
+			}
 		}
 	}
+	walkPublicHistory(rawDecoded)
 
 	// 2. Admin probes overview accepts range=6h and keeps its cache slot distinct from range=7d.
 	for _, wantRange := range []string{"6h", "7d", "6h"} {

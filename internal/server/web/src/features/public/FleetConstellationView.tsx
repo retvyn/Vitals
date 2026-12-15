@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { GlobalSignalCanvas } from "@/components/canvas";
+import { GlobalSignalCanvas } from "@/components/canvas/GlobalSignalCanvas";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatRegionName, resolveNodeId, resolveNodeName } from "@/lib/format";
@@ -38,7 +38,7 @@ export function FleetConstellationView({
     const map = new Map<string, { iso: string; name: string; count: number }>();
     for (const node of nodes) {
       const stamp = resolveNodeRegionStamp(node);
-      if (!stamp.hasLocation) continue;
+      if (!stamp.hasLocation || !stamp.iso) continue;
       const existing = map.get(stamp.iso);
       if (existing) {
         existing.count += 1;
@@ -60,7 +60,10 @@ export function FleetConstellationView({
 
   const railNodes = useMemo(() => {
     if (!effectiveRegion) return nodes;
-    return nodes.filter((node) => resolveNodeRegionStamp(node).iso === effectiveRegion);
+    return nodes.filter((node) => {
+      const stamp = resolveNodeRegionStamp(node);
+      return stamp.hasLocation && stamp.iso === effectiveRegion;
+    });
   }, [effectiveRegion, nodes]);
 
   if (loading) {
@@ -77,7 +80,7 @@ export function FleetConstellationView({
   }
 
   const onlineInRail = railNodes.filter(
-    (node) => resolvePublicNodeStatus(node, nowSec) === "online",
+    (node) => resolvePublicNodeStatus(node, nowSec) === "online"
   ).length;
 
   return (
@@ -86,6 +89,7 @@ export function FleetConstellationView({
       <div className="min-w-0 lg:col-span-8">
         <GlobalSignalCanvas
           nodes={nodes}
+          nowSec={nowSec}
           height={480}
           selectedNodeId={hoveredNodeId ?? selectedNodeId}
           selectedRegion={effectiveRegion}
@@ -114,7 +118,7 @@ export function FleetConstellationView({
                   "rounded-full px-2 py-0.5 font-mono text-[10px] transition-colors",
                   !effectiveRegion
                     ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                 )}
               >
                 {locale === "en-US" ? "All" : "全部"} {nodes.length}
@@ -128,10 +132,10 @@ export function FleetConstellationView({
                     title={bucket.name}
                     onClick={() => setFocusedRegion(active ? null : bucket.iso)}
                     className={cn(
-                      "rounded-full px-2 py-0.5 font-mono text-[10px] transition-colors tabular-nums",
+                      "rounded-full px-2 py-0.5 font-mono text-[10px] tabular-nums transition-colors",
                       active
                         ? "bg-foreground text-background"
-                        : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                        : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                     )}
                   >
                     {bucket.iso} {bucket.count}
@@ -162,7 +166,7 @@ export function FleetConstellationView({
                   onClick={() => onSelectNode(node)}
                   className={cn(
                     "flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-background focus-visible:bg-background focus-visible:outline-none",
-                    isSelected && "bg-background",
+                    isSelected && "bg-background"
                   )}
                 >
                   <div className="flex min-w-0 items-center gap-2">
@@ -172,7 +176,7 @@ export function FleetConstellationView({
                         "size-[6px] shrink-0 rounded-full",
                         isOnline
                           ? "bg-[#297a3a] dark:bg-[#3dd68c]"
-                          : "bg-[#a8a8a8] dark:bg-[#525252]",
+                          : "bg-[#a8a8a8] dark:bg-[#525252]"
                       )}
                     />
                     <span className="truncate text-[13px] font-medium tracking-[-0.015em] text-foreground">
@@ -198,7 +202,7 @@ export function FleetConstellationView({
                         {formatThroughputPair(
                           node.stats.network?.tx_bytes_per_sec,
                           node.stats.network?.rx_bytes_per_sec,
-                          " ",
+                          " "
                         )}
                       </span>
                     </div>

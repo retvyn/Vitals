@@ -31,7 +31,7 @@ export function readPublicUrlState(): PublicUrlState {
 
 export function writePublicUrlState(
   next: PublicUrlState,
-  historyMode: "push" | "replace" = "push",
+  historyMode: "push" | "replace" = "push"
 ): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);

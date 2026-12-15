@@ -1,5 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
-import { AnimatedNumber, CliOutputPanel, MicroSparkline } from "@/components/canvas";
+import { CliOutputPanel, MicroSparkline } from "@/components/canvas";
 import { BraunTickMeter } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import type { AdminNavigateFn } from "@/features/admin/page-contracts";
@@ -105,17 +105,10 @@ export function DashboardKpiRow({
       aria-label={t("admin.dashboard.title")}
       className="geist-card grid h-full grid-cols-1 divide-y divide-border overflow-hidden sm:grid-cols-3 sm:divide-x sm:divide-y-0"
     >
-      <div
-        role="button"
-        tabIndex={0}
+      <button
+        type="button"
         onClick={() => onNavigate("servers", null)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            onNavigate("servers", null);
-          }
-        }}
-        className="flex cursor-pointer flex-col justify-between gap-4 p-5 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
+        className="flex cursor-pointer flex-col justify-between gap-4 p-5 text-left transition-colors hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none focus-visible:ring-inset"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[12px] text-muted-foreground">
@@ -127,11 +120,7 @@ export function DashboardKpiRow({
         <div className="space-y-3">
           <div className="flex items-baseline gap-1.5">
             <span className="font-heading text-[32px] leading-none font-[450] tracking-[-0.04em] text-foreground tabular-nums">
-              {nodesLoaded ? (
-                <AnimatedNumber value={fleetKpis.online} format={(v) => String(Math.round(v))} />
-              ) : (
-                "--"
-              )}
+              {nodesLoaded ? Math.round(fleetKpis.online) : "--"}
             </span>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">
               / {nodesLoaded ? fleetKpis.total : "--"}
@@ -154,7 +143,7 @@ export function DashboardKpiRow({
               aria-hidden="true"
               className={cn(
                 "size-1.5 rounded-full",
-                fleetKpis.offline > 0 ? "bg-[#ff1744]" : "bg-[var(--ink-terminal)]",
+                fleetKpis.offline > 0 ? "bg-[#ff1744]" : "bg-[var(--ink-terminal)]"
               )}
             />
             {availabilityPct === null ? "--" : `${availabilityPct.toFixed(1)}%`}
@@ -170,7 +159,7 @@ export function DashboardKpiRow({
             </span>
           ) : null}
         </div>
-      </div>
+      </button>
 
       <div className="flex flex-col justify-between gap-4 p-5">
         <div className="flex items-center justify-between gap-2">
@@ -185,14 +174,7 @@ export function DashboardKpiRow({
 
         <div className="space-y-2.5">
           <div className="truncate font-heading text-[28px] leading-none font-[450] tracking-[-0.04em] text-foreground tabular-nums">
-            {nodesLoaded ? (
-              <AnimatedNumber
-                value={trafficKpis.totalBytesPerSec}
-                format={(v) => formatByteRate(v)}
-              />
-            ) : (
-              "--"
-            )}
+            {nodesLoaded ? formatByteRate(trafficKpis.totalBytesPerSec) : "--"}
           </div>
 
           <MicroSparkline
@@ -211,17 +193,10 @@ export function DashboardKpiRow({
         </div>
       </div>
 
-      <div
-        role="button"
-        tabIndex={0}
+      <button
+        type="button"
         onClick={() => onNavigate("alerts", "policy")}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            onNavigate("alerts", "policy");
-          }
-        }}
-        className="flex cursor-pointer flex-col justify-between gap-4 p-5 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
+        className="flex cursor-pointer flex-col justify-between gap-4 p-5 text-left transition-colors hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none focus-visible:ring-inset"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[12px] text-muted-foreground">
@@ -234,14 +209,10 @@ export function DashboardKpiRow({
           <div
             className={cn(
               "font-heading text-[32px] leading-none font-[450] tracking-[-0.04em] tabular-nums",
-              firingAlerts > 0 ? "text-destructive" : "text-foreground",
+              firingAlerts > 0 ? "text-destructive" : "text-foreground"
             )}
           >
-            {systemStatus ? (
-              <AnimatedNumber value={firingAlerts} format={(v) => String(Math.round(v))} />
-            ) : (
-              "--"
-            )}
+            {systemStatus ? Math.round(firingAlerts) : "--"}
           </div>
 
           <div className="inline-flex items-center gap-1.5 font-mono text-[11px]">
@@ -278,7 +249,7 @@ export function DashboardKpiRow({
                 ? "All rules nominal"
                 : "全部规则评估正常"}
         </div>
-      </div>
+      </button>
     </section>
   );
 }

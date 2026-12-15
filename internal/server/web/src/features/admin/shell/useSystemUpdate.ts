@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import {
-  AdminApiError,
-  fetchSystemUpdateInfo,
-  triggerSystemUpdate,
-} from "@/lib/api";
+import { AdminApiError, fetchSystemUpdateInfo, triggerSystemUpdate } from "@/lib/api";
 import { getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { SystemUpdateInfo } from "@/lib/types";
@@ -25,11 +21,6 @@ export function useSystemUpdate({
   const [refreshingSystemUpdate, setRefreshingSystemUpdate] = useState(false);
   const [startingSystemUpdate, setStartingSystemUpdate] = useState(false);
   const pollToastAtRef = useRef(0);
-  const onVersionRef = useRef(onVersionDiscovered);
-
-  useEffect(() => {
-    onVersionRef.current = onVersionDiscovered;
-  }, [onVersionDiscovered]);
 
   const resetSystemUpdate = useCallback(() => {
     setSystemUpdateInfo(null);
@@ -45,7 +36,7 @@ export function useSystemUpdate({
         const info = await fetchSystemUpdateInfo(force);
         setSystemUpdateInfo(info);
         if (info.current_version) {
-          onVersionRef.current(info.current_version);
+          onVersionDiscovered(info.current_version);
         }
         if (force && info.message) {
           toast.message(info.message);
@@ -57,7 +48,7 @@ export function useSystemUpdate({
         setRefreshingSystemUpdate(false);
       }
     },
-    [authenticated],
+    [authenticated, onVersionDiscovered]
   );
 
   useEffect(() => {
@@ -69,7 +60,7 @@ export function useSystemUpdate({
         pollToastAtRef.current = now;
         if (!(error instanceof AdminApiError && error.status === 401)) {
           toast.error(
-            getErrorMessage(error, isEn ? "Update status check failed" : "刷新更新状态失败"),
+            getErrorMessage(error, isEn ? "Update status check failed" : "刷新更新状态失败")
           );
         }
       });
@@ -88,7 +79,7 @@ export function useSystemUpdate({
         toast.success(
           isEn
             ? `Server update started (${data.target_version || "latest"})`
-            : `服务端更新已启动，目标版本 ${data.target_version || "latest"}`,
+            : `服务端更新已启动，目标版本 ${data.target_version || "latest"}`
         );
         setSystemUpdateInfo((prev) => ({
           current_version: prev?.current_version || currentVersion,

@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,7 +10,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { formatBinaryBytes, nodeDiskTotals } from "@/lib/format";
+import { Switch } from "@/components/ui/switch";
+import {
+  formatBinaryBytes,
+  isDiskHiddenByList,
+  nodeDiskTotals,
+  normalizeHiddenDisks,
+  toggleHiddenDisk,
+} from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { NodeView } from "@/lib/types";
 import { SwitchFieldRow } from "./NodeIdentityTab";
@@ -30,6 +38,16 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
   const { t, locale } = useI18n();
   const isEn = locale === "en-US";
   const diskTotals = nodeDiskTotals(node.stats);
+  const diskDetails = node.stats.disk_details || [];
+  const allDiskNames = diskDetails.map((d) => String(d.name || "").trim()).filter(Boolean);
+  const isHideAll = form.hiddenDisks.includes("*");
+  const hiddenVisibleCount = diskDetails.filter((d) =>
+    isDiskHiddenByList(d.name, form.hiddenDisks)
+  ).length;
+  const allVisibleHidden = diskDetails.length > 0 && hiddenVisibleCount === diskDetails.length;
+  const orphanHiddenDisks = form.hiddenDisks.filter(
+    (entry) => entry !== "*" && !allDiskNames.some((name) => isDiskHiddenByList(name, [entry]))
+  );
   const hasExpireAt = Boolean(form.expireAt.trim());
   const isCustomRenew =
     Boolean(form.renewIntervalSec) &&
@@ -48,14 +66,14 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
         </div>
         <div className="min-w-0 space-y-0.5">
           <div className="geist-eyebrow text-muted-foreground">CPU</div>
-          <div className="truncate font-mono text-xs tabular-nums text-foreground">
+          <div className="truncate font-mono text-xs text-foreground tabular-nums">
             {node.stats.cpu?.cores ? `${node.stats.cpu.cores}C` : "--"}
             {node.stats.cpu?.model ? ` · ${node.stats.cpu.model}` : ""}
           </div>
         </div>
         <div className="min-w-0 space-y-0.5">
           <div className="geist-eyebrow text-muted-foreground">{isEn ? "MEMORY" : "内存"}</div>
-          <div className="font-mono text-xs tabular-nums text-foreground">
+          <div className="font-mono text-xs text-foreground tabular-nums">
             {node.stats.memory?.total
               ? `${formatBinaryBytes(node.stats.memory.used)} / ${formatBinaryBytes(node.stats.memory.total)}`
               : "--"}
@@ -63,11 +81,27 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
         </div>
         <div className="min-w-0 space-y-0.5">
           <div className="geist-eyebrow text-muted-foreground">{isEn ? "STORAGE" : "磁盘"}</div>
-          <div className="font-mono text-xs tabular-nums text-foreground">
+          <div className="font-mono text-xs text-foreground tabular-nums">
             {diskTotals.total > 0
               ? `${formatBinaryBytes(diskTotals.used)} / ${formatBinaryBytes(diskTotals.total)}`
               : "--"}
           </div>
+          {diskDetails.length > 0 ? (
+            <div className="truncate font-mono text-[11px] text-muted-foreground tabular-nums">
+              {isEn
+                ? `${diskDetails.length} ${diskDetails.length === 1 ? "disk" : "disks"}`
+                : `${diskDetails.length} 块硬盘`}
+              {hiddenVisibleCount > 0
+                ? isEn
+                  ? ` · ${hiddenVisibleCount} hidden`
+                  : ` · 已隐藏 ${hiddenVisibleCount} 块`
+                : ""}
+            </div>
+          ) : isHideAll ? (
+            <div className="truncate font-mono text-[11px] text-muted-foreground">
+              {isEn ? "Hidden on public page" : "前台已隐藏"}
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -146,6 +180,171 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
             className="font-mono tabular-nums"
           />
         </div>
+      </div>
+
+      <Separator />
+
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="geist-eyebrow text-muted-foreground">
+            {isEn ? "HIDE DISKS ON PUBLIC PAGE" : "前台隐藏硬盘"}
+          </div>
+          {diskDetails.length > 0 ? (
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {isEn
+                  ? `${hiddenVisibleCount} / ${diskDetails.length} hidden`
+                  : `已隐藏 ${hiddenVisibleCount} / ${diskDetails.length} 块`}
+              </span>
+              {diskDetails.length > 1 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={disabled}
+                  onClick={() =>
+                    onPatch(
+                      "hiddenDisks",
+                      allVisibleHidden
+                        ? normalizeHiddenDisks(orphanHiddenDisks)
+                        : normalizeHiddenDisks([...orphanHiddenDisks, ...allDiskNames])
+                    )
+                  }
+                >
+                  {allVisibleHidden
+                    ? isEn
+                      ? "Show all"
+                      : "全部显示"
+                    : isEn
+                      ? "Hide all"
+                      : "全部隐藏"}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {diskDetails.length > 0 ? (
+          <div className="space-y-2">
+            {diskDetails.map((disk, index) => {
+              const diskName = String(disk.name || "").trim();
+              const isHidden = isDiskHiddenByList(diskName, form.hiddenDisks);
+              const switchId = `node-hide-disk-${index}`;
+              const title =
+                disk.model || diskName || (isEn ? `Disk ${index + 1}` : `硬盘 ${index + 1}`);
+              const showDeviceName = Boolean(disk.model && diskName && diskName !== disk.model);
+              const hasCap = Number(disk.total || 0) > 0;
+
+              return (
+                <div
+                  key={`${diskName || index}-${disk.model || ""}-${index}`}
+                  className="flex items-center justify-between gap-3 rounded-[6px] bg-card px-3.5 py-2.5 shadow-[var(--geist-shadow-subtle-2)]"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Label
+                        htmlFor={switchId}
+                        className="cursor-pointer truncate text-[13px] font-[450] text-foreground"
+                      >
+                        {title}
+                      </Label>
+                      {disk.type ? (
+                        <span className="rounded-[2px] border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                          {disk.type}
+                        </span>
+                      ) : null}
+                      {disk.system ? (
+                        <span className="rounded-[2px] bg-primary px-1.5 py-0.5 font-mono text-[10px] text-primary-foreground">
+                          {isEn ? "System" : "系统盘"}
+                        </span>
+                      ) : null}
+                      {isHidden ? (
+                        <span className="rounded-[2px] border border-foreground/30 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                          {isEn ? "Hidden" : "已隐藏"}
+                        </span>
+                      ) : null}
+                    </div>
+                    {showDeviceName || hasCap ? (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {showDeviceName ? <span className="truncate">{diskName}</span> : null}
+                        {hasCap ? (
+                          <span>
+                            {formatBinaryBytes(disk.used)} / {formatBinaryBytes(disk.total)}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                  <Switch
+                    id={switchId}
+                    checked={isHidden}
+                    disabled={disabled || !diskName}
+                    onCheckedChange={(val) =>
+                      onPatch(
+                        "hiddenDisks",
+                        toggleHiddenDisk(form.hiddenDisks, diskName, Boolean(val), allDiskNames)
+                      )
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <SwitchFieldRow
+            id="node-hide-all-disks"
+            label={isEn ? "Hide storage on public page" : "在前台隐藏硬盘信息"}
+            description={
+              isEn
+                ? "Hide storage capacity, I/O, and disk count for this node on the public status page."
+                : "在公开监控页隐藏该节点的硬盘容量、I/O 与总硬盘数。"
+            }
+            checked={isHideAll}
+            disabled={disabled}
+            onCheckedChange={(checked) =>
+              onPatch(
+                "hiddenDisks",
+                checked
+                  ? normalizeHiddenDisks([...form.hiddenDisks, "*"])
+                  : form.hiddenDisks.filter((item) => item !== "*")
+              )
+            }
+          />
+        )}
+
+        {orphanHiddenDisks.length > 0 ? (
+          <div className="space-y-1.5">
+            <div className="text-[11px] text-muted-foreground">
+              {isEn
+                ? "Saved hidden rules for drives not currently reported:"
+                : "已保存但当前未上报的隐藏硬盘规则："}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {orphanHiddenDisks.map((entry) => (
+                <span
+                  key={entry}
+                  className="inline-flex items-center gap-1 rounded-[4px] border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+                >
+                  <span className="max-w-[200px] truncate">{entry}</span>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    aria-label={isEn ? `Unhide ${entry}` : `取消隐藏 ${entry}`}
+                    onClick={() =>
+                      onPatch(
+                        "hiddenDisks",
+                        form.hiddenDisks.filter((item) => item !== entry)
+                      )
+                    }
+                    className="inline-flex size-3.5 items-center justify-center rounded-[2px] text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none disabled:opacity-50"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <Separator />

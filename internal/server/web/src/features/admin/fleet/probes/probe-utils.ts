@@ -4,7 +4,13 @@ import {
   resolveNodeId,
   resolveNodeSelectionValues,
 } from "../../../../lib/format.ts";
-import type { AlertScope, Locale, NodeView, ProbeType, TestCatalogItem } from "../../../../lib/types.ts";
+import type {
+  AlertScope,
+  Locale,
+  NodeView,
+  ProbeType,
+  TestCatalogItem,
+} from "../../../../lib/types.ts";
 import { isAmbiguousIPv4LiteralHost } from "../../../../lib/validation.ts";
 
 export const MAX_TCP_PORT = 65535;
@@ -27,21 +33,20 @@ export interface ProbeFormState {
 export type ProbeField = "name" | "host" | "port" | "intervalSec" | "scope";
 
 export type ProbeValidationResult =
-  | { ok: true; item: TestCatalogItem }
-  | { ok: false; field: ProbeField; error: string };
+  { ok: true; item: TestCatalogItem } | { ok: false; field: ProbeField; error: string };
 
 const STRICT_IPV4_RE =
   /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const IPV6_GROUP_RE = /^[0-9a-fA-F]{1,4}$/;
 
 function cleanScopeList(values?: string[]): string[] {
-  return Array.from(
-    new Set((values || []).map((v) => String(v || "").trim()).filter(Boolean)),
-  );
+  return Array.from(new Set((values || []).map((v) => String(v || "").trim()).filter(Boolean)));
 }
 
 export function resolveProbeType(item?: Partial<TestCatalogItem>): ProbeType {
-  const raw = String(item?.type || "").trim().toLowerCase();
+  const raw = String(item?.type || "")
+    .trim()
+    .toLowerCase();
   if (raw === "tcp") return "tcp";
   if (raw === "icmp") return "icmp";
   return Number(item?.port || 0) > 0 ? "tcp" : "icmp";
@@ -111,7 +116,7 @@ export function serializeCatalog(items: TestCatalogItem[]): string {
             }
           : null,
       };
-    }),
+    })
   );
 }
 
@@ -165,16 +170,17 @@ export function isValidProbeHost(value: string): boolean {
   });
 }
 
-export function validateProbeForm(
-  form: ProbeFormState,
-  locale: Locale,
-): ProbeValidationResult {
+export function validateProbeForm(form: ProbeFormState, locale: Locale): ProbeValidationResult {
   const isEn = locale === "en-US";
   const name = form.name.trim();
   const host = form.host.trim();
 
   if (!name) {
-    return { ok: false, field: "name", error: isEn ? "Probe name is required." : "探测名称不能为空。" };
+    return {
+      ok: false,
+      field: "name",
+      error: isEn ? "Probe name is required." : "探测名称不能为空。",
+    };
   }
   if (/[<>"'`]/.test(name)) {
     return {
@@ -184,7 +190,11 @@ export function validateProbeForm(
     };
   }
   if (!host) {
-    return { ok: false, field: "host", error: isEn ? "Target host is required." : "目标地址不能为空。" };
+    return {
+      ok: false,
+      field: "host",
+      error: isEn ? "Target host is required." : "目标地址不能为空。",
+    };
   }
   if (/[<>"'`]/.test(host) || !isValidProbeHost(host)) {
     return {
@@ -232,7 +242,9 @@ export function validateProbeForm(
       return {
         ok: false,
         field: "port",
-        error: isEn ? `TCP port must be 1–${MAX_TCP_PORT}.` : `TCP 端口需在 1 - ${MAX_TCP_PORT} 之间。`,
+        error: isEn
+          ? `TCP port must be 1–${MAX_TCP_PORT}.`
+          : `TCP 端口需在 1 - ${MAX_TCP_PORT} 之间。`,
       };
     }
     return {
@@ -279,7 +291,7 @@ export function formatProbeInterval(item: TestCatalogItem, locale: Locale): stri
 
 export function countMatchedNodes(
   item: TestCatalogItem,
-  nodes: NodeView[],
+  nodes: NodeView[]
 ): { total: number; scoped: number; manual: number } {
   const scope = normalizeProbeScope(item.scope);
   const excludeSet = new Set(scope?.exclude || []);
@@ -307,14 +319,14 @@ export function countMatchedNodes(
           hitScope = includeGroups.some((pattern) =>
             pattern.includes(":")
               ? nodeSels.includes(pattern)
-              : nodeSels.some((sel) => sel === pattern || sel.startsWith(`${pattern}:`)),
+              : nodeSels.some((sel) => sel === pattern || sel.startsWith(`${pattern}:`))
           );
         }
       }
     }
 
     const hitManual = Boolean(
-      testId && (node.test_selections || []).some((sel) => sel?.test_id === testId),
+      testId && (node.test_selections || []).some((sel) => sel?.test_id === testId)
     );
 
     if (hitScope) scoped += 1;

@@ -3,12 +3,17 @@
 package cmdutil
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"syscall"
 	"time"
 )
+
+func RunService(string, string, time.Duration, func(context.Context) error) (bool, error) {
+	return false, nil
+}
 
 func HideWindow(cmd *exec.Cmd) {
 	if cmd == nil {

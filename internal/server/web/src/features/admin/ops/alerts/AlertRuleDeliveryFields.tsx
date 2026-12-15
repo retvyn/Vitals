@@ -50,7 +50,7 @@ export function AlertRuleDeliveryFields({
   const selectedIds = useMemo(() => Array.from(new Set(form.channelIds)), [form.channelIds]);
   const missingIds = useMemo(
     () => selectedIds.filter((id) => !channels.some((c) => c.id === id)),
-    [channels, selectedIds],
+    [channels, selectedIds]
   );
   const selectable = useMemo(() => {
     const enabled = channels.filter((c) => c.enabled);
@@ -106,7 +106,10 @@ export function AlertRuleDeliveryFields({
                         ({channelTypeLabel(ch.type, locale)})
                       </span>
                       {!ch.enabled ? (
-                        <Badge variant="outline" className="ml-auto text-[10px] text-muted-foreground">
+                        <Badge
+                          variant="outline"
+                          className="ml-auto text-[10px] text-muted-foreground"
+                        >
                           {t("common.disabled")}
                         </Badge>
                       ) : null}
@@ -133,7 +136,7 @@ export function AlertRuleDeliveryFields({
           {bi(
             locale,
             "未指定时投递到全部已启用渠道。",
-            "Leave empty to deliver to all enabled channels.",
+            "Leave empty to deliver to all enabled channels."
           )}
         </p>
         <FieldError message={channelsError} />
@@ -148,7 +151,7 @@ export function AlertRuleDeliveryFields({
             {bi(
               locale,
               "节点指标恢复正常后发送恢复通知。",
-              "Send a recovery notification once the condition clears.",
+              "Send a recovery notification once the condition clears."
             )}
           </p>
         </div>

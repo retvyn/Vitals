@@ -54,7 +54,7 @@ func TestOfflineAlertRecoveryAfterRetrySuccess(t *testing.T) {
 		ID: "ch-feishu", Type: notifyChannelTypeFeishu, Name: "Feishu", Enabled: true,
 		Secrets: map[string]string{"webhook": "https://open.feishu.cn/open-apis/bot/v2/hook/test"},
 	}}
-	store.profiles[nodeID] = &NodeProfile{Alias: "Alpha", AlertEnabled: boolPointer(true)}
+	store.profiles[nodeID] = &NodeProfile{Alias: "Alpha", AlertEnabled: new(true)}
 	store.nodes[nodeID] = NodeState{Stats: metrics.NodeStats{NodeID: nodeID, NodeName: "alpha", OS: "linux"}, LastSeen: now.Add(-120 * time.Second)}
 
 	_, offlineEvents, _, _ := store.CollectAlertEvents(now)
@@ -91,7 +91,7 @@ func TestHiddenNodePreservedAcrossRestartAndConfigImport(t *testing.T) {
 	store.settings.GroupTree = buildGroupTree([]string{"Prod"})
 	store.profiles[nodeID] = &NodeProfile{
 		ServerID: "srv-stable-01", Alias: "Secret Node",
-		HideFromCR: true, HideFromAll: true, AlertEnabled: boolPointer(true),
+		HideFromCR: true, HideFromAll: true, AlertEnabled: new(true),
 		TrafficCounter: &TrafficCounter{CycleStart: now.Add(-24 * time.Hour).Unix(), LastSent: 1000, LastRecv: 2000, AccSent: 50000, AccRecv: 80000},
 	}
 	store.nodes[nodeID] = NodeState{Stats: metrics.NodeStats{NodeID: nodeID, NodeName: "secret"}, LastSeen: now}
@@ -282,7 +282,7 @@ func TestAlertLifecycleBehavioral(t *testing.T) {
 	}
 
 	// Muting n-valid and disabling AlertOfflineSec=0 immediately drop counts in HTTP responses.
-	if _, ok, err := store.UpdateProfile("n-valid", NodeProfileUpdate{AlertEnabled: boolPointer(false)}); err != nil || !ok {
+	if _, ok, err := store.UpdateProfile("n-valid", NodeProfileUpdate{AlertEnabled: new(false)}); err != nil || !ok {
 		t.Fatalf("mute n-valid failed: ok=%v err=%v", ok, err)
 	}
 	zeroOff := int64(0)
@@ -343,7 +343,7 @@ func TestAlertLifecycleBehavioral(t *testing.T) {
 		t.Fatal(err)
 	}
 	expStore.nodes["n-exp"] = NodeState{Stats: metrics.NodeStats{NodeID: "n-exp"}, LastSeen: nineExact}
-	expStore.profiles["n-exp"] = &NodeProfile{ServerID: "SRV-EXP", AlertEnabled: boolPointer(true), ExpireAt: nineExact.AddDate(0, 0, 2).Unix()}
+	expStore.profiles["n-exp"] = &NodeProfile{ServerID: "SRV-EXP", AlertEnabled: new(true), ExpireAt: nineExact.AddDate(0, 0, 2).Unix()}
 	expBatches := expStore.CollectRuleEvents(nineExact, RuleEvalCadence{ExpiryScan: true})
 	if len(expBatches) != 1 || len(expBatches[0].Events) != 1 || expBatches[0].Events[0].Days != 2 {
 		t.Fatalf("expected 1 expiry alert for daysLeft=2, got %+v", expBatches)
@@ -369,7 +369,7 @@ func TestAlertLifecycleBehavioral(t *testing.T) {
 	if nyLoc, err := time.LoadLocation("America/New_York"); err == nil {
 		nyNow := time.Date(2026, 3, 5, 9, 0, 0, 0, nyLoc)
 		expStore.nodes["n-dst"] = NodeState{Stats: metrics.NodeStats{NodeID: "n-dst"}, LastSeen: nyNow}
-		expStore.profiles["n-dst"] = &NodeProfile{AlertEnabled: boolPointer(true), ExpireAt: time.Date(2026, 3, 12, 0, 0, 0, 0, nyLoc).Unix()}
+		expStore.profiles["n-dst"] = &NodeProfile{AlertEnabled: new(true), ExpireAt: time.Date(2026, 3, 12, 0, 0, 0, 0, nyLoc).Unix()}
 		dstBatches := expStore.CollectRuleEvents(nyNow, RuleEvalCadence{ExpiryScan: true})
 		if len(dstBatches) != 1 || len(dstBatches[0].Events) != 1 || dstBatches[0].Events[0].Days != 7 {
 			t.Fatalf("expected 7 calendar days across DST spring-forward, got %+v", dstBatches)
@@ -701,7 +701,7 @@ func TestDiskCheckIntervalSecNormalizationAndConfigSync(t *testing.T) {
 	nodeID, now := "node-disk-cfg", time.Now()
 	poh, readTotal, writeTotal := uint64(420), uint64(10_000), uint64(20_000)
 
-	store.profiles[nodeID] = &NodeProfile{ServerID: "srv-disk-01", AgentAuthToken: "secret-agent-token-1234567890", Alias: "Disk Node", AlertEnabled: boolPointer(true)}
+	store.profiles[nodeID] = &NodeProfile{ServerID: "srv-disk-01", AgentAuthToken: "secret-agent-token-1234567890", Alias: "Disk Node", AlertEnabled: new(true)}
 	if _, _, err := store.updateNodeStats(metrics.NodeStats{
 		NodeID: nodeID, NodeName: "disk-node", DiskDetailsCollected: true, DiskDetailsUpdatedAt: now.Unix(),
 		DiskDetails: []metrics.DiskDevice{{Name: "sda", Model: "WD Red", Type: "HDD", System: true, Total: 4e12, Used: 1e12, Free: 3e12, UsedPercent: 25, PowerOnHours: &poh, ReadBytes: &readTotal, WriteBytes: &writeTotal, ReadBytesPerSec: 12345, WriteBytesPerSec: 67890}},
@@ -843,8 +843,8 @@ func TestImportConfigFreshServerRedactedSecretsAndServerID(t *testing.T) {
 		ID: "c_tg_1", Type: notifyChannelTypeTelegram, Name: "Ops Telegram", Enabled: true,
 		Config: map[string]string{"chat_ids": "123456"}, Secrets: map[string]string{"bot_token": "123456:ABCDEF_secret_token"},
 	}}
-	src.profiles["node-a"] = &NodeProfile{ServerID: "srv-keep-a", Alias: "Node A", AlertEnabled: boolPointer(true)}
-	src.profiles["node-b"] = &NodeProfile{ServerID: "srv-keep-b", Alias: "Node B", AlertEnabled: boolPointer(true)}
+	src.profiles["node-a"] = &NodeProfile{ServerID: "srv-keep-a", Alias: "Node A", AlertEnabled: new(true)}
+	src.profiles["node-b"] = &NodeProfile{ServerID: "srv-keep-b", Alias: "Node B", AlertEnabled: new(true)}
 	src.mu.Unlock()
 
 	exported := src.ExportConfig()
@@ -969,9 +969,9 @@ func TestTrafficQuotaAutoRenewAndReconcileBehavioral(t *testing.T) {
 			DeployMode: "systemd", AgentVersion: "v2.0.0", AgentUpdateDisabled: true, AgentUpdateInsecure: true, AgentRemoteUpdate: true,
 		}, LastSeen: now}
 		store.profiles[tc.id] = &NodeProfile{
-			ServerID: "srv-" + tc.id, Alias: tc.id, AlertEnabled: boolPointer(true), DiskCheckIntervalSec: 3600,
+			ServerID: "srv-" + tc.id, Alias: tc.id, AlertEnabled: new(true), DiskCheckIntervalSec: 3600,
 			AgentUpdateState: "updating", AgentUpdateTargetVersion: "v9.9.9", AgentUpdateMessage: "secret",
-			TrafficLimitBytes: 1e12, TrafficLimitType: tc.lt, TrafficResetDay: tc.rd,
+			TrafficLimitBytes: 1e12, TrafficLimitType: TrafficLimitType(tc.lt), TrafficResetDay: tc.rd,
 			TrafficCounter: &TrafficCounter{CycleStart: tc.cs, AccSent: tc.sent, AccRecv: tc.recv},
 		}
 	}

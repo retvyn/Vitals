@@ -25,7 +25,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+# Preserve SystemDefault (0) on modern .NET so OS Schannel can negotiate TLS 1.3 + TLS 1.2;
+# on older .NET where SecurityProtocol defaults to non-zero Ssl3/Tls, add Tls12 (3072).
+if ([int][Net.ServicePointManager]::SecurityProtocol -ne 0) {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+}
 
 $Repo = "retvyn/Vitals"
 $ServerInstallDir = Join-Path $env:ProgramData "Vitals"
@@ -222,14 +226,21 @@ function Resolve-GitHubVersion([int]$TimeoutSec = 15) {
     $req.AllowAutoRedirect = $false
     $req.UserAgent = "Vitals-Installer"
     $req.Timeout = $TimeoutSec * 1000
-    $resp = $req.GetResponse()
+    $resp = $null
     try {
-      $loc = $resp.Headers["Location"]
-      if ($loc -and ($loc.Trim() -match '/releases/tag/([^/?#\s]+)/?(?:[?#].*)?$')) {
-        $v = $Matches[1]
+      try {
+        $resp = [System.Net.HttpWebResponse]$req.GetResponse()
+      } catch [System.Net.WebException] {
+        $resp = [System.Net.HttpWebResponse]$_.Exception.Response
+      }
+      if ($null -ne $resp) {
+        $loc = $resp.Headers["Location"]
+        if ($loc -and ($loc.Trim() -match '/releases/tag/([^/?#\s]+)/?(?:[?#].*)?$')) {
+          $v = $Matches[1]
+        }
       }
     } finally {
-      $resp.Close()
+      if ($null -ne $resp) { $resp.Close() }
     }
   } catch {}
   if (-not $v -or $v -eq "latest") {
@@ -262,8 +273,8 @@ function Protect-Dir([string]$Dir) {
   }
 }
 
-# Download, verify and place the binary. The service must already be stopped.
-function Install-Binary([string]$Type, [string]$Ver) {
+# Download and SHA256-verify the binary into a staging file without stopping or modifying the live service.
+function Download-VerifiedBinary([string]$Type, [string]$Ver) {
   $arch = "amd64"
   $cpu = $env:PROCESSOR_ARCHITEW6432
   if (-not $cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }
@@ -274,7 +285,7 @@ function Install-Binary([string]$Type, [string]$Ver) {
   $installDir = Get-InstallDir $Type
   New-Item -ItemType Directory -Path $installDir -Force | Out-Null
   Protect-Dir $installDir
-  $tmp = Join-Path $installDir (".download-" + [guid]::NewGuid().ToString("N"))
+  $tmp = Join-Path $installDir (".download-" + [guid]::NewGuid().ToString("N") + ".exe")
   try {
     Write-Host "Downloading $asset $Ver ($base) ..."
     Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 "$base/$asset" -OutFile $tmp
@@ -292,19 +303,35 @@ function Install-Binary([string]$Type, [string]$Ver) {
     }
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $tmp).Hash.ToLowerInvariant()
     if (-not $expected -or $actual -ne $expected) { throw "Checksum mismatch: $asset" }
-    $destBin = Get-BinaryPath $Type
-    $moved = $false
-    for ($attempt = 0; $attempt -lt 5; $attempt++) {
-      try {
-        Move-Item -LiteralPath $tmp -Destination $destBin -Force
-        $moved = $true
-        break
-      } catch {
-        if ($attempt -eq 4) { throw }
-        Start-Sleep -Milliseconds 500
-      }
+    return $tmp
+  } catch {
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    throw
+  }
+}
+
+# Move a verified staging binary into place. The service must already be stopped.
+function Place-InstalledBinary([string]$StagedPath, [string]$Type) {
+  $destBin = Get-BinaryPath $Type
+  $moved = $false
+  for ($attempt = 0; $attempt -lt 5; $attempt++) {
+    try {
+      Move-Item -LiteralPath $StagedPath -Destination $destBin -Force
+      $moved = $true
+      break
+    } catch {
+      if ($attempt -eq 4) { throw }
+      Start-Sleep -Milliseconds 500
     }
-    if (-not $moved) { throw "Failed to install binary to $destBin" }
+  }
+  if (-not $moved) { throw "Failed to install binary to $destBin" }
+}
+
+# Download, verify and place the binary. The service must already be stopped.
+function Install-Binary([string]$Type, [string]$Ver) {
+  $tmp = Download-VerifiedBinary $Type $Ver
+  try {
+    Place-InstalledBinary $tmp $Type
   } finally {
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
   }
@@ -658,13 +685,227 @@ function Normalize-ServerUrl([string]$Raw) {
   return $u
 }
 
-function Register-AgentNode([string]$Url, [string]$Token, [string]$Id) {
+function Read-JsonStringProp([string]$RawJson, [string]$PropName) {
+  if ([string]::IsNullOrWhiteSpace($RawJson)) { return "" }
+  try {
+    $obj = $RawJson | ConvertFrom-Json
+    if ($null -ne $obj -and $null -ne $obj.PSObject.Properties[$PropName]) {
+      return [string]$obj.$PropName
+    }
+  } catch {}
+  return ""
+}
+
+function Read-HttpResponseText([System.Net.WebResponse]$Response) {
+  if ($null -eq $Response) { return "" }
+  try {
+    $stream = $Response.GetResponseStream()
+    if ($null -eq $stream) { return "" }
+    $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::UTF8)
+    try {
+      return $reader.ReadToEnd()
+    } finally {
+      $reader.Dispose()
+    }
+  } catch {
+    return ""
+  }
+}
+
+function Format-RegisterHttpError([string]$Url, [int]$StatusCode, [string]$ErrDetail) {
+  $suffix = if ($ErrDetail) { ": $ErrDetail" } else { "" }
+  if ($StatusCode -eq 401 -or $StatusCode -eq 403) {
+    return "Registration failed (HTTP $StatusCode$suffix): invalid Agent Token; verify the token in the Admin Console."
+  }
+  if ($StatusCode -eq 429) {
+    return "Registration failed (HTTP 429$suffix): rate limit exceeded; wait a moment and retry."
+  }
+  return "Registration failed (HTTP $StatusCode$suffix): check -ServerUrl ($Url) and -AgentToken."
+}
+
+function Invoke-DotNetRegister([string]$Url, [string]$RegisterUri, [string]$Token) {
+  $savedProto = [Net.ServicePointManager]::SecurityProtocol
+  $savedInt = [int]$savedProto
+  $rawCandidates = if ($savedInt -eq 0) {
+    @(0, 15360, 3072)
+  } else {
+    @(0, ($savedInt -bor 3072), 15360, 3072)
+  }
+  $candidates = @()
+  foreach ($c in $rawCandidates) {
+    if ($candidates -notcontains $c) { $candidates += $c }
+  }
+
+  $isHttps = $Url.StartsWith("https://", [StringComparison]::OrdinalIgnoreCase)
+  $lastTlsErr = ""
+  try {
+    foreach ($protoInt in $candidates) {
+      try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]$protoInt
+      } catch {
+        continue
+      }
+      try {
+        ([Net.ServicePointManager]::FindServicePoint([Uri]$RegisterUri)).CloseConnectionGroup("") | Out-Null
+      } catch {}
+
+      try {
+        $req = [System.Net.HttpWebRequest]::Create($RegisterUri)
+        $req.Method = "POST"
+        $req.UserAgent = "Vitals-Installer"
+        $req.Timeout = 15000
+        $req.ReadWriteTimeout = 15000
+        $req.ContentLength = 0
+        $req.Headers["X-AGENT-TOKEN"] = $Token
+        $resp = [System.Net.HttpWebResponse]$req.GetResponse()
+        try {
+          $body = Read-HttpResponseText $resp
+        } finally {
+          $resp.Close()
+        }
+        $tok = (Read-JsonStringProp $body "agent_token").Trim()
+        if (-not $tok) { throw "Registration failed: the server returned no node token." }
+        return @{ Status = "ok"; Token = $tok }
+      } catch {
+        $ex = $_.Exception
+        $we = $ex
+        if ($we -and $we -isnot [System.Net.WebException] -and $we.InnerException -is [System.Net.WebException]) {
+          $we = $we.InnerException
+        }
+        if ($we -is [System.Net.WebException]) {
+          if ($null -ne $we.Response) {
+            $httpResp = [System.Net.HttpWebResponse]$we.Response
+            $code = 0
+            $errBody = ""
+            try {
+              $code = [int]$httpResp.StatusCode
+              $errBody = Read-HttpResponseText $httpResp
+            } finally {
+              $httpResp.Close()
+            }
+            $detail = (Read-JsonStringProp $errBody "error").Trim()
+            throw (Format-RegisterHttpError $Url $code $detail)
+          }
+          if ($we.Status -eq [System.Net.WebExceptionStatus]::TrustFailure) {
+            throw "Registration failed: SSL/TLS certificate verification failed for $Url ($($we.Message)). Ensure the server uses a valid trusted certificate."
+          }
+          $isTlsChannelErr = (
+            $we.Status -eq [System.Net.WebExceptionStatus]::SecureChannelFailure -or
+            ($we.InnerException -is [System.Security.Authentication.AuthenticationException]) -or
+            ($isHttps -and $we.Status -eq [System.Net.WebExceptionStatus]::ConnectionClosed)
+          )
+          if ($isTlsChannelErr) {
+            $lastTlsErr = $we.Message
+            continue
+          }
+          throw "Registration failed: unable to connect to Server ($Url): $($we.Message)"
+        }
+        if ($protoInt -eq 15360) {
+          continue
+        }
+        throw
+      }
+    }
+    return @{ Status = "tls_channel_failed"; Error = $lastTlsErr }
+  } finally {
+    try {
+      if ($savedInt -eq 0) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]0
+      } else {
+        [Net.ServicePointManager]::SecurityProtocol = $savedProto -bor [Net.SecurityProtocolType]::Tls12
+      }
+    } catch {}
+  }
+}
+
+function Invoke-CurlExeRegister([string]$Url, [string]$RegisterUri, [string]$Token) {
+  $curlCmd = Get-Command curl.exe -ErrorAction SilentlyContinue
+  if (-not $curlCmd -or $curlCmd.CommandType -ne "Application") {
+    return @{ Status = "unavailable"; Error = "" }
+  }
+  $tempDir = [IO.Path]::GetTempPath()
+  $nonce = [guid]::NewGuid().ToString("N")
+  $bodyTmp = Join-Path $tempDir ("vitals-reg-body-" + $nonce + ".tmp")
+  $errTmp = Join-Path $tempDir ("vitals-reg-err-" + $nonce + ".tmp")
+  $prevEAP = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = "Continue"
+    $codeOut = & $curlCmd.Source -gsS --connect-timeout 5 --max-time 15 -X POST -H "X-AGENT-TOKEN: $Token" --data "" -o $bodyTmp -w "%{http_code}" $RegisterUri 2>$errTmp
+    $curlExit = $LASTEXITCODE
+    $httpCode = ("$codeOut").Trim()
+    $bodyText = if (Test-Path -LiteralPath $bodyTmp) { [string](Get-Content -LiteralPath $bodyTmp -Raw -ErrorAction SilentlyContinue) } else { "" }
+    $errText = if (Test-Path -LiteralPath $errTmp) { ([string](Get-Content -LiteralPath $errTmp -Raw -ErrorAction SilentlyContinue)).Trim() } else { "" }
+  } finally {
+    $ErrorActionPreference = $prevEAP
+    Remove-Item -LiteralPath $bodyTmp, $errTmp -Force -ErrorAction SilentlyContinue
+  }
+
+  if ($httpCode -eq "200") {
+    $tok = (Read-JsonStringProp $bodyText "agent_token").Trim()
+    if (-not $tok) { throw "Registration failed: the server returned no node token." }
+    return @{ Status = "ok"; Token = $tok }
+  }
+  if ($httpCode -match '^[1-5][0-9][0-9]$') {
+    $detail = (Read-JsonStringProp $bodyText "error").Trim()
+    throw (Format-RegisterHttpError $Url ([int]$httpCode) $detail)
+  }
+  if ($curlExit -eq 60) {
+    throw "Registration failed: SSL/TLS certificate verification failed for $Url ($errText)."
+  }
+  return @{ Status = "tls_channel_failed"; Error = $errText }
+}
+
+function Try-RegisterAgentNode([string]$Url, [string]$Token, [string]$Id) {
   # Exchange the shared agent token for a token dedicated to this node.
-  $resp = Invoke-RestMethod -UseBasicParsing -Method Post -TimeoutSec 15 -Body "" `
-    -Headers @{ "X-AGENT-TOKEN" = $Token } `
-    ("{0}/api/v1/agent/register?node_id={1}" -f $Url, [Uri]::EscapeDataString($Id))
-  if (-not $resp.agent_token) { throw "Registration failed: the server returned no node token." }
-  return [string]$resp.agent_token
+  $registerUri = "{0}/api/v1/agent/register?node_id={1}" -f $Url, [Uri]::EscapeDataString($Id)
+  $dotNetRes = Invoke-DotNetRegister $Url $registerUri $Token
+  if ($dotNetRes.Status -eq "ok") {
+    return $dotNetRes
+  }
+  $curlRes = Invoke-CurlExeRegister $Url $registerUri $Token
+  if ($curlRes.Status -eq "ok") {
+    return $curlRes
+  }
+  return $dotNetRes
+}
+
+function Resolve-NodeTokenViaAgentBinary([string]$BinPath, [string]$Url, [string]$Token, [string]$Id) {
+  $prevEAP = $ErrorActionPreference
+  $helpText = ""
+  try {
+    $ErrorActionPreference = "Continue"
+    $helpText = (& $BinPath -h 2>&1 | Out-String)
+  } catch {} finally {
+    $ErrorActionPreference = $prevEAP
+  }
+  if ($helpText -match '(?m)^\s*-register\b') {
+    $regErrTmp = Join-Path ([IO.Path]::GetTempPath()) ("vitals-agent-reg-" + [guid]::NewGuid().ToString("N") + ".tmp")
+    $regOut = @()
+    $regErrText = ""
+    $exitCode = 1
+    try {
+      $ErrorActionPreference = "Continue"
+      $regOut = @(& $BinPath -register -server-url $Url -agent-token $Token -node-id $Id 2>$regErrTmp)
+      $exitCode = $LASTEXITCODE
+      $regErrText = if (Test-Path -LiteralPath $regErrTmp) { ([string](Get-Content -LiteralPath $regErrTmp -Raw -ErrorAction SilentlyContinue)).Trim() } else { "" }
+    } finally {
+      $ErrorActionPreference = $prevEAP
+      Remove-Item -LiteralPath $regErrTmp -Force -ErrorAction SilentlyContinue
+    }
+    if ($exitCode -ne 0) {
+      $detail = if ($regErrText) { $regErrText } else { (($regOut | ForEach-Object { "$_" }) -join " ").Trim() }
+      throw "Registration failed via vitals-agent: $detail"
+    }
+    $issued = ""
+    foreach ($line in $regOut) {
+      $candidate = "$line".Trim()
+      if ($candidate) { $issued = $candidate }
+    }
+    if (-not $issued) { throw "Registration failed: the server returned no node token." }
+    return $issued
+  }
+  Write-Warning "Windows Schannel could not negotiate SSL/TLS with $Url; delegating TLS handshake and token registration to vitals-agent (Go TLS) at service startup."
+  return $Token
 }
 
 function Build-AgentServiceEnv([string]$Url, [string]$Id, [string]$NodeToken, [string]$Iface, [bool]$NoUpdate) {
@@ -723,6 +964,7 @@ function Install-Agent([string]$Url, [string]$Token, [string]$Id, [string]$Iface
   if (-not $Url) { $Url = $cur.Url }
   $Url = Normalize-ServerUrl $Url
   if (-not $Url) { throw "-ServerUrl is required." }
+  if ($Url -notmatch '^https?://[^/?#@\s]+(/[^?#\s]*)?$') { throw "Invalid -ServerUrl '$Url': must start with http:// or https:// and must not contain userinfo, query, or fragment." }
   if (-not $Token) { throw "-AgentToken is required." }
 
   if ($Id) {
@@ -736,10 +978,21 @@ function Install-Agent([string]$Url, [string]$Token, [string]$Id, [string]$Iface
   if (-not $Id) { $Id = "node-" + [guid]::NewGuid().ToString("N").Substring(0, 16) }
   $Ver = Resolve-Version $Ver
 
-  $nodeToken = Register-AgentNode $Url $Token $Id
-
-  Stop-IfRunning $AgentService
-  Install-Binary "agent" $Ver
+  $reg = Try-RegisterAgentNode $Url $Token $Id
+  if ($reg.Status -eq "ok") {
+    $nodeToken = [string]$reg.Token
+    Stop-IfRunning $AgentService
+    Install-Binary "agent" $Ver
+  } else {
+    $stagedBin = Download-VerifiedBinary "agent" $Ver
+    try {
+      $nodeToken = Resolve-NodeTokenViaAgentBinary $stagedBin $Url $Token $Id
+      Stop-IfRunning $AgentService
+      Place-InstalledBinary $stagedBin "agent"
+    } finally {
+      Remove-Item -LiteralPath $stagedBin -Force -ErrorAction SilentlyContinue
+    }
+  }
   Ensure-Smartmontools
   Protect-Dir $AgentInstallDir
 
@@ -761,6 +1014,7 @@ function Reconnect-Agent([string]$Url, [string]$Token, [string]$Id, [string]$Ifa
   if (-not $Url) { $Url = $cur.Url }
   $Url = Normalize-ServerUrl $Url
   if (-not $Url) { throw "-ServerUrl is required (no installed Agent configuration found)." }
+  if ($Url -notmatch '^https?://[^/?#@\s]+(/[^?#\s]*)?$') { throw "Invalid -ServerUrl '$Url': must start with http:// or https:// and must not contain userinfo, query, or fragment." }
 
   $newBin = Get-BinaryPath "agent"
   $hasNewBin = Test-Path -LiteralPath $newBin
@@ -771,7 +1025,13 @@ function Reconnect-Agent([string]$Url, [string]$Token, [string]$Id, [string]$Ifa
     return
   }
 
-  $nodeToken = Register-AgentNode $Url $Token $Id
+  $reg = Try-RegisterAgentNode $Url $Token $Id
+  if ($reg.Status -eq "ok") {
+    $nodeToken = [string]$reg.Token
+  } else {
+    $candidateBin = if ($hasNewBin) { $newBin } else { $LegacyAgentBin }
+    $nodeToken = Resolve-NodeTokenViaAgentBinary $candidateBin $Url $Token $Id
+  }
 
   Stop-IfRunning $AgentService
   New-Item -ItemType Directory -Path $AgentInstallDir -Force | Out-Null

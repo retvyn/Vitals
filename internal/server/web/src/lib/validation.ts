@@ -62,7 +62,7 @@ export function normalizeBasePath(value: string): string {
     segments.length === 0 ||
     segments.some(
       (segment) =>
-        segment === "." || segment === ".." || segment.includes(":") || segment.includes("\\"),
+        segment === "." || segment === ".." || segment.includes(":") || segment.includes("\\")
     )
   ) {
     return "";
@@ -72,7 +72,7 @@ export function normalizeBasePath(value: string): string {
 
 export function validatePublicImageURL(
   raw: string,
-  fieldLabel: "站点 Icon" | "首页背景图" = "站点 Icon",
+  fieldLabel: "站点 Icon" | "首页背景图" = "站点 Icon"
 ): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -162,7 +162,7 @@ export function validateAdminPathInput(raw: string): string | null {
     hasControlChar(decoded.value) ||
     /[?#]/.test(decoded.value) ||
     rawSegments.some(
-      (s) => s === "." || s === ".." || s.includes(":") || s.includes("\\") || hasControlChar(s),
+      (s) => s === "." || s === ".." || s.includes(":") || s.includes("\\") || hasControlChar(s)
     )
   ) {
     return "后台路径不能包含空格、:、\\、?、#、// 或路径穿越。";
@@ -180,14 +180,6 @@ export function isValidHTTPURL(value: string): boolean {
   try {
     const parsed = new URL(value);
     return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-export function isValidHTTPSURL(value: string): boolean {
-  try {
-    return new URL(value).protocol === "https:";
   } catch {
     return false;
   }
@@ -233,7 +225,7 @@ export function inspectImportedSecretsRecovery(
         };
       }
     | null
-    | undefined,
+    | undefined
 ): ImportedSecretsRecoverySummary {
   const missingChannelCount = countChannelsMissingRequired(settings);
   const disabledOAuthProviders: string[] = [];
@@ -273,7 +265,7 @@ export function hasImportedSecretsRecovery(summary: ImportedSecretsRecoverySumma
 }
 
 export function missingSecretChannelsNotice(
-  settings: { notify_channels?: ChannelCompletenessView[] | null } | null | undefined,
+  settings: { notify_channels?: ChannelCompletenessView[] | null } | null | undefined
 ): string {
   const missing = countChannelsMissingRequired(settings);
   return missing > 0 ? `${missing} 个通知渠道需要重新填写密钥` : "";

@@ -152,7 +152,7 @@ func TestOpsExpiryAndTrafficQuotaLifecycle(t *testing.T) {
 	store.profiles["n1"] = &NodeProfile{
 		ServerID:          "S1",
 		Alias:             "HK-1",
-		AlertEnabled:      boolPointer(true),
+		AlertEnabled:      new(true),
 		ExpireAt:          jan20.AddDate(0, 0, 3).Unix(),
 		TrafficLimitBytes: 1000,
 		TrafficLimitType:  "sum",
@@ -420,7 +420,7 @@ func TestOpsTelegramBotLifecycleAndAuth(t *testing.T) {
 	}
 	store := newTestStore(t)
 	store.nodes["n1"] = NodeState{Stats: metrics.NodeStats{NodeID: "n1"}, LastSeen: time.Now()}
-	store.profiles["n1"] = &NodeProfile{ServerID: "SRV1", Alias: "Prod-1", AlertEnabled: boolPointer(true)}
+	store.profiles["n1"] = &NodeProfile{ServerID: "SRV1", Alias: "Prod-1", AlertEnabled: new(true)}
 	if _, _, ok := parseAIAlertToggle("为什么 SRV1 开启告警和关闭告警表现不一样", store); ok {
 		t.Fatalf("expected ambiguous enable+disable AI query not to toggle alerts")
 	}
@@ -464,7 +464,7 @@ func TestOpsTelegramBotLifecycleAndAuth(t *testing.T) {
 			offset := r.URL.Query().Get("offset")
 			if tok == "111111:TOKEN_ONE_VALID" {
 				if reEnabledPhase.Load() {
-					if offset == "" || offset == "0" {
+					if offset == "14" {
 						select {
 						case tok1ReEnable <- struct{}{}:
 						default:
@@ -575,7 +575,7 @@ func TestOpsTelegramBotLifecycleAndAuth(t *testing.T) {
 		t.Fatalf("timed out waiting for poller to switch to token 2")
 	}
 
-	// Disable bot, wait briefly, then re-enable token 1: must reset offset=0 and re-run setMyCommands.
+	// Disable bot, wait briefly, then re-enable token 1: must resume persisted offset=14 (no replay) and re-run setMyCommands.
 	setBot(false, "222222:TOKEN_TWO_VALID")
 	time.Sleep(150 * time.Millisecond)
 	reEnabledPhase.Store(true)
@@ -585,7 +585,7 @@ func TestOpsTelegramBotLifecycleAndAuth(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		cancel()
 		<-done
-		t.Fatalf("timed out waiting for re-enabled token 1 poll with reset offset=0")
+		t.Fatalf("timed out waiting for re-enabled token 1 poll with preserved offset=14")
 	}
 
 	cancel()

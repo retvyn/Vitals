@@ -1,16 +1,128 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"math"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
+
+	"vitals/internal/updater"
 )
+
+func dedupNotifyChannelsByID(channels []NotifyChannel) []NotifyChannel {
+	if len(channels) == 0 {
+		return channels
+	}
+	out := make([]NotifyChannel, 0, len(channels))
+	seen := make(map[string]struct{}, len(channels))
+	for _, ch := range channels {
+		ch.ID = strings.TrimSpace(ch.ID)
+		if ch.ID == "" {
+			continue
+		}
+		if _, dup := seen[ch.ID]; dup {
+			continue
+		}
+		seen[ch.ID] = struct{}{}
+		out = append(out, ch)
+	}
+	return out
+}
+
+func dedupAlertRulesByID(rules []AlertRule) []AlertRule {
+	if len(rules) == 0 {
+		return rules
+	}
+	out := make([]AlertRule, 0, len(rules))
+	seen := make(map[string]struct{}, len(rules))
+	for _, r := range rules {
+		r.ID = strings.TrimSpace(r.ID)
+		if r.ID == "" {
+			continue
+		}
+		if _, dup := seen[r.ID]; dup {
+			continue
+		}
+		seen[r.ID] = struct{}{}
+		out = append(out, r)
+	}
+	return out
+}
+
+func dedupTestCatalogByID(items []TestCatalogItem) []TestCatalogItem {
+	if len(items) == 0 {
+		return items
+	}
+	out := make([]TestCatalogItem, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for _, it := range items {
+		it.ID = strings.TrimSpace(it.ID)
+		if it.ID == "" {
+			continue
+		}
+		if _, dup := seen[it.ID]; dup {
+			continue
+		}
+		seen[it.ID] = struct{}{}
+		out = append(out, it)
+	}
+	return out
+}
+
+func dedupProfileAgentAuthTokens(profiles map[string]*NodeProfile) {
+	if len(profiles) == 0 {
+		return
+	}
+	seenTokens := make(map[string]struct{}, len(profiles))
+	for _, nodeID := range slices.Sorted(maps.Keys(profiles)) {
+		p := profiles[nodeID]
+		if p == nil {
+			continue
+		}
+		tok := strings.TrimSpace(p.AgentAuthToken)
+		if tok == "" {
+			p.AgentAuthToken = ""
+			continue
+		}
+		if _, dup := seenTokens[tok]; dup {
+			p.AgentAuthToken = ""
+			continue
+		}
+		p.AgentAuthToken = tok
+		seenTokens[tok] = struct{}{}
+	}
+}
+
+func dedupProfileServerIDs(profiles map[string]*NodeProfile) {
+	if len(profiles) == 0 {
+		return
+	}
+	seenIDs := make(map[string]struct{}, len(profiles))
+	for _, nodeID := range slices.Sorted(maps.Keys(profiles)) {
+		p := profiles[nodeID]
+		if p == nil {
+			continue
+		}
+		sid := strings.TrimSpace(p.ServerID)
+		if sid == "" {
+			p.ServerID = ""
+			continue
+		}
+		if _, dup := seenIDs[sid]; dup {
+			p.ServerID = ""
+			continue
+		}
+		p.ServerID = sid
+		seenIDs[sid] = struct{}{}
+	}
+}
 
 // runtimeStrictInvariantsEnabled returns true when VITALS_STRICT_INVARIANTS is enabled
 // ("1" or "true", case-insensitive), activating production Design-by-Contract checks.
@@ -76,6 +188,30 @@ func (st *Store) VerifyInvariants() error {
 		return fmt.Errorf("expected at most 1 offline alert rule, got %d", offlineRuleCount)
 	}
 
+	// 3b. NotifyChannels & TestCatalog ID uniqueness (matches SQLite v2 UNIQUE indexes).
+	seenChannelIDs := make(map[string]struct{}, len(st.settings.NotifyChannels))
+	for _, ch := range st.settings.NotifyChannels {
+		id := strings.TrimSpace(ch.ID)
+		if id == "" {
+			return fmt.Errorf("notify channel has empty ID: %+v", ch)
+		}
+		if _, dup := seenChannelIDs[id]; dup {
+			return fmt.Errorf("duplicate notify channel ID %q", id)
+		}
+		seenChannelIDs[id] = struct{}{}
+	}
+	seenCatalogIDs := make(map[string]struct{}, len(st.settings.TestCatalog))
+	for _, it := range st.settings.TestCatalog {
+		id := strings.TrimSpace(it.ID)
+		if id == "" {
+			return fmt.Errorf("test catalog item has empty ID: %+v", it)
+		}
+		if _, dup := seenCatalogIDs[id]; dup {
+			return fmt.Errorf("duplicate test catalog ID %q", id)
+		}
+		seenCatalogIDs[id] = struct{}{}
+	}
+
 	// 4. Nodes map key & timestamp consistency.
 	for id, node := range st.nodes {
 		if node.Stats.NodeID != id {
@@ -86,12 +222,19 @@ func (st *Store) VerifyInvariants() error {
 		}
 	}
 
-	// 5. No orphan or invalid alertStates entries.
+	// 5. No orphan or invalid alertStates entries (and unique (node_id, rule_id) pairs).
+	type nodeRulePair struct{ nodeID, ruleID string }
+	seenAlertPairs := make(map[nodeRulePair]struct{}, len(st.alertStates))
 	for key, as := range st.alertStates {
 		nID, rID, ok := parseRuleStateKey(key)
 		if !ok {
 			return fmt.Errorf("alertStates has unparseable key %q", key)
 		}
+		pair := nodeRulePair{nID, rID}
+		if _, dup := seenAlertPairs[pair]; dup {
+			return fmt.Errorf("duplicate alertStates entry for node %q rule %q", nID, rID)
+		}
+		seenAlertPairs[pair] = struct{}{}
 		if _, exists := st.nodes[nID]; !exists {
 			return fmt.Errorf("orphan alertStates[%q]: node %q does not exist", key, nID)
 		}
@@ -156,12 +299,26 @@ func (st *Store) VerifyInvariants() error {
 		}
 	}
 
-	// 9. Profiles: AgentUpdate == nil iff idle/terminal, non-negative counters, valid fields.
+	// 9. Profiles: AgentUpdate == nil iff idle/terminal, non-negative counters, valid fields, unique non-empty ServerID & AgentAuthToken.
+	seenServerIDs := make(map[string]string, len(st.profiles))
+	seenAgentTokens := make(map[string]string, len(st.profiles))
 	for id, p := range st.profiles {
 		if p == nil {
 			return fmt.Errorf("profiles[%q] is nil", id)
 		}
-		updState := strings.ToLower(strings.TrimSpace(p.AgentUpdateState))
+		if sid := strings.TrimSpace(p.ServerID); sid != "" {
+			if prevID, dup := seenServerIDs[sid]; dup {
+				return fmt.Errorf("duplicate profile ServerID %q across %q and %q", sid, prevID, id)
+			}
+			seenServerIDs[sid] = id
+		}
+		if tok := strings.TrimSpace(p.AgentAuthToken); tok != "" {
+			if prevID, dup := seenAgentTokens[tok]; dup {
+				return fmt.Errorf("duplicate profile AgentAuthToken across %q and %q", prevID, id)
+			}
+			seenAgentTokens[tok] = id
+		}
+		updState := AgentUpdateState(strings.ToLower(strings.TrimSpace(string(p.AgentUpdateState))))
 		idleOrTerminal := updState == "" || isAgentUpdateTerminalState(updState)
 		if (p.AgentUpdate == nil) != idleOrTerminal {
 			return fmt.Errorf("profile %q AgentUpdate/state mismatch: AgentUpdate=%v state=%q", id, p.AgentUpdate != nil, p.AgentUpdateState)
@@ -193,11 +350,22 @@ func (st *Store) VerifyInvariants() error {
 		if p.TrafficResetDay < 0 || p.TrafficResetDay > 31 {
 			return fmt.Errorf("profile %q has invalid TrafficResetDay=%d", id, p.TrafficResetDay)
 		}
-		if lt := strings.TrimSpace(p.TrafficLimitType); lt != "" && !slices.Contains([]string{"sum", "up", "down", "max"}, lt) {
+		if lt := TrafficLimitType(strings.TrimSpace(string(p.TrafficLimitType))); lt != "" && lt != trafficLimitSum && lt != trafficLimitUp && lt != trafficLimitDown && lt != trafficLimitMax {
 			return fmt.Errorf("profile %q has invalid TrafficLimitType=%q", id, p.TrafficLimitType)
 		}
 		if p.TrafficCounter != nil && p.TrafficCounter.CycleStart < 0 {
 			return fmt.Errorf("profile %q has negative TrafficCounter.CycleStart=%d", id, p.TrafficCounter.CycleStart)
+		}
+		if len(p.HiddenDisks) > maxHiddenDisks {
+			return fmt.Errorf("profile %q has too many HiddenDisks: %d > %d", id, len(p.HiddenDisks), maxHiddenDisks)
+		}
+		for i, hd := range p.HiddenDisks {
+			if hd == "" || cleanAgentText(hd, 128) != hd {
+				return fmt.Errorf("profile %q has invalid HiddenDisks[%d]=%q", id, i, hd)
+			}
+			if i > 0 && hd <= p.HiddenDisks[i-1] {
+				return fmt.Errorf("profile %q has unsorted/duplicate HiddenDisks[%d]=%q <= %q", id, i, hd, p.HiddenDisks[i-1])
+			}
 		}
 	}
 
@@ -258,6 +426,8 @@ func (st *Store) SanitizeLoadedState() {
 		cleanRules = append(cleanRules, r)
 	}
 	st.settings.AlertRules = cleanRules
+	st.settings.NotifyChannels = dedupNotifyChannelsByID(st.settings.NotifyChannels)
+	st.settings.TestCatalog = dedupTestCatalogByID(st.settings.TestCatalog)
 
 	for id, node := range st.nodes {
 		node.Stats.NodeID = id
@@ -294,20 +464,31 @@ func (st *Store) SanitizeLoadedState() {
 		if p.TrafficResetDay < 0 || p.TrafficResetDay > 31 {
 			p.TrafficResetDay = 0
 		}
-		if lt := strings.TrimSpace(p.TrafficLimitType); lt != "" && !slices.Contains([]string{"sum", "up", "down", "max"}, lt) {
+		if lt := TrafficLimitType(strings.TrimSpace(string(p.TrafficLimitType))); lt != "" && lt != trafficLimitSum && lt != trafficLimitUp && lt != trafficLimitDown && lt != trafficLimitMax {
 			p.TrafficLimitType = ""
 		}
 		if p.TrafficCounter != nil && p.TrafficCounter.CycleStart < 0 {
 			p.TrafficCounter.CycleStart = 0
 		}
+		p.HiddenDisks = normalizeHiddenDisks(p.HiddenDisks)
 		if p.AgentUpdate == nil || strings.TrimSpace(p.AgentUpdate.ID) == "" || strings.TrimSpace(p.AgentUpdate.Version) == "" {
 			p.AgentUpdate = nil
 			p.AgentUpdateLeaseUntil = 0
 			if !isAgentUpdateTerminalState(p.AgentUpdateState) {
 				p.AgentUpdateState = ""
+			} else if strings.EqualFold(strings.TrimSpace(string(p.AgentUpdateState)), string(agentUpdateStateFailed)) {
+				if node, ok := st.nodes[id]; ok {
+					cur := strings.TrimSpace(node.Stats.AgentVersion)
+					target := cmp.Or(strings.TrimSpace(p.AgentUpdateTargetVersion), strings.TrimSpace(st.buildVersion))
+					if cur != "" && target != "" && updater.VersionCurrentOrNewer(cur, target) {
+						p.AgentUpdateState = agentUpdateStateSucceeded
+						p.AgentUpdateTargetVersion = cur
+						p.AgentUpdateMessage = agentUpdateAutoReconcileMessage
+					}
+				}
 			}
 		} else {
-			updState := strings.ToLower(strings.TrimSpace(p.AgentUpdateState))
+			updState := AgentUpdateState(strings.ToLower(strings.TrimSpace(string(p.AgentUpdateState))))
 			if updState != agentUpdateStatePending && updState != agentUpdateStateUpdating && updState != agentUpdateStateRestarting {
 				updState = agentUpdateStatePending
 			}
@@ -320,6 +501,9 @@ func (st *Store) SanitizeLoadedState() {
 			}
 		}
 	}
+
+	dedupProfileServerIDs(st.profiles)
+	dedupProfileAgentAuthTokens(st.profiles)
 
 	enabledNonOffline := make(map[string]AlertRule, len(st.settings.AlertRules))
 	for _, r := range st.settings.AlertRules {
@@ -334,7 +518,10 @@ func (st *Store) SanitizeLoadedState() {
 		}
 	}
 
-	for key, as := range st.alertStates {
+	type nodeRulePair struct{ nodeID, ruleID string }
+	seenAlertPairs := make(map[nodeRulePair]string, len(st.alertStates))
+	for _, key := range slices.Sorted(maps.Keys(st.alertStates)) {
+		as := st.alertStates[key]
 		nID, rID, ok := parseRuleStateKey(key)
 		if !ok {
 			delete(st.alertStates, key)
@@ -359,6 +546,18 @@ func (st *Store) SanitizeLoadedState() {
 		if rule.Repeat != alertRepeatBackoff && !as.NextRepeatAt.IsZero() {
 			as.NextRepeatAt = time.Time{}
 		}
+		pair := nodeRulePair{nID, rID}
+		if prevKey, dup := seenAlertPairs[pair]; dup {
+			if as.FiringSince.After(st.alertStates[prevKey].FiringSince) {
+				delete(st.alertStates, prevKey)
+				seenAlertPairs[pair] = key
+				st.alertStates[key] = as
+			} else {
+				delete(st.alertStates, key)
+			}
+			continue
+		}
+		seenAlertPairs[pair] = key
 		st.alertStates[key] = as
 	}
 

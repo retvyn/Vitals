@@ -13,6 +13,7 @@ import (
 	"log"
 	"maps"
 	"math"
+	"math/bits"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +45,10 @@ const (
 
 var (
 	lookupSmartctlPath = func() string {
-		return findExecutable("smartctl", pick(runtime.GOOS == "windows", []string{`C:\Program Files\smartmontools\bin\smartctl.exe`, `C:\Program Files (x86)\smartmontools\bin\smartctl.exe`}, []string{"/usr/sbin/smartctl", "/sbin/smartctl", "/usr/local/sbin/smartctl", "/usr/local/bin/smartctl", "/opt/homebrew/sbin/smartctl", "/opt/homebrew/bin/smartctl"})...)
+		if runtime.GOOS == "windows" {
+			return findExecutable("smartctl", `C:\Program Files\smartmontools\bin\smartctl.exe`, `C:\Program Files (x86)\smartmontools\bin\smartctl.exe`)
+		}
+		return findExecutable("smartctl", "/usr/sbin/smartctl", "/sbin/smartctl", "/usr/local/sbin/smartctl", "/usr/local/bin/smartctl", "/opt/homebrew/sbin/smartctl", "/opt/homebrew/bin/smartctl")
 	}
 	runSmartctlJSON = func(ctx context.Context, smartctlPath, devPath string) ([]byte, error) {
 		return execSmartctlJSON(ctx, smartctlPath, devPath)
@@ -187,7 +191,10 @@ func (c *Collector) CollectDiskDetails(ctx context.Context) ([]DiskDevice, strin
 	ctx = cmp.Or(ctx, context.Background())
 	diskCounters, _ := readLocalDiskIOCounters(c.snapshotWindowsPhysDriveKeys())
 	c.diskIOMu.Lock()
-	perDiskRates := pick(len(c.perDiskRates) == 0, map[string][2]float64(nil), maps.Clone(c.perDiskRates))
+	var perDiskRates map[string][2]float64
+	if len(c.perDiskRates) > 0 {
+		perDiskRates = maps.Clone(c.perDiskRates)
+	}
 	c.diskIOMu.Unlock()
 	smartctlPath := lookupSmartctlPath()
 	var devices []DiskDevice
@@ -204,7 +211,11 @@ func (c *Collector) CollectDiskDetails(ctx context.Context) ([]DiskDevice, strin
 			devices = collectFreeBSDDiskDevices(ctx, usage, diskCounters, perDiskRates, smartctlPath)
 		}
 		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "freebsd" {
-			devices = append(devices, collectMountedRemoteDiskDevices(ctx, pick(runtime.GOOS == "linux", c.hostRoot, ""))...)
+			remoteRoot := ""
+			if runtime.GOOS == "linux" {
+				remoteRoot = c.hostRoot
+			}
+			devices = append(devices, collectMountedRemoteDiskDevices(ctx, remoteRoot)...)
 		}
 	}
 	sortDiskDevices(devices)
@@ -252,7 +263,10 @@ func (c *Collector) MountedRemoteDiskDevices() ([]DiskDevice, bool) {
 	}
 	c.remoteDiskMu.RLock()
 	defer c.remoteDiskMu.RUnlock()
-	return pick(c.remoteDiskAt.IsZero(), []DiskDevice(nil), cloneDiskDevicesLocal(c.remoteDiskDevices)), !c.remoteDiskAt.IsZero()
+	if c.remoteDiskAt.IsZero() {
+		return nil, false
+	}
+	return cloneDiskDevicesLocal(c.remoteDiskDevices), true
 }
 func cloneDiskDevicesLocal(src []DiskDevice) []DiskDevice {
 	if len(src) == 0 {
@@ -286,10 +300,16 @@ func IsMountedRemoteDiskType(diskType string) bool { return isMountedRemoteDiskT
 func sortDiskDevices(devices []DiskDevice) {
 	slices.SortStableFunc(devices, func(a, b DiskDevice) int {
 		if a.System != b.System {
-			return pick(a.System, -1, 1)
+			if a.System {
+				return -1
+			}
+			return 1
 		}
 		if ar, br := isMountedRemoteDiskType(a.Type), isMountedRemoteDiskType(b.Type); ar != br {
-			return pick(ar, 1, -1)
+			if ar {
+				return 1
+			}
+			return -1
 		}
 		return cmp.Compare(a.Name, b.Name)
 	})
@@ -394,7 +414,10 @@ func execSmartctlJSON(ctx context.Context, smartctlPath, devPath string, extraAr
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	err := cmd.Run()
-	return pick(cmdCtx.Err() != nil, []byte(nil), stdout.Bytes()), cmp.Or(cmdCtx.Err(), err)
+	if cmdCtx.Err() != nil {
+		return nil, cmdCtx.Err()
+	}
+	return stdout.Bytes(), err
 }
 func hasSmartTelemetry(info smartctlInfo) bool {
 	return info.PowerOnHours != nil || info.ReadBytes != nil || info.WriteBytes != nil
@@ -498,7 +521,11 @@ func scaleFloatToUint64(v, scale float64) (uint64, bool) {
 	return uint64(math.Round(bf)), true
 }
 func mulUint64Saturating(a, b uint64) uint64 {
-	return pick(a > 0 && b > math.MaxUint64/a, math.MaxUint64, a*b)
+	hi, lo := bits.Mul64(a, b)
+	if hi != 0 {
+		return math.MaxUint64
+	}
+	return lo
 }
 func parseSmartctlJSON(raw []byte) (smartctlInfo, bool) {
 	info, _, ok := parseSmartctlJSONWithStatus(raw)
@@ -528,7 +555,11 @@ func parseSmartctlJSONWithStatus(raw []byte) (smartctlInfo, smartctlProbeStatus,
 	if strings.Contains(strings.ToLower(p.Device.Protocol+" "+p.Device.Type), "nvme") || p.NVMeSmartLog != nil || p.NVMeTotalCapacity > 0 {
 		info.Type = "NVMe"
 	} else if p.RotationRate != nil {
-		info.Type = pick(*p.RotationRate > 0, "HDD", "SSD")
+		if *p.RotationRate > 0 {
+			info.Type = "HDD"
+		} else {
+			info.Type = "SSD"
+		}
 	}
 	if p.PowerOnTime != nil {
 		setU64Ptr(&info.PowerOnHours, p.PowerOnTime.Hours, 1)
@@ -569,7 +600,11 @@ func parseSmartctlJSONWithStatus(raw []byte) (smartctlInfo, smartctlProbeStatus,
 				}
 				setU64IfNil(&info.PowerOnHours, h)
 			} else if isW, b, ok := parseATASmartIOBytes(a.ID, a.Name, a.Raw.Value, a.Raw.String, blockSize); ok {
-				setU64IfNil(pick(isW, &info.WriteBytes, &info.ReadBytes), b)
+				if isW {
+					setU64IfNil(&info.WriteBytes, b)
+				} else {
+					setU64IfNil(&info.ReadBytes, b)
+				}
 			}
 		}
 	}
@@ -608,7 +643,11 @@ func parseATASmartIOBytes(attrID int, attrName string, rawVal uint64, rawStr str
 	case strings.Contains(lower, "mib") || strings.HasSuffix(lower, "_mb"):
 		return isWrite, mulUint64Saturating(rawVal, 1<<20), true
 	}
-	baseBytes := mulUint64Saturating(rawVal, pick(blockSize == 0 || strings.Contains(lower, "lba"), uint64(defaultLogicalBlkSize), blockSize))
+	unit := blockSize
+	if unit == 0 || strings.Contains(lower, "lba") {
+		unit = defaultLogicalBlkSize
+	}
+	baseBytes := mulUint64Saturating(rawVal, unit)
 	if m := smartctlRawSizeHintPattern.FindStringSubmatch(trimLower(rawStr)); len(m) == 3 {
 		if num, err := strconv.ParseFloat(m[1], 64); err == nil && hasKey(smartSizeScales, m[2]) {
 			if hint, ok := scaleFloatToUint64(num, smartSizeScales[m[2]]); ok && rawVal > 0 && hint > mulUint64Saturating(baseBytes, 16) {
@@ -718,7 +757,10 @@ func listLinuxPhysicalBlockSet(hostRoot string) map[string]struct{} {
 			set[n] = struct{}{}
 		}
 	}
-	return pick(len(set) == 0, map[string]struct{}(nil), set)
+	if len(set) == 0 {
+		return nil
+	}
+	return set
 }
 func linuxBlockDiskType(hostRoot, block string) string {
 	if block = strings.TrimSpace(block); block == "" || isIgnoredLinuxBlockDevice(block) {
@@ -728,7 +770,13 @@ func linuxBlockDiskType(hostRoot, block string) string {
 		return "NVMe"
 	}
 	rot, ok := readRotational(hostRoot, block)
-	return pick(ok, pick(rot == 0, "SSD", "HDD"), "")
+	if !ok {
+		return ""
+	}
+	if rot == 0 {
+		return "SSD"
+	}
+	return "HDD"
 }
 func resolveLinuxDMNameToBlock(hostRoot, dmName string) string {
 	if dmName = strings.TrimSpace(dmName); dmName != "" {
@@ -745,7 +793,10 @@ func resolveLinuxDeviceToBlockName(device, hostRoot string) string {
 	if !strings.HasPrefix(dev, "/dev/") {
 		return ""
 	}
-	candidate := pick(strings.TrimSpace(hostRoot) != "", filepath.Join(strings.TrimSpace(hostRoot), strings.TrimPrefix(dev, "/")), dev)
+	candidate := dev
+	if root := strings.TrimSpace(hostRoot); root != "" {
+		candidate = filepath.Join(root, strings.TrimPrefix(dev, "/"))
+	}
 	if resolved, err := filepath.EvalSymlinks(candidate); err == nil && resolved != "" {
 		if base := filepath.Base(resolved); base != "" && base != "." && base != "/" {
 			return base
@@ -757,8 +808,8 @@ func resolveLinuxDeviceToBlockName(device, hostRoot string) string {
 			return dm
 		}
 	}
-	if p := strings.Split(rel, "/"); len(p) == 2 && p[0] != "" && p[1] != "" {
-		return cmp.Or(resolveLinuxDMNameToBlock(hostRoot, strings.ReplaceAll(p[0], "-", "--")+"-"+strings.ReplaceAll(p[1], "-", "--")), filepath.Base(dev))
+	if vg, lv, ok := strings.Cut(rel, "/"); ok && vg != "" && lv != "" && !strings.Contains(lv, "/") {
+		return cmp.Or(resolveLinuxDMNameToBlock(hostRoot, strings.ReplaceAll(vg, "-", "--")+"-"+strings.ReplaceAll(lv, "-", "--")), filepath.Base(dev))
 	}
 	return filepath.Base(dev)
 }
@@ -773,7 +824,13 @@ func resolveLinuxPhysicalDisks(device, hostRoot string, physicalSet map[string]s
 		if blk = strings.TrimSpace(blk); blk == "" || !markSeen(visited, blk) {
 			return
 		}
-		if pick(len(physicalSet) > 0, hasKey(physicalSet, blk), !isIgnoredLinuxBlockDevice(blk) && pathExists(hostSysPath(hostRoot, "block", blk))) {
+		isPhysical := false
+		if len(physicalSet) > 0 {
+			isPhysical = hasKey(physicalSet, blk)
+		} else {
+			isPhysical = !isIgnoredLinuxBlockDevice(blk) && pathExists(hostSysPath(hostRoot, "block", blk))
+		}
+		if isPhysical {
 			found[blk] = struct{}{}
 			return
 		}
@@ -792,7 +849,10 @@ func resolveLinuxPhysicalDisks(device, hostRoot string, physicalSet map[string]s
 		}
 	}
 	walk(start)
-	return pick(len(found) == 0, []string(nil), slices.Sorted(maps.Keys(found)))
+	if len(found) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(found))
 }
 func linuxSysfsDiskModel(hostRoot, name string) string {
 	if m := cmp.Or(cleanDiskText(readSmallTextFile(hostSysPath(hostRoot, "block", name, "device", "model"), 512), 160), cleanDiskText(readSmallTextFile(hostSysPath(hostRoot, "block", name, "device", "name"), 512), 160)); m != "" {
@@ -905,7 +965,10 @@ func decodePlistNode(dec *xml.Decoder, start xml.StartElement) (any, error) {
 				}
 			case xml.EndElement:
 				if el.Name.Local == tag {
-					return pick[any](tag == "dict", dict, items), nil
+					if tag == "dict" {
+						return dict, nil
+					}
+					return items, nil
 				}
 			}
 		}
@@ -927,7 +990,10 @@ func decodePlistNode(dec *xml.Decoder, start xml.StartElement) (any, error) {
 		return tag == "true", dec.Skip()
 	default:
 		err := dec.Skip()
-		return nil, pick(errors.Is(err, io.EOF), nil, err)
+		if errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+		return nil, err
 	}
 }
 func plistString(d plistDict, key string) string {
@@ -993,7 +1059,11 @@ func collectDarwinDiskDevices(ctx context.Context, partitions []DiskPartition, d
 		if anyContains(proto, "nvme", "apple fabric") || (strings.Contains(proto, "pci-express") && solid) {
 			dev.Type = "NVMe"
 		} else if hasSolid {
-			dev.Type = pick(solid, "SSD", "HDD")
+			if solid {
+				dev.Type = "SSD"
+			} else {
+				dev.Type = "HDD"
+			}
 		}
 		if smart, ok := info["SMARTDeviceSpecificKeysMayVaryNotGuaranteed"].(plistDict); ok {
 			dsts, mults := [3]**uint64{&dev.PowerOnHours, &dev.ReadBytes, &dev.WriteBytes}, [3]uint64{1, nvmeDataUnitBytes, nvmeDataUnitBytes}
@@ -1018,8 +1088,11 @@ func collectDarwinDiskDevices(ctx context.Context, partitions []DiskPartition, d
 	containerCache := make(map[string][]string)
 	usedBy, freeBy, totalBy := aggregateDiskPartitions(partitions, disksByName, func(p DiskPartition) []string {
 		whole := stripDevSuffix(p.Device, darwinPartitionSuffixPattern)
-		if whole == "" || disksByName[whole] != nil {
-			return pick(whole == "", nil, []string{whole})
+		if whole == "" {
+			return nil
+		}
+		if disksByName[whole] != nil {
+			return []string{whole}
 		}
 		if cached, ok := containerCache[whole]; ok {
 			return cached
@@ -1076,7 +1149,10 @@ func classifyMountedRemoteFilesystem(device, mountpoint, fstype string) (diskTyp
 		return "Network", label, true
 	}
 	if fs == "fuse" || fs == "macfuse" || fs == "osxfuse" || fs == "fuse-t" || strings.HasPrefix(fs, "fuse.") {
-		return pick((strings.IndexByte(devLower, ':') > 0 && !strings.HasPrefix(devLower, "/")) || fs == "macfuse" || fs == "osxfuse" || fs == "fuse-t", "Cloud", "FUSE"), label, true
+		if (strings.IndexByte(devLower, ':') > 0 && !strings.HasPrefix(devLower, "/")) || fs == "macfuse" || fs == "osxfuse" || fs == "fuse-t" {
+			return "Cloud", label, true
+		}
+		return "FUSE", label, true
 	}
 	return "", "", false
 }
@@ -1096,9 +1172,19 @@ func collectMountedRemoteDiskDevices(ctx context.Context, hostRoot string) []Dis
 	var candidates []mountCandidate
 	root := strings.TrimSpace(hostRoot)
 	hasRoot := root != "" && isDir(root)
-	if mountRoot := pick(hasRoot, root, pick(runtime.GOOS == "linux", "/", "")); mountRoot != "" {
+	mountRoot := ""
+	if hasRoot {
+		mountRoot = root
+	} else if runtime.GOOS == "linux" {
+		mountRoot = "/"
+	}
+	if mountRoot != "" {
 		if mounts, err := readHostMounts(mountRoot); err == nil && len(mounts) > 0 {
-			candidates = hostMountsToCandidates(mounts, pick(hasRoot, root, ""))
+			hostPrefix := ""
+			if hasRoot {
+				hostPrefix = root
+			}
+			candidates = hostMountsToCandidates(mounts, hostPrefix)
 		}
 	}
 	if len(candidates) == 0 {
@@ -1130,7 +1216,10 @@ func normalizeMountpointKey(mp string) string {
 	if len(s) >= 2 && s[1] == ':' {
 		return strings.ToUpper(strings.TrimRight(strings.ReplaceAll(s, "/", `\`), `\`))
 	}
-	return pick(s == "", "", filepath.Clean(s))
+	if s == "" {
+		return ""
+	}
+	return filepath.Clean(s)
 }
 func mergeMountedRemotePartitions(local, remote []DiskPartition) []DiskPartition {
 	if len(remote) == 0 {
@@ -1159,7 +1248,11 @@ func (c *Collector) snapshotWindowsPhysDriveState() (map[string]struct{}, bool, 
 	}
 	c.remoteDiskMu.RLock()
 	defer c.remoteDiskMu.RUnlock()
-	return pick(len(c.windowsPhysDriveKeys) == 0, map[string]struct{}(nil), maps.Clone(c.windowsPhysDriveKeys)), c.windowsPhysInventoryAuthoritative, c.windowsPhysKeysGen
+	var keys map[string]struct{}
+	if len(c.windowsPhysDriveKeys) > 0 {
+		keys = maps.Clone(c.windowsPhysDriveKeys)
+	}
+	return keys, c.windowsPhysInventoryAuthoritative, c.windowsPhysKeysGen
 }
 func (c *Collector) setWindowsPhysDriveKeys(query windowsDiskQueryPayload) {
 	if c == nil {
@@ -1305,7 +1398,11 @@ func (s *windowsStringSlice) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	*s = pick(len(list) == 1 && strings.TrimSpace(list[0]) == "", nil, list)
+	if len(list) == 1 && strings.TrimSpace(list[0]) == "" {
+		*s = nil
+	} else {
+		*s = list
+	}
 	return nil
 }
 
@@ -1381,7 +1478,10 @@ func decodeUTF16LEBytes(raw []byte) string {
 			u16 = append(u16, v)
 		}
 	}
-	return pick(len(u16) == 0, "", string(utf16.Decode(u16)))
+	if len(u16) == 0 {
+		return ""
+	}
+	return string(utf16.Decode(u16))
 }
 func parseWindowsLogonLUID(name string) (uint32, uint32, bool) {
 	hiStr, loStr, ok := strings.Cut(strings.TrimSpace(name), "-")
@@ -1413,7 +1513,10 @@ func isWindowsLocalPhysicalCandidate(mountKey, dosDevice string, physDriveKeys m
 	return !isSkippedWinDos(dosDevice) && (hasKey(physDriveKeys, normalizeMountpointKey(mountKey)) || isWindowsPhysicalHarddiskDosDevice(dosDevice))
 }
 func inferWindowsDriveTypeFromDosDevice(dosDevice string) int {
-	return pick(anyPrefix(trimLower(dosDevice), `\device\lanmanredirector`, `\device\mup`, `\device\webdavredirector`, `\device\winfsp.net`, `\??\unc\`, `\global??\unc\`), 4, 3)
+	if anyPrefix(trimLower(dosDevice), `\device\lanmanredirector`, `\device\mup`, `\device\webdavredirector`, `\device\winfsp.net`, `\??\unc\`, `\global??\unc\`) {
+		return 4
+	}
+	return 3
 }
 func extractWindowsUNCFromDosDevice(dosDevice string) string {
 	trimmed, lower := strings.TrimSpace(dosDevice), trimLower(dosDevice)
@@ -1430,7 +1533,10 @@ func extractWindowsUNCFromDosDevice(dosDevice string) string {
 			rest = strings.TrimLeft(after, `\`)
 		}
 		rest = strings.TrimLeft(rest, `\`)
-		return pick(rest != "", `\\`+rest, "")
+		if rest == "" {
+			return ""
+		}
+		return `\\` + rest
 	}
 	return ""
 }
@@ -1474,7 +1580,10 @@ func effectiveWindowsPhysicalDiskNums(drive windowsLogicalDriveInfo) []uint32 {
 		}
 		return out
 	}
-	return pick(drive.HasPhysicalDiskNum, []uint32{drive.PhysicalDiskNum}, nil)
+	if drive.HasPhysicalDiskNum {
+		return []uint32{drive.PhysicalDiskNum}
+	}
+	return nil
 }
 func isWindowsDriveBackedByPhysicalDisk(drive windowsLogicalDriveInfo) bool {
 	nums := effectiveWindowsPhysicalDiskNums(drive)
@@ -1514,7 +1623,11 @@ func classifyWindowsMountedDrive(item windowsMountedDrivePayload) (diskType, mod
 			parts = append(parts, seg)
 		}
 	}
-	return pick(isCloud || item.DriveType != 4, "Cloud", "Network"), cleanDiskText(strings.Join(parts, " · "), 160)
+	diskType = "Network"
+	if isCloud || item.DriveType != 4 {
+		diskType = "Cloud"
+	}
+	return diskType, cleanDiskText(strings.Join(parts, " · "), 160)
 }
 func windowsMountedDriveToDevice(m windowsMountedDrivePayload) (DiskDevice, string, bool) {
 	name, free := cleanDiskText(m.Name, 64), min(m.Free, m.Total)
@@ -1600,7 +1713,10 @@ func reconcileWindowsDiskQuery(query windowsDiskQueryPayload, scanned []windowsL
 			continue
 		}
 		free, isLetter := min(drive.Free, drive.Total), len(key) == 2 && key[1] == ':' && key[0] >= 'A' && key[0] <= 'Z'
-		used, letter := drive.Total-free, pick(isLetter, key[:1], "")
+		used, letter := drive.Total-free, ""
+		if isLetter {
+			letter = key[:1]
+		}
 		physNums, backed := effectiveWindowsPhysicalDiskNums(drive), isWindowsDriveBackedByPhysicalDisk(drive)
 		if backed {
 			if len(physNums) >= 2 {
@@ -1640,7 +1756,17 @@ func reconcileWindowsDiskQuery(query windowsDiskQueryPayload, scanned []windowsL
 }
 func resolveWindowsDiskType(busType, mediaType string) string {
 	bus := trimLower(busType)
-	return pick(bus == "17" || strings.Contains(bus, "nvme"), "NVMe", map[string]string{"4": "SSD", "ssd": "SSD", "3": "HDD", "hdd": "HDD"}[trimLower(mediaType)])
+	if bus == "17" || strings.Contains(bus, "nvme") {
+		return "NVMe"
+	}
+	switch trimLower(mediaType) {
+	case "4", "ssd":
+		return "SSD"
+	case "3", "hdd":
+		return "HDD"
+	default:
+		return ""
+	}
 }
 func buildWindowsDiskDevices(ctx context.Context, query windowsDiskQueryPayload, diskCounters map[string]disk.IOCountersStat, perDiskRates map[string][2]float64, smartctlPath string) []DiskDevice {
 	devices := make([]DiskDevice, 0, len(query.PhysicalDisks)+len(query.MountedDrives))
@@ -1761,11 +1887,18 @@ func collectFreeBSDDiskDevices(ctx context.Context, partitions []DiskPartition, 
 	geomMap := parseFreeBSDGeomDiskList(string(geomOut))
 	disksByName := make(map[string]*DiskDevice, len(diskNames))
 	for _, name := range diskNames {
-		dev := &DiskDevice{Name: name, Type: pick(anyPrefix(name, "nda", "nvd"), "NVMe", "")}
+		dev := &DiskDevice{Name: name}
+		if anyPrefix(name, "nda", "nvd") {
+			dev.Type = "NVMe"
+		}
 		if g, ok := geomMap[name]; ok {
 			dev.Model, dev.Total = g.Model, g.MediaSize
 			if dev.Type == "" && g.RotationRate != nil {
-				dev.Type = pick(*g.RotationRate == 0, "SSD", "HDD")
+				if *g.RotationRate == 0 {
+					dev.Type = "SSD"
+				} else {
+					dev.Type = "HDD"
+				}
 			}
 		}
 		disksByName[name] = dev

@@ -13,7 +13,7 @@ export function pathUnescapeOnce(input: string): string | null {
   if (!input.includes("%")) return input;
   if (/%(?![0-9a-fA-F]{2})/.test(input)) return null;
   return input.replace(/%([0-9a-fA-F]{2})/g, (_, hex: string) =>
-    String.fromCharCode(parseInt(hex, 16)),
+    String.fromCharCode(parseInt(hex, 16))
   );
 }
 
@@ -29,7 +29,10 @@ export function unescapePath(raw: string, maxRounds = 3): { value: string; ok: b
 }
 
 export function isAmbiguousIPv4LiteralHost(host: string): boolean {
-  const v = host.toLowerCase().replace(/^[[\]]+|[[\]]+$/g, "").replace(/\.+$/, "");
+  const v = host
+    .toLowerCase()
+    .replace(/^[[\]]+|[[\]]+$/g, "")
+    .replace(/\.+$/, "");
   const parts = v.split(".");
   if (
     !v ||
@@ -82,7 +85,10 @@ function isAllowedPublicV4(a: number, b: number, c: number, d: number): boolean 
 
 function parseIPv4Octets(host: string): [number, number, number, number] | null {
   const parts = host.split(".");
-  if (parts.length !== 4 || parts.some((p) => !/^(0|[1-9][0-9]{0,2})$/.test(p) || Number(p) > 255)) {
+  if (
+    parts.length !== 4 ||
+    parts.some((p) => !/^(0|[1-9][0-9]{0,2})$/.test(p) || Number(p) > 255)
+  ) {
     return null;
   }
   return [Number(parts[0]), Number(parts[1]), Number(parts[2]), Number(parts[3])];
@@ -145,7 +151,10 @@ function isAllowedPublicV6Bytes(b: Uint8Array): boolean {
 }
 
 export function isPrivateOrReservedHostLiteral(rawHost: string): boolean {
-  const host = rawHost.toLowerCase().replace(/^[[\]]+|[[\]]+$/g, "").replace(/\.+$/, "");
+  const host = rawHost
+    .toLowerCase()
+    .replace(/^[[\]]+|[[\]]+$/g, "")
+    .replace(/\.+$/, "");
   if (!host || host.includes("%") || isAmbiguousIPv4LiteralHost(host)) return true;
   if (host === "localhost" || host.endsWith(".localhost")) return true;
   const v4 = parseIPv4Octets(host);
@@ -157,7 +166,28 @@ export function isPrivateOrReservedHostLiteral(rawHost: string): boolean {
   return false;
 }
 
-export type ValidatedHTTPParts = {
+export function normalizeSafePublicURL(
+  value: string | undefined | null,
+  options: { allowRelativePath?: boolean } = {}
+): string {
+  const raw = String(value || "").trim();
+  if (!raw || raw.startsWith("//") || raw.includes("\\") || hasControlChar(raw)) {
+    return "";
+  }
+  const isExplicit = /^https?:\/\//i.test(raw) || raw.startsWith("/");
+  if (!isExplicit && (!options.allowRelativePath || URL_SCHEME_RE.test(raw))) {
+    return "";
+  }
+  const base = typeof window !== "undefined" ? window.location.href : "https://vitals.invalid/";
+  try {
+    const parsed = new URL(raw, base);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? raw : "";
+  } catch {
+    return "";
+  }
+}
+
+type ValidatedHTTPParts = {
   scheme: "http" | "https";
   rawHostname: string;
   rawPath: string;
@@ -200,7 +230,7 @@ export function normalizeHTTPURLInput(raw: string): string {
 
 export function parseValidHTTPURL(
   trimmed: string,
-  options: { httpsOnly?: boolean; disallowQuery?: boolean; disallowFragment?: boolean },
+  options: { httpsOnly?: boolean; disallowQuery?: boolean; disallowFragment?: boolean }
 ): ValidatedHTTPParts | null {
   const m = RAW_ABS_URL_RE.exec(trimmed);
   if (!m) return null;

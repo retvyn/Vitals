@@ -68,13 +68,16 @@ func (s *windowsService) Execute(_ []string, r <-chan svc.ChangeRequest, status 
 			}
 			if err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("%s运行失败: %v", s.label, err)
-				return deadline == nil, map[bool]uint32{true: 1}[deadline == nil]
+				if deadline == nil {
+					return true, 1
+				}
+				return false, 0
 			}
 			return false, 0
 		}
 	}
 }
-func RunWindowsService(name, label string, stopTimeout time.Duration, run func(context.Context) error) (bool, error) {
+func RunService(name, label string, stopTimeout time.Duration, run func(context.Context) error) (bool, error) {
 	if ok, err := svc.IsWindowsService(); err != nil || !ok {
 		return false, nil
 	}

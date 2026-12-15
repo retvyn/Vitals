@@ -3,10 +3,9 @@ import { Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { I18nKey } from "@/lib/i18n";
-import type { Locale, NodeView } from "@/lib/types";
+import type { Locale } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
-  countMatchedNodes,
   formatProbeEndpoint,
   formatProbeInterval,
   normalizeProbeScope,
@@ -14,10 +13,17 @@ import {
   type ProbeDraftRow,
 } from "./probe-utils";
 
+export interface ProbeTableRow extends ProbeDraftRow {
+  match: {
+    total: number;
+    scoped: number;
+    manual: number;
+  };
+}
+
 export interface BuildProbeColumnsArgs {
   locale: Locale;
   t: (key: I18nKey, params?: Record<string, string | number>) => string;
-  nodes: NodeView[];
   disabled: boolean;
   onEdit: (draft: ProbeDraftRow) => void;
   onRequestDelete: (draft: ProbeDraftRow) => void;
@@ -26,11 +32,10 @@ export interface BuildProbeColumnsArgs {
 export function buildProbeColumns({
   locale,
   t,
-  nodes,
   disabled,
   onEdit,
   onRequestDelete,
-}: BuildProbeColumnsArgs): ColumnDef<ProbeDraftRow>[] {
+}: BuildProbeColumnsArgs): ColumnDef<ProbeTableRow>[] {
   const isEn = locale === "en-US";
 
   return [
@@ -56,8 +61,8 @@ export function buildProbeColumns({
             className={cn(
               "inline-flex h-5 items-center rounded-[2px] px-1.5 font-mono text-[10px] font-normal tracking-[0.071em] uppercase",
               isTcp
-                ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
-                : "bg-card text-foreground shadow-[var(--geist-shadow-subtle-2)]",
+                ? "bg-primary text-primary-foreground"
+                : "bg-card text-foreground shadow-[var(--geist-shadow-subtle-2)]"
             )}
           >
             {proto}
@@ -80,7 +85,7 @@ export function buildProbeColumns({
       header: t("admin.probes.interval"),
       accessorFn: (row) => Number(row.item.interval_sec || 0),
       cell: ({ row }) => (
-        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
           {formatProbeInterval(row.original.item, locale)}
         </span>
       ),
@@ -95,16 +100,16 @@ export function buildProbeColumns({
         const excludedCount = scope?.exclude?.length ?? 0;
 
         if (!scope) {
-          const match = countMatchedNodes(item, nodes);
+          const { match } = row.original;
           if (match.manual > 0) {
             return (
-              <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.05em] uppercase text-[var(--ink-secondary)] shadow-[var(--geist-shadow-subtle-2)]">
+              <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.05em] text-[var(--ink-secondary)] uppercase shadow-[var(--geist-shadow-subtle-2)]">
                 {isEn ? `MANUAL · ${match.manual}` : `手动分配 · ${match.manual}`}
               </span>
             );
           }
           return (
-            <span className="inline-flex h-5 items-center rounded-[2px] border border-dashed border-border px-1.5 font-mono text-[10px] tracking-[0.05em] uppercase text-muted-foreground">
+            <span className="inline-flex h-5 items-center rounded-[2px] border border-dashed border-border px-1.5 font-mono text-[10px] tracking-[0.05em] text-muted-foreground uppercase">
               {t("shared.scope.none")}
             </span>
           );
@@ -113,11 +118,11 @@ export function buildProbeColumns({
         if (scope.mode === "all") {
           return (
             <div className="flex flex-wrap items-center gap-1">
-              <span className="inline-flex h-5 items-center rounded-[2px] bg-secondary px-1.5 font-mono text-[10px] tracking-[0.05em] uppercase text-foreground">
+              <span className="inline-flex h-5 items-center rounded-[2px] bg-secondary px-1.5 font-mono text-[10px] tracking-[0.05em] text-foreground uppercase">
                 {t("shared.scope.all")}
               </span>
               {excludedCount > 0 ? (
-                <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.05em] uppercase tabular-nums text-muted-foreground shadow-[var(--geist-shadow-subtle-2)]">
+                <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.05em] text-muted-foreground uppercase tabular-nums shadow-[var(--geist-shadow-subtle-2)]">
                   {isEn ? `-${excludedCount} EXCL` : `排除 ${excludedCount}`}
                 </span>
               ) : null}
@@ -133,7 +138,7 @@ export function buildProbeColumns({
               {t("shared.scope.summaryInclude", { nodes: nCount, groups: gCount })}
             </span>
             {excludedCount > 0 ? (
-              <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.05em] uppercase tabular-nums text-muted-foreground shadow-[var(--geist-shadow-subtle-2)]">
+              <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.05em] text-muted-foreground uppercase tabular-nums shadow-[var(--geist-shadow-subtle-2)]">
                 {isEn ? `-${excludedCount}` : `排除 ${excludedCount}`}
               </span>
             ) : null}
@@ -144,16 +149,18 @@ export function buildProbeColumns({
     {
       id: "matched",
       header: isEn ? "Active Nodes" : "覆盖节点",
-      accessorFn: (row) => countMatchedNodes(row.item, nodes).total,
-      cell: ({ row }) => {
-        const match = countMatchedNodes(row.original.item, nodes);
+      accessorFn: (row) => row.match.total,
+      cell: ({ row, table }) => {
+        const { match } = row.original;
+        const totalNodes =
+          (table.options.meta as { totalNodes?: number } | undefined)?.totalNodes ?? 0;
         return (
           <Tooltip>
             <TooltipTrigger asChild>
               <span
                 className={cn(
                   "inline-flex items-center gap-1.5 font-mono text-xs tabular-nums",
-                  match.total === 0 ? "text-muted-foreground" : "text-foreground",
+                  match.total === 0 ? "text-muted-foreground" : "text-foreground"
                 )}
               >
                 <span
@@ -162,11 +169,11 @@ export function buildProbeColumns({
                     "size-1.5 shrink-0 rounded-full",
                     match.total > 0
                       ? "bg-[#297a3a] dark:bg-[#3dd68c]"
-                      : "border border-muted-foreground",
+                      : "border border-muted-foreground"
                   )}
                 />
                 <span>
-                  {match.total} / {nodes.length}
+                  {match.total} / {totalNodes}
                 </span>
               </span>
             </TooltipTrigger>

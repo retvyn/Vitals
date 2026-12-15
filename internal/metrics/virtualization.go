@@ -75,8 +75,11 @@ func IsPhysicalHostMarker(raw string) bool {
 	s := trimLower(raw)
 	return hasKey(physicalHostMarkers, s) || s == "bare metal"
 }
-func NormalizeVirtualizationLabel(raw string) string {
-	return pick(strings.TrimSpace(raw) != "" && !IsPhysicalHostMarker(raw), virtLabelMap[trimLower(raw)], "")
+func normalizeVirtualizationLabel(raw string) string {
+	if strings.TrimSpace(raw) == "" || IsPhysicalHostMarker(raw) {
+		return ""
+	}
+	return virtLabelMap[trimLower(raw)]
 }
 func detectVirtualization(hostRoot string, hostInfo *host.InfoStat) string {
 	switch runtime.GOOS {
@@ -97,10 +100,13 @@ func detectVirtualization(hostRoot string, hostInfo *host.InfoStat) string {
 			return "Jail"
 		}
 		out, err := runCommandWithTimeout(context.Background(), virtCmdTimeout, "sysctl", "-n", "kern.vm_guest")
-		return pick(err == nil, NormalizeVirtualizationLabel(string(out)), "")
+		if err != nil {
+			return ""
+		}
+		return normalizeVirtualizationLabel(string(out))
 	}
 	if hostInfo != nil && strings.EqualFold(strings.TrimSpace(hostInfo.VirtualizationRole), "guest") {
-		return NormalizeVirtualizationLabel(hostInfo.VirtualizationSystem)
+		return normalizeVirtualizationLabel(hostInfo.VirtualizationSystem)
 	}
 	return ""
 }
@@ -123,7 +129,10 @@ func detectVirtualizationLinux(hostRoot string, hostInfo *host.InfoStat) string 
 	dt := strings.ToLower(readSmallTextFile(filepath.Join(root, "proc", "device-tree", "hypervisor", "compatible"), 4096))
 	snap := dmiSnapshot{readDMI("product_name"), readDMI("product_family"), readDMI("sys_vendor"), readDMI("board_vendor"), readDMI("board_name"), readDMI("bios_vendor"), readDMI("bios_version"), readDMI("chassis_vendor"), readDMI("chassis_asset_tag"), clocksource}
 	if v := classifyDMIInfo(snap); v != "" {
-		return pick(v == "QEMU" && strings.Contains(dt, "kvm"), "KVM", v)
+		if v == "QEMU" && strings.Contains(dt, "kvm") {
+			return "KVM"
+		}
+		return v
 	}
 	if len(readDirNames(filepath.Join(root, "sys", "bus", "vmbus", "devices"))) > 0 {
 		return "Hyper-V"
@@ -155,12 +164,12 @@ func detectVirtualizationLinux(hostRoot string, hostInfo *host.InfoStat) string 
 			out, _ := runCommandWithTimeout(context.Background(), virtCmdTimeout, bin)
 			if trimmed := strings.TrimSpace(string(out)); IsPhysicalHostMarker(trimmed) {
 				return ""
-			} else if label := NormalizeVirtualizationLabel(trimmed); label != "" {
+			} else if label := normalizeVirtualizationLabel(trimmed); label != "" {
 				return label
 			}
 		}
 		if hostInfo != nil && strings.EqualFold(strings.TrimSpace(hostInfo.VirtualizationRole), "guest") {
-			return NormalizeVirtualizationLabel(hostInfo.VirtualizationSystem)
+			return normalizeVirtualizationLabel(hostInfo.VirtualizationSystem)
 		}
 	}
 	return ""
@@ -168,26 +177,31 @@ func detectVirtualizationLinux(hostRoot string, hostInfo *host.InfoStat) string 
 func detectLinuxContainer(root string) string {
 	for entry := range strings.SplitSeq(string(readSmallBytes(filepath.Join(root, "proc", "1", "environ"), 16384)), "\x00") {
 		if val, ok := strings.CutPrefix(entry, "container="); ok {
-			if label := NormalizeVirtualizationLabel(val); label != "" {
+			if label := normalizeVirtualizationLabel(val); label != "" {
 				return label
 			}
 		}
 	}
-	kernelStr := strings.ToLower(readSmallTextFile(filepath.Join(root, "proc", "sys", "kernel", "osrelease"), 512) + " " + readSmallTextFile(filepath.Join(root, "proc", "version"), 1024))
+	osrel := strings.ToLower(readSmallTextFile(filepath.Join(root, "proc", "sys", "kernel", "osrelease"), 512))
+	kernelStr := osrel + " " + strings.ToLower(readSmallTextFile(filepath.Join(root, "proc", "version"), 1024))
 	switch {
 	case pathExists(filepath.Join(root, "proc", "vz")) && !pathExists(filepath.Join(root, "proc", "bc")):
 		return "OpenVZ"
 	case strings.Contains(kernelStr, "gvisor"):
 		return "gVisor"
-	case anyContains(kernelStr, "microsoft", "wsl"):
+	case anyContains(osrel, "microsoft", "wsl"):
 		return "WSL"
 	}
-	return cmp.Or(
-		NormalizeVirtualizationLabel(readSmallTextFile(filepath.Join(root, "run", "systemd", "container"), 256)),
-		pick(pathExists(filepath.Join(root, ".dockerenv")), "Docker", ""),
-		pick(pathExists(filepath.Join(root, "run", ".containerenv")), "Podman", ""),
-		matchVirtRules(strings.ToLower(readSmallTextFile(filepath.Join(root, "proc", "1", "cgroup"), 16384)), cgroupVirtRules),
-	)
+	if v := normalizeVirtualizationLabel(readSmallTextFile(filepath.Join(root, "run", "systemd", "container"), 256)); v != "" {
+		return v
+	}
+	if pathExists(filepath.Join(root, ".dockerenv")) {
+		return "Docker"
+	}
+	if pathExists(filepath.Join(root, "run", ".containerenv")) {
+		return "Podman"
+	}
+	return matchVirtRules(strings.ToLower(readSmallTextFile(filepath.Join(root, "proc", "1", "cgroup"), 16384)), cgroupVirtRules)
 }
 func classifyDMIInfo(snap dmiSnapshot) string {
 	if strings.TrimSpace(snap.ChassisAssetTag) == azureHyperVChassisAssetTag {
@@ -198,7 +212,13 @@ func classifyDMIInfo(snap dmiSnapshot) string {
 	if combined == "" {
 		return ""
 	}
-	if v := cmp.Or(matchVirtRules(combined, dmiPrefixRules), pick(containsWord(combined, "acrn"), "ACRN", ""), matchVirtRules(combined, dmiVendorRules)); v != "" {
+	if v := matchVirtRules(combined, dmiPrefixRules); v != "" {
+		return v
+	}
+	if containsWord(combined, "acrn") {
+		return "ACRN"
+	}
+	if v := matchVirtRules(combined, dmiVendorRules); v != "" {
 		return v
 	}
 	switch {
@@ -213,9 +233,15 @@ func classifyDMIInfo(snap dmiSnapshot) string {
 	case anyContains(combined, dmiKVMKeywords...):
 		return "KVM"
 	case strings.Contains(combined, "amazon ec2"):
-		return pick(strings.Contains(bios, "xen") || strings.Contains(clock, "xen"), "Xen", "KVM")
+		if strings.Contains(bios, "xen") || strings.Contains(clock, "xen") {
+			return "Xen"
+		}
+		return "KVM"
 	case anyContains(combined, "qemu", "bochs") || strings.Contains(prod, "standard pc ("):
-		return pick(strings.Contains(clock, "kvm"), "KVM", "QEMU")
+		if strings.Contains(clock, "kvm") {
+			return "KVM"
+		}
+		return "QEMU"
 	}
 	return ""
 }
@@ -227,7 +253,13 @@ func classifyPCIVendors(items []string, deviceIDFormat bool) string {
 			s = strings.TrimPrefix(s, "0x")
 		}
 		for _, rule := range pciVirtVendors {
-			if slices.ContainsFunc(rule.keys, func(id string) bool { return pick(deviceIDFormat, strings.Contains(s, "ven_"+id), s == id) }) {
+			matched := slices.ContainsFunc(rule.keys, func(id string) bool {
+				if deviceIDFormat {
+					return strings.Contains(s, "ven_"+id)
+				}
+				return s == id
+			})
+			if matched {
 				if rule.label != "KVM" {
 					return rule.label
 				}
@@ -235,7 +267,10 @@ func classifyPCIVendors(items []string, deviceIDFormat bool) string {
 			}
 		}
 	}
-	return pick(hasKVM, "KVM", "")
+	if hasKVM {
+		return "KVM"
+	}
+	return ""
 }
 func containsWord(text, word string) bool {
 	return text != "" && word != "" && slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') }), word)
@@ -246,9 +281,15 @@ func classifyWindowsVirtualization(probe windowsVirtProbe) string {
 	}
 	d := probe.DMI
 	if virt := classifyDMIInfo(d); virt != "" {
-		return pick(virt == "QEMU" && anyContains(strings.ToLower(d.SysVendor+" "+d.ProductName+" "+d.BIOSVendor+" "+d.BIOSVersion), "red hat", "seabios", "edk ii"), "KVM", virt)
+		if virt == "QEMU" && anyContains(strings.ToLower(d.SysVendor+" "+d.ProductName+" "+d.BIOSVendor+" "+d.BIOSVersion), "red hat", "seabios", "edk ii") {
+			return "KVM"
+		}
+		return virt
 	}
-	return pick(strings.Contains(strings.ToLower(d.SysVendor+" "+d.ProductName+" "+d.BoardVendor+" "+d.BoardName+" "+d.BIOSVendor+" "+d.BIOSVersion), "red hat"), "KVM", classifyPCIVendors(probe.PCIDeviceIDs, true))
+	if strings.Contains(strings.ToLower(d.SysVendor+" "+d.ProductName+" "+d.BoardVendor+" "+d.BoardName+" "+d.BIOSVendor+" "+d.BIOSVersion), "red hat") {
+		return "KVM"
+	}
+	return classifyPCIVendors(probe.PCIDeviceIDs, true)
 }
 func readSmallBytes(path string, maxBytes int64) []byte {
 	f, err := os.Open(path)

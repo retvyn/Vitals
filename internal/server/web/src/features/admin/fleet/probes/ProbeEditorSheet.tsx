@@ -112,13 +112,15 @@ function ProbeEditorSheetBody({
     <>
       <SheetHeader className="border-b border-border bg-card px-6 py-4">
         <SheetTitle className="font-heading text-[20px] leading-[1.2] font-[450] tracking-[-0.03em] text-foreground">
-          {isEdit
-            ? isEn
-              ? "Edit Probe Target"
-              : "编辑探测目标"
-            : t("admin.probes.addProbe")}
+          {isEdit ? (isEn ? "Edit Probe Target" : "编辑探测目标") : t("admin.probes.addProbe")}
         </SheetTitle>
-        <SheetDescription className={isEdit ? "font-mono text-xs text-muted-foreground" : "text-[13px] text-[var(--ink-secondary)]"}>
+        <SheetDescription
+          className={
+            isEdit
+              ? "font-mono text-xs text-muted-foreground"
+              : "text-[13px] text-[var(--ink-secondary)]"
+          }
+        >
           {headerSubtitle}
         </SheetDescription>
       </SheetHeader>
@@ -135,7 +137,9 @@ function ProbeEditorSheetBody({
               aria-invalid={formError?.field === "name"}
               value={form.name}
               onChange={(e) => setField("name", e.target.value)}
-              placeholder={isEn ? "e.g. Cloudflare DNS / Main TCP 443" : "例如：Cloudflare DNS / 上海电信 TCP"}
+              placeholder={
+                isEn ? "e.g. Cloudflare DNS / Main TCP 443" : "例如：Cloudflare DNS / 上海电信 TCP"
+              }
             />
             {formError?.field === "name" ? (
               <p className="font-mono text-[11px] text-destructive">{formError.message}</p>
@@ -180,7 +184,11 @@ function ProbeEditorSheetBody({
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className={form.type === "tcp" ? "space-y-1.5 sm:col-span-2" : "space-y-1.5 sm:col-span-3"}>
+            <div
+              className={
+                form.type === "tcp" ? "space-y-1.5 sm:col-span-2" : "space-y-1.5 sm:col-span-3"
+              }
+            >
               <Label htmlFor="probe-host" className="geist-eyebrow text-muted-foreground">
                 {t("admin.probes.host")}
               </Label>
@@ -294,7 +302,13 @@ function ProbeEditorSheetBody({
         {editingDraft ? (
           <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
             <AlertDialogTrigger asChild>
-              <Button type="button" variant="destructive" size="sm" disabled={disabled} className="gap-1.5">
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={disabled}
+                className="gap-1.5"
+              >
                 <Trash2 className="size-3.5" />
                 <span>{t("common.delete")}</span>
               </Button>
@@ -332,7 +346,13 @@ function ProbeEditorSheetBody({
           <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button type="button" size="sm" disabled={disabled} onClick={handleSaveClick} className="gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            disabled={disabled}
+            onClick={handleSaveClick}
+            className="gap-1.5"
+          >
             <Check className="size-3.5" />
             <span>{isEn ? "Apply" : "完成"}</span>
           </Button>

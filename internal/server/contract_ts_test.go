@@ -695,14 +695,14 @@ func TestContractGoTSEnumAndConstantParity(t *testing.T) {
 	t.Parallel()
 
 	alertMetrics := make([]string, 0, len(alertRuleMetricTable)+1)
-	alertMetrics = append(alertMetrics, alertMetricOffline)
+	alertMetrics = append(alertMetrics, string(alertMetricOffline))
 	for metric := range alertRuleMetricTable {
-		alertMetrics = append(alertMetrics, metric)
+		alertMetrics = append(alertMetrics, string(metric))
 	}
 
 	notifyTypes := make([]string, 0, len(scNotifyTypes))
 	for chType := range scNotifyTypes {
-		notifyTypes = append(notifyTypes, chType)
+		notifyTypes = append(notifyTypes, string(chType))
 	}
 
 	logLevelSet := map[string]struct{}{adminLogLevelAll: {}}
@@ -722,9 +722,9 @@ func TestContractGoTSEnumAndConstantParity(t *testing.T) {
 	}
 
 	// Verify all TrafficLimitType values round-trip cleanly through normalizeTrafficLimitType.
-	trafficLimitTypes := []string{"sum", "max", "up", "down"}
+	trafficLimitTypes := []string{string(trafficLimitSum), string(trafficLimitMax), string(trafficLimitUp), string(trafficLimitDown)}
 	for _, kind := range trafficLimitTypes {
-		if got := normalizeTrafficLimitType(kind); got != kind {
+		if got := normalizeTrafficLimitType(TrafficLimitType(kind)); string(got) != kind {
 			t.Fatalf("normalizeTrafficLimitType(%q) = %q, want %q", kind, got, kind)
 		}
 	}
@@ -750,11 +750,11 @@ func TestContractGoTSEnumAndConstantParity(t *testing.T) {
 		{
 			tsType: "AgentUpdateState",
 			want: []string{
-				agentUpdateStatePending,
-				agentUpdateStateUpdating,
-				agentUpdateStateRestarting,
-				agentUpdateStateSucceeded,
-				agentUpdateStateFailed,
+				string(agentUpdateStatePending),
+				string(agentUpdateStateUpdating),
+				string(agentUpdateStateRestarting),
+				string(agentUpdateStateSucceeded),
+				string(agentUpdateStateFailed),
 			},
 		},
 		{
@@ -779,7 +779,7 @@ func TestContractGoTSEnumAndConstantParity(t *testing.T) {
 		},
 		{
 			tsType: "AlertScopeMode",
-			want:   []string{alertScopeAll, alertScopeInclude},
+			want:   []string{string(alertScopeAll), string(alertScopeInclude)},
 		},
 		{
 			tsType: "AlertRulePreviewState",
@@ -904,7 +904,7 @@ func TestContractGoTSEnumAndConstantParity(t *testing.T) {
 
 				goTableMetrics := make([]string, 0, len(alertRuleMetricTable))
 				for metric := range alertRuleMetricTable {
-					goTableMetrics = append(goTableMetrics, metric)
+					goTableMetrics = append(goTableMetrics, string(metric))
 				}
 				slices.Sort(goTableMetrics)
 

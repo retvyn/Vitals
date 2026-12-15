@@ -95,6 +95,12 @@ func FuzzParseGRPCTarget(f *testing.F) {
 			}
 			return
 		}
+		if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			if err == nil || target != "" || secure {
+				t.Fatalf("URL %q with userinfo/query/fragment must fail: (%q, %v, %v)", raw, target, secure, err)
+			}
+			return
+		}
 		if parsed.Path != "" && parsed.Path != "/" {
 			if target != "" || secure {
 				t.Fatalf("non-root path URL %q must return empty target, got (%q, %v, %v)", raw, target, secure, err)

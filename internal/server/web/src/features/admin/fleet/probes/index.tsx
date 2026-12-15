@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, PageHeader, SaveBar } from "@/components/shared";
@@ -15,13 +15,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import type { ProbesPageProps } from "@/features/admin/page-contracts";
+import { useDirtySync, useDraftSync } from "@/features/admin/use-draft-sync";
 import { AdminApiError } from "@/lib/api";
 import { getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { TestCatalogItem } from "@/lib/types";
 import { ProbeEditorSheet } from "./ProbeEditorSheet";
 import { ProbesToolbar, type ProbeProtocolFilter } from "./ProbesToolbar";
-import { buildProbeColumns } from "./probe-columns";
+import { buildProbeColumns, type ProbeTableRow } from "./probe-columns";
 import {
   countMatchedNodes,
   formatProbeEndpoint,
@@ -30,9 +31,6 @@ import {
   serializeCatalog,
   type ProbeDraftRow,
 } from "./probe-utils";
-
-const PRIMARY_BTN_CLASS =
-  "gap-1.5 bg-[#171717] text-white hover:bg-[#171717]/90 dark:bg-[#ededed] dark:text-[#0a0a0a] dark:hover:bg-[#ededed]/90";
 
 export function ProbesPage({
   testCatalog,
@@ -49,16 +47,18 @@ export function ProbesPage({
   const incomingSignature = useMemo(() => serializeCatalog(incomingCatalog), [incomingCatalog]);
 
   const uidSeqRef = useRef(0);
-  const wrapCatalog = (items: TestCatalogItem[]): ProbeDraftRow[] =>
-    items.map((item) => {
-      uidSeqRef.current += 1;
-      return { uid: `probe-${uidSeqRef.current}`, item };
-    });
+  const wrapCatalog = useCallback(
+    (items: TestCatalogItem[]): ProbeDraftRow[] =>
+      items.map((item) => {
+        uidSeqRef.current += 1;
+        return { uid: `probe-${uidSeqRef.current}`, item };
+      }),
+    []
+  );
 
   const [drafts, setDrafts] = useState<ProbeDraftRow[]>(() =>
-    incomingCatalog.map((item, idx) => ({ uid: `probe-init-${idx}`, item })),
+    incomingCatalog.map((item, idx) => ({ uid: `probe-init-${idx}`, item }))
   );
-  const [absorbedSig, setAbsorbedSig] = useState<string>(() => incomingSignature);
   const [protocolFilter, setProtocolFilter] = useState<ProbeProtocolFilter>("all");
   const [search, setSearch] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -66,66 +66,73 @@ export function ProbesPage({
   const [pendingDelete, setPendingDelete] = useState<ProbeDraftRow | null>(null);
   const [localSaving, setLocalSaving] = useState(false);
 
-  const draftSignature = useMemo(
-    () => serializeCatalog(drafts.map((d) => d.item)),
-    [drafts],
-  );
-  const isDirty = draftSignature !== absorbedSig;
+  const draftSignature = useMemo(() => serializeCatalog(drafts.map((d) => d.item)), [drafts]);
   const isBusy = saving || localSaving;
-  const sourceConflict = isDirty && incomingSignature !== absorbedSig;
 
-  if (!isDirty && incomingSignature !== absorbedSig) {
-    setDrafts(
-      incomingCatalog.map((item, idx) => ({
-        uid: `probe-sync-${idx}-${item.id || item.name}`,
-        item,
-      })),
-    );
-    setAbsorbedSig(incomingSignature);
+  const resetDraftToSource = useCallback(() => {
+    setDrafts(wrapCatalog(incomingCatalog));
     setSheetOpen(false);
     setEditingUid(null);
-  }
+  }, [incomingCatalog, wrapCatalog]);
 
-  useEffect(() => {
-    onDirtyChange(isDirty);
-    return () => onDirtyChange(false);
-  }, [isDirty, onDirtyChange]);
+  const { isDirty, sourceConflict, absorb, discard } = useDraftSync({
+    draftSignature,
+    sourceSignature: incomingSignature,
+    isBusy: isBusy || sheetOpen || pendingDelete !== null,
+    onReset: resetDraftToSource,
+    conflictMode: "block",
+  });
+
+  useDirtySync(onDirtyChange, isDirty);
 
   const editingDraft = useMemo(
-    () => (editingUid ? drafts.find((d) => d.uid === editingUid) ?? null : null),
-    [drafts, editingUid],
+    () => (editingUid ? (drafts.find((d) => d.uid === editingUid) ?? null) : null),
+    [drafts, editingUid]
+  );
+
+  const enrichedDrafts = useMemo<ProbeTableRow[]>(
+    () =>
+      drafts.map((draft) => ({
+        ...draft,
+        match: countMatchedNodes(draft.item, nodes),
+      })),
+    [drafts, nodes]
   );
 
   const probeStats = useMemo(() => {
     let icmp = 0;
     let tcp = 0;
     let undelivered = 0;
-    for (const draft of drafts) {
+    for (const draft of enrichedDrafts) {
       if (resolveProbeType(draft.item) === "tcp") tcp += 1;
       else icmp += 1;
-      if (!draft.item.scope && countMatchedNodes(draft.item, nodes).manual === 0) {
+      if (!draft.item.scope && draft.match.manual === 0) {
         undelivered += 1;
       }
     }
-    return { total: drafts.length, icmp, tcp, undelivered };
-  }, [drafts, nodes]);
+    return { total: enrichedDrafts.length, icmp, tcp, undelivered };
+  }, [enrichedDrafts]);
 
   const filteredDrafts = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return drafts.filter((draft) => {
+    return enrichedDrafts.filter((draft) => {
       const proto = resolveProbeType(draft.item);
       if (protocolFilter !== "all" && proto !== protocolFilter) return false;
       if (!query) return true;
-      const haystack = `${draft.item.name || ""} ${draft.item.host || ""} ${formatProbeEndpoint(draft.item)} ${proto}`.toLowerCase();
+      const haystack =
+        `${draft.item.name || ""} ${draft.item.host || ""} ${formatProbeEndpoint(draft.item)} ${proto}`.toLowerCase();
       return haystack.includes(query);
     });
-  }, [drafts, protocolFilter, search]);
+  }, [enrichedDrafts, protocolFilter, search]);
 
-  const openEditor = (draft?: ProbeDraftRow) => {
-    if (isBusy) return;
-    setEditingUid(draft ? draft.uid : null);
-    setSheetOpen(true);
-  };
+  const openEditor = useCallback(
+    (draft?: ProbeDraftRow) => {
+      if (isBusy) return;
+      setEditingUid(draft ? draft.uid : null);
+      setSheetOpen(true);
+    },
+    [isBusy]
+  );
 
   const handleSubmitProbe = (item: TestCatalogItem, targetUid: string | null) => {
     setDrafts((curr) => {
@@ -152,10 +159,7 @@ export function ProbesPage({
   };
 
   const handleDiscard = () => {
-    setDrafts(wrapCatalog(incomingCatalog));
-    setAbsorbedSig(incomingSignature);
-    setSheetOpen(false);
-    setEditingUid(null);
+    discard();
     toast.info(isEn ? "Reverted to saved probe catalog." : "已恢复为服务端当前探测配置。");
   };
 
@@ -165,7 +169,7 @@ export function ProbesPage({
       toast.warning(
         isEn
           ? "Probe catalog changed elsewhere. Discard local edits and retry."
-          : "服务端探测目录已在别处更新，请放弃本地修改后重试。",
+          : "服务端探测目录已在别处更新，请放弃本地修改后重试。"
       );
       return;
     }
@@ -175,29 +179,31 @@ export function ProbesPage({
       const saved = await onSave(payload);
       const canonical = normalizeCatalog(saved.test_catalog || payload);
       setDrafts(wrapCatalog(canonical));
-      setAbsorbedSig(serializeCatalog(canonical));
+      absorb(serializeCatalog(canonical));
       toast.success(isEn ? "Probe catalog saved" : "探测目标配置已保存");
     } catch (error) {
       if (!(error instanceof AdminApiError && error.status === 401)) {
-        toast.error(getErrorMessage(error, isEn ? "Failed to save probes" : "保存探测目标配置失败"));
+        toast.error(
+          getErrorMessage(error, isEn ? "Failed to save probes" : "保存探测目标配置失败")
+        );
       }
     } finally {
       setLocalSaving(false);
     }
   };
 
+  const tableMeta = useMemo(() => ({ totalNodes: nodes.length }), [nodes.length]);
+
   const columns = useMemo(
     () =>
       buildProbeColumns({
         locale,
         t,
-        nodes,
         disabled: isBusy,
-        onEdit: (draft) => openEditor(draft),
-        onRequestDelete: (draft) => setPendingDelete(draft),
+        onEdit: openEditor,
+        onRequestDelete: setPendingDelete,
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isBusy, locale, nodes, t],
+    [isBusy, locale, openEditor, t]
   );
 
   return (
@@ -243,10 +249,12 @@ export function ProbesPage({
       <DataTable
         columns={columns}
         data={filteredDrafts}
+        tableMeta={tableMeta}
         getRowId={(row) => row.uid}
         showSearch={false}
         enableSorting
         enablePagination={filteredDrafts.length > 20}
+        paginationResetKey={`${protocolFilter}\0${search.trim()}`}
         onRowClick={(draft) => openEditor(draft)}
         filterSlot={
           <ProbesToolbar
@@ -265,7 +273,7 @@ export function ProbesPage({
             size="sm"
             disabled={isBusy}
             onClick={() => openEditor()}
-            className={`h-8 ${PRIMARY_BTN_CLASS}`}
+            className="h-8 gap-1.5"
           >
             <Plus className="size-3.5" />
             <span>{t("admin.probes.addProbe")}</span>
@@ -281,7 +289,7 @@ export function ProbesPage({
         }
         emptyAction={
           drafts.length === 0 ? (
-            <Button type="button" size="sm" onClick={() => openEditor()} className={PRIMARY_BTN_CLASS}>
+            <Button type="button" size="sm" onClick={() => openEditor()} className="gap-1.5">
               <Plus className="size-3.5" />
               <span>{t("admin.probes.addProbe")}</span>
             </Button>

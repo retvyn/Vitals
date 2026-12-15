@@ -137,7 +137,7 @@ func TestDbCStoreInvariantsAndShrinker(t *testing.T) {
 				name: "orphan_rule_sample_disabled_rule",
 				corrupt: func(s *Store) {
 					s.nodes["n1"] = NodeState{Stats: metrics.NodeStats{NodeID: "n1"}}
-					s.profiles["n1"] = &NodeProfile{AlertEnabled: boolPointer(true)}
+					s.profiles["n1"] = &NodeProfile{AlertEnabled: new(true)}
 					s.ruleSamples[ruleSampleKey{"n1", "deleted-rule"}] = []ruleSample{{startAt: time.Now(), endAt: time.Now(), violated: true}}
 				},
 				wantSub: "orphan ruleSamples",
@@ -705,7 +705,7 @@ func runAlertModelTrace(baseSettings Settings, ops []alertModelOp, fastSkipHits,
 			LastSeen:  simNow,
 			FirstSeen: simNow,
 		}
-		st.profiles[id] = &NodeProfile{ServerID: "srv-" + id, Alias: id, Group: g, Groups: []string{g}, AlertEnabled: boolPointer(true)}
+		st.profiles[id] = &NodeProfile{ServerID: "srv-" + id, Alias: id, Group: g, Groups: []string{g}, AlertEnabled: new(true)}
 	}
 	st.mu.Unlock()
 
@@ -713,7 +713,7 @@ func runAlertModelTrace(baseSettings Settings, ops []alertModelOp, fastSkipHits,
 	for i, id := range nodeIDs {
 		g := groups[i%len(groups)]
 		ref.nodes[id] = st.nodes[id]
-		ref.profiles[id] = &NodeProfile{ServerID: "srv-" + id, Alias: id, Group: g, Groups: []string{g}, AlertEnabled: boolPointer(true)}
+		ref.profiles[id] = &NodeProfile{ServerID: "srv-" + id, Alias: id, Group: g, Groups: []string{g}, AlertEnabled: new(true)}
 	}
 
 	var lastBatches []RuleNoticeBatch
@@ -821,7 +821,7 @@ func runAlertModelTrace(baseSettings Settings, ops []alertModelOp, fastSkipHits,
 			if _, ok, err := st.UpdateProfile(id, NodeProfileUpdate{AlertEnabled: &enabled}); err != nil {
 				return fmt.Errorf("step %d UpdateProfile(AlertEnabled): %w", step, err)
 			} else if ok {
-				ref.profiles[id].AlertEnabled = boolPointer(enabled)
+				ref.profiles[id].AlertEnabled = new(enabled)
 				if !enabled {
 					for k := range ref.states {
 						if k.nodeID == id {
@@ -888,13 +888,13 @@ func runAlertModelTrace(baseSettings Settings, ops []alertModelOp, fastSkipHits,
 				LastSeen:  simNow,
 				FirstSeen: simNow,
 			}
-			freshProf := &NodeProfile{ServerID: "srv-" + id, Alias: id, Group: g, Groups: []string{g}, AlertEnabled: boolPointer(true)}
+			freshProf := &NodeProfile{ServerID: "srv-" + id, Alias: id, Group: g, Groups: []string{g}, AlertEnabled: new(true)}
 			st.mu.Lock()
 			st.nodes[id] = freshNode
 			st.profiles[id] = freshProf
 			st.mu.Unlock()
 			ref.nodes[id] = freshNode
-			ref.profiles[id] = &NodeProfile{ServerID: "srv-" + id, Alias: id, Group: g, Groups: []string{g}, AlertEnabled: boolPointer(true)}
+			ref.profiles[id] = &NodeProfile{ServerID: "srv-" + id, Alias: id, Group: g, Groups: []string{g}, AlertEnabled: new(true)}
 		}
 
 		if err := checkStoreInvariants(st); err != nil {
@@ -996,7 +996,7 @@ func TestDbCAlertRuleRetryBackoffWindow(t *testing.T) {
 	}
 	t0 := time.Now().UTC()
 	st.nodes["n1"] = NodeState{Stats: metrics.NodeStats{NodeID: "n1", CPU: metrics.CPUInfo{UsagePercent: 95}}, LastSeen: t0, FirstSeen: t0}
-	st.profiles["n1"] = &NodeProfile{ServerID: "srv-1", Alias: "N1", AlertEnabled: boolPointer(true)}
+	st.profiles["n1"] = &NodeProfile{ServerID: "srv-1", Alias: "N1", AlertEnabled: new(true)}
 	st.mu.Unlock()
 
 	batches := st.CollectRuleEvents(t0, RuleEvalCadence{})
@@ -1045,7 +1045,7 @@ type updModelOp struct {
 	kind           updModelOpKind
 	version        string
 	remoteCapable  bool
-	reportState    string
+	reportState    AgentUpdateState
 	wrongID        bool
 	wrongVersion   bool
 	failPersist    bool
@@ -1080,7 +1080,7 @@ type refUpdateState struct {
 	active        bool
 	id            string
 	version       string
-	state         string // "", pending, updating, restarting, succeeded, failed
+	state         AgentUpdateState // "", pending, updating, restarting, succeeded, failed
 	leaseActive   bool
 	configRefresh bool
 	supported     bool
@@ -1110,7 +1110,7 @@ func runAgentUpdateModelTrace(t *testing.T, baseSettings Settings, ops []updMode
 		LastSeen:  now,
 		FirstSeen: now,
 	}
-	st.profiles[nodeID] = &NodeProfile{ServerID: "srv-a1", Alias: "Agent-1", AlertEnabled: boolPointer(true)}
+	st.profiles[nodeID] = &NodeProfile{ServerID: "srv-a1", Alias: "Agent-1", AlertEnabled: new(true)}
 	st.mu.Unlock()
 
 	ref := refUpdateState{supported: true}
@@ -1184,6 +1184,7 @@ func runAgentUpdateModelTrace(t *testing.T, baseSettings Settings, ops []updMode
 			}
 			ref.configRefresh = false
 			if wantDispatched {
+				ref.state = agentUpdateStatePending
 				ref.leaseActive = true
 			}
 
@@ -1201,7 +1202,7 @@ func runAgentUpdateModelTrace(t *testing.T, baseSettings Settings, ops []updMode
 				ID:      repID,
 				Version: repVer,
 				State:   op.reportState,
-				Message: "report-" + op.reportState,
+				Message: "report-" + string(op.reportState),
 			})
 			persistFail = false
 
@@ -1320,7 +1321,7 @@ func TestModelAgentUpdateLeaseStateMachine(t *testing.T) {
 	}
 
 	versions := []string{"v2.0.0", "v2.1.0", "2.2.0"}
-	reportStates := []string{
+	reportStates := []AgentUpdateState{
 		agentUpdateStatePending,
 		agentUpdateStateUpdating,
 		agentUpdateStateRestarting,

@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { SaveBar } from "@/components/shared";
 import type { AlertsPageProps } from "@/features/admin/page-contracts";
-import { OFFLINE_ALERT_RULE_ID, buildRulePayload, copyRuleDraft, type AlertRuleDraft } from "@/lib/alert-rules";
+import {
+  OFFLINE_ALERT_RULE_ID,
+  buildRulePayload,
+  copyRuleDraft,
+  type AlertRuleDraft,
+} from "@/lib/alert-rules";
 import { AdminApiError, testNotifyChannelDraft } from "@/lib/api";
 import { getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -10,7 +15,8 @@ import { validateChannelDraft, type ChannelDraft } from "@/lib/notify-channels";
 import { resolveAdminSection } from "@/lib/sections";
 import type { ChannelTestResult, NotifyChannelType, SettingsUpdate } from "@/lib/types";
 import { focusFieldElement } from "@/lib/utils";
-import { bi, useDirtySync, useDraftSync } from "../ops-shared";
+import { useDirtySync, useDraftSync } from "@/features/admin/use-draft-sync";
+import { bi } from "../ops-shared";
 import { AlertPolicySection } from "./AlertPolicySection";
 import { AlertRuleSheet } from "./AlertRuleSheet";
 import { ChannelCompletenessAlert } from "./ChannelCompletenessAlert";
@@ -69,7 +75,7 @@ export function AlertsPage({
     conflictMessage: bi(
       locale,
       "服务端告警配置已更新，当前未保存修改已保留。",
-      "Server alert settings updated remotely; your unsaved edits were preserved.",
+      "Server alert settings updated remotely; your unsaved edits were preserved."
     ),
   });
 
@@ -97,8 +103,11 @@ export function AlertsPage({
   }, [draft.channels]);
 
   const pendingChannelRefs = useMemo(
-    () => (pendingDeleteChannel ? draft.rules.filter((r) => r.channelIds.includes(pendingDeleteChannel.id)) : []),
-    [draft.rules, pendingDeleteChannel],
+    () =>
+      pendingDeleteChannel
+        ? draft.rules.filter((r) => r.channelIds.includes(pendingDeleteChannel.id))
+        : [],
+    [draft.rules, pendingDeleteChannel]
   );
 
   const applyChannelTestResult = (channelId: string, result: ChannelTestResult) => {
@@ -146,7 +155,10 @@ export function AlertsPage({
       const idx = cur.channels.findIndex((c) => c.id === nextChannel.id);
       return {
         ...cur,
-        channels: idx < 0 ? [...cur.channels, nextChannel] : cur.channels.map((c, i) => (i === idx ? nextChannel : c)),
+        channels:
+          idx < 0
+            ? [...cur.channels, nextChannel]
+            : cur.channels.map((c, i) => (i === idx ? nextChannel : c)),
       };
     });
     setEditingChannel(null);
@@ -158,7 +170,9 @@ export function AlertsPage({
       ...cur,
       channels: cur.channels.filter((c) => c.id !== channelId),
       rules: cur.rules.map((r) =>
-        r.channelIds.includes(channelId) ? { ...r, channelIds: r.channelIds.filter((id) => id !== channelId) } : r,
+        r.channelIds.includes(channelId)
+          ? { ...r, channelIds: r.channelIds.filter((id) => id !== channelId) }
+          : r
       ),
     }));
     setEditingChannel((cur) => (cur?.id === channelId ? null : cur));
@@ -224,15 +238,21 @@ export function AlertsPage({
       toast.success(bi(locale, "告警配置已保存", "Alert settings saved"));
     } catch (error) {
       if (!(error instanceof AdminApiError && error.status === 401)) {
-        toast.error(getErrorMessage(error, bi(locale, "保存告警配置失败", "Failed to save alert settings")));
+        toast.error(
+          getErrorMessage(error, bi(locale, "保存告警配置失败", "Failed to save alert settings"))
+        );
       }
     } finally {
       setIsSaving(false);
     }
   };
 
-  const isEditingNewRule = Boolean(editingRule && !draft.rules.some((r) => r.id === editingRule.id));
-  const isEditingNewChannel = Boolean(editingChannel && !draft.channels.some((c) => c.id === editingChannel.id));
+  const isEditingNewRule = Boolean(
+    editingRule && !draft.rules.some((r) => r.id === editingRule.id)
+  );
+  const isEditingNewChannel = Boolean(
+    editingChannel && !draft.channels.some((c) => c.id === editingChannel.id)
+  );
   const closeChannelSheet = () => {
     setEditingChannel(null);
     setChannelSheetErrors({});
@@ -266,7 +286,10 @@ export function AlertsPage({
           onAddRule={() => setEditingRule(createDefaultRuleDraft())}
           onEditRule={(rule) => setEditingRule(copyRuleDraft(rule))}
           onToggleRule={(id, enabled) =>
-            setDraft((cur) => ({ ...cur, rules: cur.rules.map((r) => (r.id === id ? { ...r, enabled } : r)) }))
+            setDraft((cur) => ({
+              ...cur,
+              rules: cur.rules.map((r) => (r.id === id ? { ...r, enabled } : r)),
+            }))
           }
           onDeleteRule={deleteRuleNow}
         />
@@ -281,7 +304,10 @@ export function AlertsPage({
           }}
           onEditChannel={openChannelEditor}
           onToggleChannel={(id, enabled) =>
-            setDraft((cur) => ({ ...cur, channels: cur.channels.map((c) => (c.id === id ? { ...c, enabled } : c)) }))
+            setDraft((cur) => ({
+              ...cur,
+              channels: cur.channels.map((c) => (c.id === id ? { ...c, enabled } : c)),
+            }))
           }
           onTestChannel={(ch) => void handleRowTestChannel(ch)}
           onDeleteChannel={requestDeleteChannel}
@@ -309,7 +335,11 @@ export function AlertsPage({
           probes={settings?.test_catalog || []}
           initialErrors={extractRuleErrorMap(editingRule.id, fieldErrors)}
           onDone={commitRule}
-          onDelete={editingRule.metric === OFFLINE_ALERT_RULE_ID || isEditingNewRule ? undefined : () => deleteRuleNow(editingRule.id)}
+          onDelete={
+            editingRule.metric === OFFLINE_ALERT_RULE_ID || isEditingNewRule
+              ? undefined
+              : () => deleteRuleNow(editingRule.id)
+          }
           onClose={() => setEditingRule(null)}
         />
       ) : null}

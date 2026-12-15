@@ -42,6 +42,9 @@ jobs:
       - name: Lint web UI
         run: npm --prefix internal/server/web run lint
 
+      - name: Check web formatting
+        run: npm --prefix internal/server/web run format:check
+
       - name: Run frontend contract & reachability tests
         run: npm --prefix internal/server/web test
 
@@ -112,6 +115,12 @@ jobs:
           go test -run=^$ -fuzz=^FuzzIsAllowedPublicIP$ -fuzztime=3s ./internal/netguard
           go test -run=^$ -fuzz=^FuzzBinCodecUnmarshal$ -fuzztime=3s ./internal/agentrpc
           go test -run=^$ -fuzz=^FuzzServeEmbeddedAssets$ -fuzztime=2s ./internal/server
+          go test -run=^$ -fuzz=^FuzzNormalizeAdminPath$ -fuzztime=2s ./internal/server
+          go test -run=^$ -fuzz=^FuzzSanitizeAdminReturnTo$ -fuzztime=2s ./internal/server
+          go test -run=^$ -fuzz=^FuzzSanitizeLogSecrets$ -fuzztime=2s ./internal/server
+          go test -run=^$ -fuzz=^FuzzNotifyJSONCheck$ -fuzztime=2s ./internal/server
+          go test -run=^$ -fuzz=^FuzzLookupChecksum$ -fuzztime=2s ./internal/updater
+          go test -run=^$ -fuzz=^FuzzParseGRPCTarget$ -fuzztime=2s ./internal/agent
 
   cross-compile:
     name: Cross-compile (${{ matrix.goos }}/${{ matrix.goarch }})
@@ -203,5 +212,5 @@ jobs:
       - name: Run govulncheck
         continue-on-error: true
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$(go env GOPATH)/bin/govulncheck" ./...

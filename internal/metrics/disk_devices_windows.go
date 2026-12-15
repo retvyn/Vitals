@@ -264,7 +264,14 @@ func listLocalPartitions(physDriveKeys map[string]struct{}) ([]disk.PartitionSta
 		if !ok {
 			return false
 		}
-		opts := pick(flags&0x00000010 != 0, []string{pick(flags&0x00080000 != 0, "ro", "rw"), "compress"}, []string{pick(flags&0x00080000 != 0, "ro", "rw")})
+		mode := "rw"
+		if flags&0x00080000 != 0 {
+			mode = "ro"
+		}
+		opts := []string{mode}
+		if flags&0x00000010 != 0 {
+			opts = append(opts, "compress")
+		}
 		parts = append(parts, disk.PartitionStat{Device: name, Mountpoint: name, Fstype: fstype, Opts: opts})
 		return true
 	}

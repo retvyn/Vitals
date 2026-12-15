@@ -13,12 +13,7 @@ export interface MasterStatusCardProps {
   onRefresh: () => void;
 }
 
-export function MasterStatusCard({
-  status,
-  loading,
-  stale,
-  onRefresh,
-}: MasterStatusCardProps) {
+export function MasterStatusCard({ status, loading, stale, onRefresh }: MasterStatusCardProps) {
   const { locale, t } = useI18n();
   const isEn = locale === "en-US";
 
@@ -43,7 +38,7 @@ export function MasterStatusCard({
 
         <div className="flex shrink-0 items-center gap-1.5">
           {stale ? (
-            <span className="font-mono text-[10px] tracking-[0.04em] uppercase text-white/65 dark:text-[#0a0a0a]/65">
+            <span className="font-mono text-[10px] tracking-[0.04em] text-white/65 uppercase dark:text-[#0a0a0a]/65">
               {isEn ? "Stale" : "过期"}
             </span>
           ) : null}
@@ -52,7 +47,7 @@ export function MasterStatusCard({
             onClick={onRefresh}
             aria-label={t("common.refresh")}
             title={t("common.refresh")}
-            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[6px] text-white/65 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 dark:text-[#0a0a0a]/65 dark:hover:bg-black/10 dark:hover:text-[#0a0a0a]"
+            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[6px] text-white/65 transition-colors hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-white/30 focus-visible:outline-none dark:text-[#0a0a0a]/65 dark:hover:bg-black/10 dark:hover:text-[#0a0a0a]"
           >
             <RefreshCw aria-hidden="true" className="size-3.5" />
           </button>
@@ -82,7 +77,7 @@ export function MasterStatusCard({
         <>
           <div className="grid grid-cols-3 gap-3 border-b border-[#2a2a2a] py-3.5 dark:border-[#d4d4d4]">
             <div className="min-w-0">
-              <div className="font-mono text-[10px] tracking-[0.04em] uppercase text-white/50 dark:text-[#0a0a0a]/55">
+              <div className="font-mono text-[10px] tracking-[0.04em] text-white/50 uppercase dark:text-[#0a0a0a]/55">
                 {isEn ? "Uptime" : "运行时长"}
               </div>
               <div className="mt-1 truncate font-mono text-xs tabular-nums">
@@ -91,7 +86,7 @@ export function MasterStatusCard({
             </div>
 
             <div className="min-w-0">
-              <div className="font-mono text-[10px] tracking-[0.04em] uppercase text-white/50 dark:text-[#0a0a0a]/55">
+              <div className="font-mono text-[10px] tracking-[0.04em] text-white/50 uppercase dark:text-[#0a0a0a]/55">
                 {isEn ? "Host Load" : "系统负载"}
               </div>
               <div className="mt-1 font-mono text-xs tabular-nums">
@@ -100,7 +95,7 @@ export function MasterStatusCard({
             </div>
 
             <div className="min-w-0">
-              <div className="font-mono text-[10px] tracking-[0.04em] uppercase text-white/50 dark:text-[#0a0a0a]/55">
+              <div className="font-mono text-[10px] tracking-[0.04em] text-white/50 uppercase dark:text-[#0a0a0a]/55">
                 WS
               </div>
               <div className="mt-1 truncate font-mono text-xs tabular-nums">
@@ -134,7 +129,7 @@ export function MasterStatusCard({
 
           <div className="grid grid-cols-3 gap-3 pt-3.5">
             <div className="min-w-0">
-              <div className="font-mono text-[10px] tracking-[0.04em] uppercase text-white/50 dark:text-[#0a0a0a]/55">
+              <div className="font-mono text-[10px] tracking-[0.04em] text-white/50 uppercase dark:text-[#0a0a0a]/55">
                 TSDB
               </div>
               <div className="mt-0.5 truncate font-mono text-xs tabular-nums">
@@ -142,7 +137,7 @@ export function MasterStatusCard({
               </div>
             </div>
             <div className="min-w-0">
-              <div className="font-mono text-[10px] tracking-[0.04em] uppercase text-white/50 dark:text-[#0a0a0a]/55">
+              <div className="font-mono text-[10px] tracking-[0.04em] text-white/50 uppercase dark:text-[#0a0a0a]/55">
                 State
               </div>
               <div className="mt-0.5 truncate font-mono text-xs tabular-nums">
@@ -150,7 +145,7 @@ export function MasterStatusCard({
               </div>
             </div>
             <div className="min-w-0">
-              <div className="font-mono text-[10px] tracking-[0.04em] uppercase text-white/50 dark:text-[#0a0a0a]/55">
+              <div className="font-mono text-[10px] tracking-[0.04em] text-white/50 uppercase dark:text-[#0a0a0a]/55">
                 {isEn ? "Free Disk" : "可用磁盘"}
               </div>
               <div className="mt-0.5 truncate font-mono text-xs tabular-nums">

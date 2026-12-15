@@ -27,12 +27,12 @@ export interface ChannelFieldSpec {
   switch?: boolean;
 }
 
-export interface ChannelGroupSpec {
+interface ChannelGroupSpec {
   title: string;
   fields: ChannelFieldSpec[];
 }
 
-export interface ChannelTypeSpec {
+interface ChannelTypeSpec {
   groups: ChannelGroupSpec[];
   defaults?: Record<string, string>;
 }

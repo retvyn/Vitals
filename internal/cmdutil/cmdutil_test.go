@@ -107,8 +107,8 @@ func TestDefaultHelpersAndParseCommaList(t *testing.T) {
 	if got := DefaultDataDir(); got != "./data" {
 		t.Fatalf("DefaultDataDir() = %q, want ./data", got)
 	}
-	if handled, err := RunNoopService("svc", "desc", time.Second, nil); handled || err != nil {
-		t.Fatalf("RunNoopService() = (%v, %v), want (false, nil)", handled, err)
+	if handled, err := RunService("svc", "desc", time.Second, nil); handled || err != nil {
+		t.Fatalf("RunService() = (%v, %v), want (false, nil)", handled, err)
 	}
 	if host := DefaultHostname(); host == "" {
 		t.Fatalf("DefaultHostname() returned empty string")
@@ -162,9 +162,6 @@ func TestNormalizeAndValidateListen(t *testing.T) {
 		}
 		if err != nil || got != tc.wantNorm {
 			t.Fatalf("ValidateListen(%q) = (%q, %v), want (%q, nil)", tc.raw, got, err, tc.wantNorm)
-		}
-		if must := MustListen("listen", tc.raw); must != tc.wantNorm {
-			t.Fatalf("MustListen(%q) = %q, want %q", tc.raw, must, tc.wantNorm)
 		}
 	}
 }

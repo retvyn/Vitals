@@ -7,15 +7,13 @@ const GITHUB_WINDOWS_SCRIPT_URL =
 const GITHUB_DOCKER_IMAGE = "ghcr.io/retvyn/vitals-agent:latest";
 
 const sanitizeCommandArg = (value: string): string =>
-  String(value).replace(/[\r\n\0]+/g, "").trim();
+  String(value)
+    .replace(/[\r\n\0]+/g, "")
+    .trim();
 
 const escapeShell = (value: string): string => `'${String(value).replace(/'/g, "'\\''")}'`;
 
-export function buildAgentInstallCommand(
-  endpoint: string,
-  token: string,
-  nodeId?: string,
-): string {
+export function buildAgentInstallCommand(endpoint: string, token: string, nodeId?: string): string {
   const normalizedEndpoint = sanitizeCommandArg(endpoint);
   if (!normalizedEndpoint) return "";
   const normalizedToken = sanitizeCommandArg(token) || "<YOUR_AGENT_TOKEN>";
@@ -30,7 +28,7 @@ export function buildAgentInstallCommand(
 export function buildAgentWindowsInstallCommand(
   endpoint: string,
   token: string,
-  nodeId?: string,
+  nodeId?: string
 ): string {
   const normalizedEndpoint = sanitizeCommandArg(endpoint);
   if (!normalizedEndpoint) return "";
@@ -42,14 +40,10 @@ export function buildAgentWindowsInstallCommand(
   const safeEndpoint = escapePwsh(normalizedEndpoint);
   const safeToken = escapePwsh(normalizedToken);
   const nodeIdFlag = normalizedNodeId ? ` -NodeId '${escapePwsh(normalizedNodeId)}'` : "";
-  return `[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing '${GITHUB_WINDOWS_SCRIPT_URL}'))) install-agent -ServerUrl '${safeEndpoint}' -AgentToken '${safeToken}'${nodeIdFlag}`;
+  return `if ([Net.ServicePointManager]::SecurityProtocol -ne 0) { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 }; & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing '${GITHUB_WINDOWS_SCRIPT_URL}'))) install-agent -ServerUrl '${safeEndpoint}' -AgentToken '${safeToken}'${nodeIdFlag}`;
 }
 
-export function buildAgentDockerCommand(
-  endpoint: string,
-  token: string,
-  nodeId?: string,
-): string {
+export function buildAgentDockerCommand(endpoint: string, token: string, nodeId?: string): string {
   const normalizedEndpoint = sanitizeCommandArg(endpoint);
   if (!normalizedEndpoint) return "";
   const normalizedToken = sanitizeCommandArg(token) || "<YOUR_AGENT_TOKEN>";

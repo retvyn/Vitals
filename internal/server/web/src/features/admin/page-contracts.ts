@@ -21,6 +21,7 @@ export interface DashboardPageProps {
   nodes: NodeView[];
   nodesLoaded: boolean;
   onNavigate: AdminNavigateFn;
+  onSelectNode: (nodeId: string) => void;
 }
 
 export interface ServersPageProps {
@@ -90,12 +91,12 @@ export interface AIPageProps {
   onTestProvider: (
     provider: string,
     config: AIProviderConfig | null,
-    signal?: AbortSignal,
+    signal?: AbortSignal
   ) => Promise<void>;
   onFetchModels: (
     provider: string,
     config: AIProviderConfig | null,
-    signal?: AbortSignal,
+    signal?: AbortSignal
   ) => Promise<string[]>;
   onDirtyChange: (dirty: boolean) => void;
 }

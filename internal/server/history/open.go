@@ -121,17 +121,28 @@ func (s *tsdbStore) del(nodeID string, isNode bool, nilErr error) error {
 		matcher = nodeMatcher(id)
 	}
 	if s.asyncDelete {
+		var deleteMaxt int64 = math.MinInt64
 		if err := s.withLock(func() error {
+			if h := s.db.Head(); h != nil && h.MaxTime() > deleteMaxt {
+				deleteMaxt = h.MaxTime()
+			}
+			for _, b := range s.db.Blocks() {
+				if b.MaxTime()-1 > deleteMaxt {
+					deleteMaxt = b.MaxTime() - 1
+				}
+			}
 			if s.onReset != nil {
 				s.onReset(id)
 			}
-			s.deleteWG.Add(1)
+			if deleteMaxt > math.MinInt64 {
+				s.deleteWG.Add(1)
+			}
 			return nil
-		}); err != nil {
+		}); err != nil || deleteMaxt == math.MinInt64 {
 			return err
 		}
 		defer s.deleteWG.Done()
-		return s.db.Delete(s.deleteCtx, math.MinInt64, math.MaxInt64, matcher)
+		return s.db.Delete(s.deleteCtx, math.MinInt64, deleteMaxt, matcher)
 	}
 	return s.withLock(func() error {
 		err := s.db.Delete(context.Background(), math.MinInt64, math.MaxInt64, matcher)
@@ -486,9 +497,6 @@ func (m *Manager) OfflineStore() *OfflineStore {
 }
 func (m *Manager) AppendNetworkBatch(nodeID string, tests []metrics.NetworkTestResult, now time.Time) error {
 	return callIf(m.NetworkStore(), func(s *NetworkStore) error { return s.AppendBatch(nodeID, tests, now) })
-}
-func (m *Manager) AppendNetworkBatches(batches []NetworkNodeBatch, now time.Time) error {
-	return callIf(m.NetworkStore(), func(s *NetworkStore) error { return s.AppendBatches(batches, now) })
 }
 func (m *Manager) ObserveResource(nodeID string, stats metrics.NodeStats, now time.Time) error {
 	return callIf(m.ResourceStore(), func(s *ResourceStore) error { return s.Observe(nodeID, stats, now) })

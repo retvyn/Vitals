@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"math/bits"
 	"net"
 	"net/http"
 	"net/netip"
@@ -178,7 +179,10 @@ var (
 		if runtime.GOOS == "windows" {
 			return findExecutable("nvidia-smi", filepath.Join(os.Getenv("SystemRoot"), "System32", "nvidia-smi.exe"), filepath.Join(os.Getenv("ProgramFiles"), "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe"))
 		}
-		return findExecutable("nvidia-smi", pick(runtime.GOOS == "linux", "/usr/bin/nvidia-smi", ""))
+		if runtime.GOOS == "linux" {
+			return findExecutable("nvidia-smi", "/usr/bin/nvidia-smi")
+		}
+		return findExecutable("nvidia-smi")
 	}
 	archAliases              = map[string]string{"x86_64": "amd64", "x64": "amd64", "i386": "386", "i686": "386", "x86": "386", "aarch64": "arm64", "armv7l": "arm", "armv6l": "arm"}
 	winArchMap               = map[string]string{"ARM64": "arm64", "AMD64": "amd64", "X86": "386"}
@@ -261,12 +265,6 @@ func (tc *ttlCache[T]) get(now time.Time, ttl time.Duration, load func() T) T {
 	}
 	return tc.val
 }
-func pick[T any](cond bool, a, b T) T {
-	if cond {
-		return a
-	}
-	return b
-}
 func hasKey[K comparable, V any](m map[K]V, k K) bool {
 	_, ok := m[k]
 	return ok
@@ -295,7 +293,10 @@ func anyPrefix(s string, ps ...string) bool {
 	return slices.ContainsFunc(ps, func(p string) bool { return strings.HasPrefix(s, p) })
 }
 func finiteNonNegative(v float64) float64 {
-	return pick(math.IsNaN(v) || math.IsInf(v, 0) || v < 0, 0, v)
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+		return 0
+	}
+	return v
 }
 func clampPercent(v float64) float64 { return min(finiteNonNegative(v), 100) }
 func findExecutable(name string, fallbacks ...string) string {
@@ -369,11 +370,12 @@ func runBounded[T, R any](ctx context.Context, items []T, maxWorkers int, fn fun
 	}
 	return out
 }
-func sanitizeFloatPtrInPlace(p *float64, fn func(float64) float64) *float64 {
-	if p != nil {
-		if v := fn(*p); v != *p {
-			return new(v)
-		}
+func sanitizeFloatPtr(p *float64, fn func(float64) float64, clone bool) *float64 {
+	if p == nil {
+		return nil
+	}
+	if v := fn(*p); clone || v != *p {
+		return new(v)
 	}
 	return p
 }
@@ -520,10 +522,10 @@ func SanitizeNodeStats(stats *NodeStats) {
 	for i := range stats.GPU {
 		g := &stats.GPU[i]
 		g.UtilizationPercent, g.MemoryUsedPercent, g.TemperatureC, g.PowerW = clampPercent(g.UtilizationPercent), clampPercent(g.MemoryUsedPercent), finiteNonNegative(g.TemperatureC), finiteNonNegative(g.PowerW)
-		g.Engine3DPercent, g.EngineCopyPercent, g.EngineVideoEncodePercent, g.EngineVideoDecodePercent = sanitizeFloatPtrInPlace(g.Engine3DPercent, clampPercent), sanitizeFloatPtrInPlace(g.EngineCopyPercent, clampPercent), sanitizeFloatPtrInPlace(g.EngineVideoEncodePercent, clampPercent), sanitizeFloatPtrInPlace(g.EngineVideoDecodePercent, clampPercent)
+		g.Engine3DPercent, g.EngineCopyPercent, g.EngineVideoEncodePercent, g.EngineVideoDecodePercent = sanitizeFloatPtr(g.Engine3DPercent, clampPercent, false), sanitizeFloatPtr(g.EngineCopyPercent, clampPercent, false), sanitizeFloatPtr(g.EngineVideoEncodePercent, clampPercent, false), sanitizeFloatPtr(g.EngineVideoDecodePercent, clampPercent, false)
 	}
 	for i := range stats.NetworkTests {
-		stats.NetworkTests[i].PacketLoss, stats.NetworkTests[i].LatencyMs = clampPercent(stats.NetworkTests[i].PacketLoss), sanitizeFloatPtrInPlace(stats.NetworkTests[i].LatencyMs, finiteNonNegative)
+		stats.NetworkTests[i].PacketLoss, stats.NetworkTests[i].LatencyMs = clampPercent(stats.NetworkTests[i].PacketLoss), sanitizeFloatPtr(stats.NetworkTests[i].LatencyMs, finiteNonNegative, false)
 	}
 }
 func (c *Collector) sampleHostIdentityAt(now time.Time) (string, uint64, int) {
@@ -544,7 +546,11 @@ func (c *Collector) sampleHostIdentityAt(now time.Time) (string, uint64, int) {
 			c.warnOnce("host.Info", err)
 		}
 	}
-	return c.hostHostnameFallback, pick(c.bootTimeOK && now.Unix() > int64(c.bootTime), uint64(max(now.Unix()-int64(c.bootTime), 0)), 0), c.hostProcs
+	var uptime uint64
+	if c.bootTimeOK && now.Unix() > int64(c.bootTime) {
+		uptime = uint64(now.Unix() - int64(c.bootTime))
+	}
+	return c.hostHostnameFallback, uptime, c.hostProcs
 }
 func (c *Collector) ForceStaticRefresh() {
 	if c != nil {
@@ -640,14 +646,18 @@ func (c *Collector) refreshPublicIPs() {
 	next := publicIPInfo{checkedAt: time.Now()}
 	for i, dst := range [2]*string{&next.IPv4, &next.IPv6} {
 		v6 := i == 1
+		family := "ipv4"
+		if v6 {
+			family = "ipv6"
+		}
 		wg.Go(func() {
 			defer func() {
 				if rec := recover(); rec != nil {
-					log.Printf("公网 IP 查询(%s) panic 已恢复: %v", pick(v6, "ipv6", "ipv4"), rec)
+					log.Printf("公网 IP 查询(%s) panic 已恢复: %v", family, rec)
 				}
 			}()
 			if raw, err := c.publicIPLookup(ctx, v6); err != nil {
-				c.warnOnce(pick(v6, "publicIP.ipv6", "publicIP.ipv4"), err)
+				c.warnOnce("publicIP."+family, err)
 			} else {
 				*dst = normalizePublicIP(v6, raw)
 			}
@@ -660,7 +670,11 @@ func (c *Collector) refreshPublicIPs() {
 	c.publicIPsMu.Unlock()
 }
 func lookupPublicIP(ctx context.Context, ipv6 bool, timeout time.Duration) (string, error) {
-	endpoints, network, dialer := pick(ipv6, defaultPublicIPv6Endpoints, defaultPublicIPv4Endpoints), pick(ipv6, "tcp6", "tcp4"), &net.Dialer{Timeout: timeout}
+	endpoints, network := defaultPublicIPv4Endpoints, "tcp4"
+	if ipv6 {
+		endpoints, network = defaultPublicIPv6Endpoints, "tcp6"
+	}
+	dialer := &net.Dialer{Timeout: timeout}
 	tr := &http.Transport{
 		Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true, TLSHandshakeTimeout: timeout, ResponseHeaderTimeout: timeout,
 		DialContext: func(c context.Context, _, addr string) (net.Conn, error) { return dialer.DialContext(c, network, addr) },
@@ -704,17 +718,34 @@ func normalizePublicIP(ipv6 bool, raw string) string {
 	}
 	return ""
 }
-func diffUint64(cur, prev uint64) uint64     { return pick(cur >= prev, cur-prev, 0) }
-func saturatingAddUint64(a, b uint64) uint64 { return pick(math.MaxUint64-a < b, math.MaxUint64, a+b) }
+func diffUint64(cur, prev uint64) uint64 {
+	if cur >= prev {
+		return cur - prev
+	}
+	return 0
+}
+func saturatingAddUint64(a, b uint64) uint64 {
+	sum, carry := bits.Add64(a, b, 0)
+	if carry != 0 {
+		return math.MaxUint64
+	}
+	return sum
+}
 func interfaceCounterDelta(cur, prev uint64) uint64 {
 	if cur >= prev {
 		return cur - prev
 	}
-	return pick(prev >= uint64(3)<<30 && prev <= math.MaxUint32 && cur < uint64(1)<<30, (uint64(math.MaxUint32)+1-prev)+cur, 0)
+	if prev >= uint64(3)<<30 && prev <= math.MaxUint32 && cur < uint64(1)<<30 {
+		return (uint64(math.MaxUint32) + 1 - prev) + cur
+	}
+	return 0
 }
 func (c *Collector) accumulateNetCounters(netCounters []gnet.IOCountersStat, readErr error, netFilter map[string]struct{}) (sentTotal, recvTotal, txDelta, rxDelta uint64) {
 	if readErr != nil || len(netCounters) == 0 {
-		return pick(c.netInitialized, c.monotonicSent, 0), pick(c.netInitialized, c.monotonicRecv, 0), 0, 0
+		if c.netInitialized {
+			return c.monotonicSent, c.monotonicRecv, 0, 0
+		}
+		return 0, 0, 0, 0
 	}
 	curPerNet := make(map[string]gnet.IOCountersStat, len(netCounters))
 	for _, s := range netCounters {
@@ -757,7 +788,13 @@ func isVirtualInterface(name string) bool {
 }
 func shouldCollectInterface(name string, filter map[string]struct{}) bool {
 	norm := normalizeInterfaceName(name)
-	return norm != "" && !isLoopbackInterface(norm) && pick(len(filter) > 0, hasKey(filter, norm), !isVirtualInterface(norm))
+	if norm == "" || isLoopbackInterface(norm) {
+		return false
+	}
+	if len(filter) > 0 {
+		return hasKey(filter, norm)
+	}
+	return !isVirtualInterface(norm)
 }
 func (c *Collector) resolveNetFilterAt(now time.Time, netCounters []gnet.IOCountersStat) map[string]struct{} {
 	if len(c.netIfaces) > 0 {
@@ -829,7 +866,10 @@ func buildDefaultInterfaceFilterWithExclude(stats []gnet.IOCountersStat, readMas
 		}
 		resolved[n] = struct{}{}
 	}
-	return pick(len(resolved) == 0, map[string]struct{}(nil), resolved)
+	if len(resolved) == 0 {
+		return nil
+	}
+	return resolved
 }
 func hostSysPath(hostRoot string, rel ...string) string {
 	return filepath.Join(append([]string{cmp.Or(strings.TrimSpace(hostRoot), "/"), "sys"}, rel...)...)
@@ -1150,7 +1190,11 @@ func hostMountsToCandidates(mounts []hostMount, hostRoot string) []mountCandidat
 		sp := m.Mountpoint
 		if hostRoot != "" {
 			cleaned := filepath.Clean("/" + strings.TrimSpace(strings.TrimPrefix(m.Mountpoint, "/")))
-			sp = pick(cleaned == "/", hostRoot, filepath.Join(hostRoot, strings.TrimPrefix(cleaned, "/")))
+			if cleaned == "/" {
+				sp = hostRoot
+			} else {
+				sp = filepath.Join(hostRoot, strings.TrimPrefix(cleaned, "/"))
+			}
 		}
 		out = append(out, mountCandidate{m.Device, m.Mountpoint, m.Fstype, m.MajorMinor, sp, m.ReadOnly})
 	}
@@ -1275,9 +1319,17 @@ func resolvePartitionTotalCached(device, hostRoot string, statTotal uint64, tota
 	if sz := readSz(blk); sz > 0 {
 		return sz
 	}
-	for _, cand := range []string{pick(strings.TrimSpace(hostRoot) != "", filepath.Join(strings.TrimSpace(hostRoot), strings.TrimPrefix(dev, "/")), ""), dev} {
-		if res, err := filepath.EvalSymlinks(cand); cand != "" && err == nil && res != "" {
-			name := pick(cand == dev, strings.Trim(strings.TrimPrefix(res, "/dev/"), "/"), filepath.Base(res))
+	candidates := make([]string, 0, 2)
+	if root := strings.TrimSpace(hostRoot); root != "" {
+		candidates = append(candidates, filepath.Join(root, strings.TrimPrefix(dev, "/")))
+	}
+	candidates = append(candidates, dev)
+	for _, cand := range candidates {
+		if res, err := filepath.EvalSymlinks(cand); err == nil && res != "" {
+			name := filepath.Base(res)
+			if cand == dev {
+				name = strings.Trim(strings.TrimPrefix(res, "/dev/"), "/")
+			}
 			if (cand != dev || strings.HasPrefix(res, "/dev/")) && name != "." && name != "/" {
 				if sz := readSz(name); sz > 0 {
 					return sz
@@ -1351,7 +1403,13 @@ func parseMountFile(path string, isMountInfo bool) ([]hostMount, error) {
 		} else {
 			return
 		}
-		ro := slices.ContainsFunc(strings.Split(decodeMountField(opts), ","), func(s string) bool { return strings.TrimSpace(s) == "ro" })
+		ro := false
+		for opt := range strings.SplitSeq(decodeMountField(opts), ",") {
+			if strings.TrimSpace(opt) == "ro" {
+				ro = true
+				break
+			}
+		}
 		mounts = append(mounts, hostMount{decodeMountField(dev), decodeMountField(mp), decodeMountField(fs), mm, ro})
 	})
 	return mounts, err
@@ -1379,31 +1437,50 @@ func openHostRootFile(hostRoot, relativePath string) (*os.File, error) {
 	if root == "" || root == "." {
 		return nil, os.ErrNotExist
 	}
-	path := filepath.Join(root, filepath.Clean(relativePath))
-	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(path)
+	cur := filepath.Join(root, filepath.Clean(relativePath))
+	for range 8 {
+		cur = filepath.Clean(cur)
+		if rel, err := filepath.Rel(root, cur); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil, os.ErrPermission
+		}
+		info, err := os.Lstat(cur)
 		if err != nil {
 			return nil, err
 		}
-		path = pick(filepath.IsAbs(target), filepath.Join(root, strings.TrimPrefix(filepath.Clean(target), string(filepath.Separator))), filepath.Join(filepath.Dir(path), target))
+		if info.Mode()&os.ModeSymlink == 0 {
+			return os.Open(cur)
+		}
+		target, err := os.Readlink(cur)
+		if err != nil {
+			return nil, err
+		}
+		if filepath.IsAbs(target) {
+			cur = filepath.Join(root, strings.TrimPrefix(filepath.Clean(target), string(filepath.Separator)))
+		} else {
+			cur = filepath.Join(filepath.Dir(cur), target)
+		}
 	}
-	path = filepath.Clean(path)
-	if rel, err := filepath.Rel(root, path); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return nil, os.ErrPermission
-	}
-	return os.Open(path)
+	return nil, os.ErrInvalid
 }
 func readHostOSRelease(hostRoot string) string {
 	for _, rel := range [2]string{filepath.Join("etc", "os-release"), filepath.Join("usr", "lib", "os-release")} {
 		if file, err := openHostRootFile(hostRoot, rel); hostRoot != "" && err == nil {
-			defer file.Close()
 			vals := map[string]string{}
 			_ = scanReaderLines(file, func(line string) {
 				if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
-					vals[k] = strings.Trim(v, `"`)
+					vals[k] = strings.Trim(strings.TrimSpace(v), `"'`)
 				}
 			})
-			return cmp.Or(vals["PRETTY_NAME"], pick(vals["NAME"] != "" && vals["VERSION"] != "", vals["NAME"]+" "+vals["VERSION"], vals["NAME"]))
+			_ = file.Close()
+			if pretty := vals["PRETTY_NAME"]; pretty != "" {
+				return pretty
+			}
+			if name := vals["NAME"]; name != "" {
+				if ver := vals["VERSION"]; ver != "" {
+					return name + " " + ver
+				}
+				return name
+			}
 		}
 	}
 	return ""
@@ -1435,9 +1512,15 @@ func normalizeOSLabel(platform, version string) string {
 		return ""
 	}
 	if slices.Contains([]string{"darwin", "macos", "mac os", "osx", "os x"}, strings.ToLower(name)) {
-		return pick(ver != "", "macOS "+ver, "macOS")
+		if ver != "" {
+			return "macOS " + ver
+		}
+		return "macOS"
 	}
-	return pick(ver != "" && !strings.Contains(name, ver), name+" "+ver, name)
+	if ver != "" && !strings.Contains(name, ver) {
+		return name + " " + ver
+	}
+	return name
 }
 func detectArch() string {
 	if runtime.GOOS == "windows" {
@@ -1647,7 +1730,13 @@ func parseNVIDIAGPUStats(raw string, includeStatic bool) ([]GPUInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	mib := func(s string) uint64 { return uint64(finiteNonNegative(parseOptionalFloatVal(s)) * 1024 * 1024) }
+	mib := func(s string) uint64 {
+		v := finiteNonNegative(parseOptionalFloatVal(s)) * 1024 * 1024
+		if v >= float64(math.MaxUint64) {
+			return math.MaxUint64
+		}
+		return uint64(v)
+	}
 	gpus := make([]GPUInfo, 0, len(records))
 	for _, rec := range records {
 		if len(rec) < 10 || isUnsupportedMetricText(rec[0]) {
@@ -1703,7 +1792,9 @@ func runDarwinGPUSample(includeStatic bool) ([]GPUInfo, error) {
 					}
 				}
 			} else if key == "model" && includeStatic {
-				cur.Name, cur.Vendor = cleanGPUText(strings.Trim(val, `"`), 160), "Apple"
+				name := cleanGPUText(strings.Trim(val, `"`), 160)
+				cur.Name = name
+				cur.Vendor = cmp.Or(matchVirtRules(trimLower(name), gpuVendorRules), "Apple")
 			}
 		}
 	}
@@ -1719,12 +1810,6 @@ func stripBracketPlaceholder(raw string) string {
 func isUnsupportedMetricText(raw string) bool {
 	v := stripBracketPlaceholder(raw)
 	return v == "" || strings.EqualFold(v, "N/A") || strings.Contains(strings.ToLower(v), "not supported")
-}
-func sanitizeOptionalPercentPtr(ptr *float64) *float64 {
-	if ptr == nil {
-		return nil
-	}
-	return new(clampPercent(*ptr))
 }
 func parseOptionalPercentPtr(raw string) *float64 {
 	if v, ok := parseOptionalFloat(raw); ok {
@@ -1745,5 +1830,8 @@ func parseOptionalFloat(raw string) (float64, bool) {
 	return parsed, err == nil
 }
 func cleanGPUText(raw string, maxLen int) string {
-	return pick(isUnsupportedMetricText(raw), "", cleanCompactText(raw, maxLen))
+	if isUnsupportedMetricText(raw) {
+		return ""
+	}
+	return cleanCompactText(raw, maxLen)
 }

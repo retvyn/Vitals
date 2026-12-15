@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, RefreshCw, Rocket } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, PageHeader } from "@/components/shared";
@@ -11,20 +11,19 @@ import type { AgentUpdateInfo, NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentInstallDialog } from "./AgentInstallDialog";
 import { NodeEditorSheet } from "./NodeEditorSheet";
-import {
-  ServersConfirmDialogs,
-  ServersToolbar,
-  type NodeStatusFilter,
-} from "./ServersControls";
+import { ServersConfirmDialogs, ServersToolbar, type NodeStatusFilter } from "./ServersControls";
 import { buildNodeColumns } from "./node-columns";
 import {
   buildGroupCatalog,
   computeNodeStatusCounts,
   filterAndSortNodes,
+  isAgentUpdateInProgress,
+  isNodeUpdateAvailable,
 } from "./node-form-utils";
 
 export type ServersPageComponentProps = ServersPageProps & {
   initialNodeId?: string | null;
+  onConsumeInitialNodeId?: () => void;
 };
 
 function readInitialQueryNodeId(): string {
@@ -48,6 +47,7 @@ export function ServersPage({
   onDirtyChange,
   onNavigate,
   initialNodeId,
+  onConsumeInitialNodeId,
 }: ServersPageComponentProps) {
   const { t, locale } = useI18n();
   const isEn = locale === "en-US";
@@ -55,9 +55,10 @@ export function ServersPage({
   const [statusFilter, setStatusFilter] = useState<NodeStatusFilter>("all");
   const [groupFilter, setGroupFilter] = useState<string>("__all__");
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [installOpen, setInstallOpen] = useState(false);
   const [editingNodeId, setEditingNodeId] = useState<string>(
-    () => initialNodeId?.trim() || readInitialQueryNodeId(),
+    () => initialNodeId?.trim() || readInitialQueryNodeId()
   );
   const [pendingDeleteNode, setPendingDeleteNode] = useState<NodeView | null>(null);
   const [deletingRow, setDeletingRow] = useState(false);
@@ -66,7 +67,7 @@ export function ServersPage({
   const [batchUpdateTargets, setBatchUpdateTargets] = useState<NodeView[] | null>(null);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const [updateInfoMap, setUpdateInfoMap] = useState<Record<string, AgentUpdateInfo>>({});
-  const [nowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [prevInitialNodeId, setPrevInitialNodeId] = useState(initialNodeId);
 
   if (initialNodeId !== prevInitialNodeId) {
@@ -76,33 +77,45 @@ export function ServersPage({
   }
 
   useEffect(() => {
-    const onSelectNode = (event: Event) => {
-      const id = (event as CustomEvent<{ nodeId?: string }>).detail?.nodeId?.trim();
-      if (id) setEditingNodeId(id);
-    };
-    window.addEventListener("cm:select-node", onSelectNode);
-    return () => window.removeEventListener("cm:select-node", onSelectNode);
+    if (initialNodeId?.trim()) {
+      onConsumeInitialNodeId?.();
+    }
+  }, [initialNodeId, onConsumeInitialNodeId]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowSec(Math.floor(Date.now() / 1000));
+    }, 30_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const serverVersion = settings?.version || null;
   const groupCatalog = useMemo(
     () => buildGroupCatalog(settings?.group_tree, nodes),
-    [nodes, settings?.group_tree],
+    [nodes, settings?.group_tree]
   );
   const nodeById = useMemo(
     () => new Map(nodes.map((node) => [resolveNodeId(node), node])),
-    [nodes],
+    [nodes]
   );
-  const editingNode = editingNodeId ? nodeById.get(editingNodeId) ?? null : null;
+  const editingNode = editingNodeId ? (nodeById.get(editingNodeId) ?? null) : null;
 
   const counts = useMemo(
     () => computeNodeStatusCounts(nodes, serverVersion, updateInfoMap),
-    [nodes, serverVersion, updateInfoMap],
+    [nodes, serverVersion, updateInfoMap]
   );
 
   const filteredNodes = useMemo(
-    () => filterAndSortNodes(nodes, search, statusFilter, groupFilter, serverVersion, updateInfoMap),
-    [groupFilter, nodes, search, serverVersion, statusFilter, updateInfoMap],
+    () =>
+      filterAndSortNodes(
+        nodes,
+        deferredSearch,
+        statusFilter,
+        groupFilter,
+        serverVersion,
+        updateInfoMap
+      ),
+    [groupFilter, nodes, deferredSearch, serverVersion, statusFilter, updateInfoMap]
   );
 
   const handleRefresh = async () => {
@@ -127,7 +140,16 @@ export function ServersPage({
       try {
         const info = await onCheckAgentUpdate(id);
         setUpdateInfoMap((curr) => ({ ...curr, [id]: info }));
-        const availableMsg = isEn ? `${name}: update ${info.latest_version} available` : `${name} 检测到新版本 ${info.latest_version}`;
+        if (info.supported === false) {
+          toast.warning(
+            info.message ||
+              (isEn ? `${name}: remote updates unsupported` : `${name} 暂不支持远程更新`)
+          );
+          return;
+        }
+        const availableMsg = isEn
+          ? `${name}: update ${info.latest_version} available`
+          : `${name} 检测到新版本 ${info.latest_version}`;
         const latestMsg = isEn ? `${name} is up to date` : `${name} 已是最新版`;
         toast.success(info.available && info.latest_version ? availableMsg : latestMsg);
       } catch (error) {
@@ -136,7 +158,7 @@ export function ServersPage({
         }
       }
     },
-    [isEn, onCheckAgentUpdate],
+    [isEn, onCheckAgentUpdate]
   );
 
   const handleRowTriggerUpdate = useCallback(
@@ -146,8 +168,12 @@ export function ServersPage({
         const res = await onTriggerAgentUpdate(resolveNodeId(node));
         const msg =
           res.status === "up_to_date"
-            ? isEn ? `${name} is already up to date` : `${name} 已是最新版`
-            : isEn ? `Update queued for ${name}` : `已为 ${name} 下发远程更新`;
+            ? isEn
+              ? `${name} is already up to date`
+              : `${name} 已是最新版`
+            : isEn
+              ? `Update queued for ${name}`
+              : `已为 ${name} 下发远程更新`;
         toast.success(msg);
       } catch (error) {
         if (!(error instanceof AdminApiError && error.status === 401)) {
@@ -155,7 +181,7 @@ export function ServersPage({
         }
       }
     },
-    [isEn, onTriggerAgentUpdate],
+    [isEn, onTriggerAgentUpdate]
   );
 
   const handleConfirmRowDelete = async () => {
@@ -165,7 +191,11 @@ export function ServersPage({
     try {
       const res = await onDeleteNode(id);
       if (res.history_error) {
-        toast.warning(isEn ? `Node deleted (history error: ${res.history_error})` : `节点已删除，但历史清理异常：${res.history_error}`);
+        toast.warning(
+          isEn
+            ? `Node deleted (history error: ${res.history_error})`
+            : `节点已删除，但历史清理异常：${res.history_error}`
+        );
       } else {
         toast.success(isEn ? "Node deleted" : "节点已删除");
       }
@@ -183,7 +213,7 @@ export function ServersPage({
   const handleBatchUpdate = async () => {
     if (!batchUpdateTargets || batchUpdating) return;
     const eligible = batchUpdateTargets.filter(
-      (n) => n.status !== "waiting_registration" && n.agent_update_supported && resolveNodeId(n),
+      (n) => n.status !== "waiting_registration" && n.agent_update_supported && resolveNodeId(n)
     );
     setBatchUpdateTargets(null);
     if (eligible.length === 0) {
@@ -216,12 +246,13 @@ export function ServersPage({
     else toast.warning(msg);
   };
 
+  const tableMeta = useMemo(() => ({ nowSec }), [nowSec]);
+
   const columns = useMemo(
     () =>
       buildNodeColumns({
         locale,
         t,
-        nowSec,
         serverVersion,
         updateInfoMap,
         onEdit: (node) => setEditingNodeId(resolveNodeId(node)),
@@ -229,18 +260,36 @@ export function ServersPage({
         onTriggerUpdate: (node) => void handleRowTriggerUpdate(node),
         onRequestDelete: (node) => setPendingDeleteNode(node),
       }),
-    [handleRowCheckUpdate, handleRowTriggerUpdate, locale, nowSec, serverVersion, t, updateInfoMap],
+    [handleRowCheckUpdate, handleRowTriggerUpdate, locale, serverVersion, t, updateInfoMap]
   );
 
-  const updatableSelectedCount = selectedNodes.filter((n) => n.agent_update_supported).length;
+  const updatableNodes = useMemo(
+    () =>
+      nodes.filter((n) => isNodeUpdateAvailable(n, serverVersion, updateInfoMap[resolveNodeId(n)])),
+    [nodes, serverVersion, updateInfoMap]
+  );
+  const selectedUpdatableNodes = useMemo(
+    () =>
+      selectedNodes.filter(
+        (n) =>
+          n.status !== "waiting_registration" &&
+          n.agent_update_supported &&
+          !isAgentUpdateInProgress(n) &&
+          Boolean(n.stats.agent_version?.trim())
+      ),
+    [selectedNodes]
+  );
+  const batchTargets = selectedNodes.length > 0 ? selectedUpdatableNodes : updatableNodes;
   const connectLabel = isEn ? "Connect Agent" : "接入 Agent";
   const showBatchAction = selectedNodes.length > 0 || counts.updatable > 0;
   const batchLabel =
     selectedNodes.length > 0
-      ? isEn ? `Update (${updatableSelectedCount})` : `更新已选 (${updatableSelectedCount})`
-      : isEn ? `Update All (${counts.updatable})` : `全部更新 (${counts.updatable})`;
-  const primaryBtnClass =
-    "gap-1.5 bg-[#171717] text-white hover:bg-[#171717]/90 dark:bg-[#ededed] dark:text-[#0a0a0a] dark:hover:bg-[#ededed]/90";
+      ? isEn
+        ? `Update (${selectedUpdatableNodes.length})`
+        : `更新已选 (${selectedUpdatableNodes.length})`
+      : isEn
+        ? `Update All (${counts.updatable})`
+        : `全部更新 (${counts.updatable})`;
 
   return (
     <div className="mx-auto w-full max-w-[1280px] space-y-4">
@@ -261,7 +310,12 @@ export function ServersPage({
               <RefreshCw className={cn("size-3.5", (refreshing || loading) && "animate-spin")} />
               <span>{t("common.refresh")}</span>
             </Button>
-            <Button type="button" size="sm" onClick={() => setInstallOpen(true)} className={primaryBtnClass}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setInstallOpen(true)}
+              className="gap-1.5"
+            >
               <Plus className="size-3.5" />
               <span>{connectLabel}</span>
             </Button>
@@ -272,12 +326,14 @@ export function ServersPage({
       <DataTable
         columns={columns}
         data={filteredNodes}
+        tableMeta={tableMeta}
         loading={loading && nodes.length === 0}
         showSearch={false}
         enableSorting
         enableColumnVisibility
         enableRowSelection
         centerColumns
+        paginationResetKey={`${statusFilter}\0${groupFilter}\0${deferredSearch.trim()}`}
         onSelectedRowsChange={setSelectedNodes}
         getRowId={(node) => resolveNodeId(node)}
         onRowClick={(node) => setEditingNodeId(resolveNodeId(node))}
@@ -300,11 +356,15 @@ export function ServersPage({
               type="button"
               variant="outline"
               size="sm"
-              disabled={batchUpdating || loading || nodes.length === 0}
-              onClick={() => setBatchUpdateTargets(selectedNodes.length > 0 ? selectedNodes : nodes)}
-              className="h-8 gap-1.5"
+              disabled={batchUpdating || loading || batchTargets.length === 0}
+              onClick={() => setBatchUpdateTargets(batchTargets)}
+              className="h-8 gap-1.5 tabular-nums"
             >
-              {batchUpdating ? <Loader2 className="size-3.5 animate-spin" /> : <Rocket className="size-3.5" />}
+              {batchUpdating ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Rocket className="size-3.5" />
+              )}
               <span>{batchLabel}</span>
             </Button>
           ) : undefined
@@ -312,7 +372,12 @@ export function ServersPage({
         emptyTitle={nodes.length === 0 ? t("public.card.noData") : t("public.card.noMatch")}
         emptyAction={
           nodes.length === 0 ? (
-            <Button type="button" size="sm" onClick={() => setInstallOpen(true)} className={primaryBtnClass}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setInstallOpen(true)}
+              className="gap-1.5"
+            >
               <Plus className="size-3.5" />
               <span>{connectLabel}</span>
             </Button>
@@ -333,13 +398,18 @@ export function ServersPage({
         }
       />
 
-      <AgentInstallDialog open={installOpen} onOpenChange={setInstallOpen} settings={settings} onNavigate={onNavigate} />
+      <AgentInstallDialog
+        open={installOpen}
+        onOpenChange={setInstallOpen}
+        settings={settings}
+        onNavigate={onNavigate}
+      />
 
       <NodeEditorSheet
         node={editingNode}
         settings={settings}
         groupCatalog={groupCatalog}
-        cachedUpdateInfo={editingNode ? updateInfoMap[resolveNodeId(editingNode)] ?? null : null}
+        cachedUpdateInfo={editingNode ? (updateInfoMap[resolveNodeId(editingNode)] ?? null) : null}
         onClose={() => setEditingNodeId("")}
         onSaveNode={onSaveNode}
         onDeleteNode={onDeleteNode}

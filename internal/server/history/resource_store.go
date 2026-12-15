@@ -66,6 +66,7 @@ type ResourceStore struct {
 	accumulators      map[string]*resourceBucket
 	pending           map[string][]*resourceBucket
 	committed         map[string]int64
+	committedFloor    int64
 	seriesRefs        map[string][4]storage.SeriesRef
 	pendingRefUpdates []resourceRefUpdate
 	flushedNodes      []resourceFlushedNode
@@ -133,12 +134,14 @@ func OpenResourceStore(dir string, retentionDays int) (*ResourceStore, error) {
 	s.asyncDelete, s.deleteCtx = true, ctx
 	s.onReset = func(id string) {
 		if id == "" {
+			for _, wm := range s.committed {
+				s.committedFloor = max(s.committedFloor, wm)
+			}
 			s.accumulators, s.pending, s.committed = map[string]*resourceBucket{}, map[string][]*resourceBucket{}, map[string]int64{}
 			clear(s.seriesRefs)
 		} else {
 			delete(s.accumulators, id)
 			delete(s.pending, id)
-			delete(s.committed, id)
 			delete(s.seriesRefs, id)
 		}
 	}
@@ -213,7 +216,11 @@ func (s *ResourceStore) Observe(nodeID string, stats metrics.NodeStats, now time
 		return errNilResourceStore
 	}
 	bucketStart := s.advanceClockLocked(now).Truncate(resourceBucketInterval)
-	if wm, ok := s.committed[id]; ok && bucketStart.UnixMilli() <= wm {
+	wm, hasWM := s.committed[id]
+	if s.committedFloor > 0 && (!hasWM || s.committedFloor > wm) {
+		wm, hasWM = s.committedFloor, true
+	}
+	if hasWM && bucketStart.UnixMilli() <= wm {
 		if allowRateLimitedLog(&s.diagLog, now) {
 			log.Printf("history 资源迟到样本并入当前桶 node=%s bucket=%d watermark=%d", id, bucketStart.Unix(), wm/1000)
 		}

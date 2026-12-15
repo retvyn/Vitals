@@ -12,8 +12,6 @@ import type {
   NodeDeleteResponse,
   NodeProfilePayload,
   NotifyChannel,
-  ProbeOverviewRange,
-  ProbesOverviewResponse,
   PublicHistoryRangeKey,
   PublicNodeHistoryResponse,
   SettingsUpdate,
@@ -34,9 +32,7 @@ import {
   normalizeBasePath,
   notifyAdminUnauthorized,
   parseErrorMessage,
-  publicMonitorPath,
   readAdminBootPayload,
-  readPublicApiBase,
   resolvePublicMonitorURL,
   setStoredAdminToken,
   unwrapResponse,
@@ -52,19 +48,12 @@ export {
   getStoredAdminToken,
   normalizeBasePath,
   notifyAdminUnauthorized,
-  publicMonitorPath,
   readAdminBootPayload,
-  readPublicApiBase,
   resolvePublicMonitorURL,
   setStoredAdminToken,
 };
 
 // --- Public API ---
-
-export async function fetchHealth(signal?: AbortSignal): Promise<{ status: string }> {
-  const resp = await fetch(apiPath("/api/v1/health", "public"), { cache: "no-store", signal });
-  return unwrapResponse<{ status: string }>(resp, "Health check failed");
-}
 
 export async function fetchPublicSnapshot(signal?: AbortSignal): Promise<Snapshot> {
   const resp = await fetch(apiPath("/api/v1/public/snapshot", "public"), {
@@ -77,14 +66,14 @@ export async function fetchPublicSnapshot(signal?: AbortSignal): Promise<Snapsho
 export async function fetchPublicNodeHistory(
   nodeID: string,
   range: PublicHistoryRangeKey = "1h",
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<PublicNodeHistoryResponse> {
   const resp = await fetch(
     apiPath(
       `/api/v1/public/nodes/${encodeURIComponent(nodeID)}/history?range=${encodeURIComponent(range)}`,
-      "public",
+      "public"
     ),
-    { cache: "no-store", signal },
+    { cache: "no-store", signal }
   );
   return unwrapResponse<PublicNodeHistoryResponse>(resp, "加载节点探测历史失败");
 }
@@ -104,7 +93,7 @@ export async function fetchSessionStatus(): Promise<{ authenticated: boolean }> 
 export async function loginAdmin(
   username: string,
   password: string,
-  turnstileToken = "",
+  turnstileToken = ""
 ): Promise<LoginResponse> {
   const resp = await fetch(apiPath("/api/v1/login", "admin"), {
     method: "POST",
@@ -154,7 +143,9 @@ export async function exportConfig(): Promise<{ blob: Blob; disposition: string 
   };
 }
 
-export async function importConfig(payload: Record<string, unknown>): Promise<ConfigImportResponse> {
+export async function importConfig(
+  payload: Record<string, unknown>
+): Promise<ConfigImportResponse> {
   const resp = await adminFetch("/api/v1/admin/config/import", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -171,7 +162,7 @@ export async function fetchNodes(): Promise<Snapshot> {
 
 export async function saveNodeProfile(
   nodeID: string,
-  payload: NodeProfilePayload,
+  payload: NodeProfilePayload
 ): Promise<{ status: string }> {
   const resp = await adminFetch(`/api/v1/admin/nodes/${encodeURIComponent(nodeID)}`, {
     method: "PATCH",
@@ -190,19 +181,19 @@ export async function deleteNodeProfile(nodeID: string): Promise<NodeDeleteRespo
 
 export async function fetchAdminLogs(
   level: AdminLogLevel = "all",
-  limit = 300,
+  limit = 300
 ): Promise<AdminLogsResponse> {
   const params = new URLSearchParams({ level, limit: String(limit) });
   return unwrapResponse<AdminLogsResponse>(
     await adminFetch(`/api/v1/admin/logs?${params.toString()}`),
-    "加载日志失败",
+    "加载日志失败"
   );
 }
 
 export async function fetchSystemStatus(): Promise<SystemStatusView> {
   return unwrapResponse<SystemStatusView>(
     await adminFetch("/api/v1/admin/system/status"),
-    "加载主控状态失败",
+    "加载主控状态失败"
   );
 }
 
@@ -210,42 +201,32 @@ export async function fetchSystemUpdateInfo(force = false): Promise<SystemUpdate
   const query = force ? "?force=1" : "";
   return unwrapResponse<SystemUpdateInfo>(
     await adminFetch(`/api/v1/admin/system/update${query}`),
-    "获取服务端更新状态失败",
+    "获取服务端更新状态失败"
   );
 }
 
 export async function triggerSystemUpdate(): Promise<{ status: string; target_version?: string }> {
   return unwrapResponse<{ status: string; target_version?: string }>(
     await adminFetch("/api/v1/admin/system/update", { method: "POST" }),
-    "触发服务端更新失败",
-  );
-}
-
-export async function fetchProbesOverview(
-  range: ProbeOverviewRange,
-): Promise<ProbesOverviewResponse> {
-  const params = new URLSearchParams({ range });
-  return unwrapResponse<ProbesOverviewResponse>(
-    await adminFetch(`/api/v1/admin/probes/overview?${params.toString()}`),
-    "加载探测总览失败",
+    "触发服务端更新失败"
   );
 }
 
 export async function fetchAgentUpdateInfo(nodeID: string): Promise<AgentUpdateInfo> {
   return unwrapResponse<AgentUpdateInfo>(
     await adminFetch(`/api/v1/admin/nodes/${encodeURIComponent(nodeID)}/agent/update`),
-    "获取 Agent 更新状态失败",
+    "获取 Agent 更新状态失败"
   );
 }
 
 export async function triggerAgentUpdate(
-  nodeID: string,
+  nodeID: string
 ): Promise<{ status: string; target_version?: string }> {
   return unwrapResponse<{ status: string; target_version?: string }>(
     await adminFetch(`/api/v1/admin/nodes/${encodeURIComponent(nodeID)}/agent/update`, {
       method: "POST",
     }),
-    "下发 Agent 更新失败",
+    "下发 Agent 更新失败"
   );
 }
 
@@ -261,7 +242,7 @@ export async function testNotifyChannelDraft(channel: NotifyChannel): Promise<Ch
 }
 
 export async function previewAlertRule(
-  rule: AlertRule,
+  rule: AlertRule
 ): Promise<{ results: AlertRulePreviewItem[] }> {
   const resp = await adminFetch("/api/v1/admin/alerts/rules/preview", {
     method: "POST",
@@ -274,7 +255,7 @@ export async function previewAlertRule(
 export async function testAIProvider(
   provider: string,
   config: AIProviderConfig | null,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<{ status: string }> {
   const resp = await adminFetch("/api/v1/admin/ai/test", {
     method: "POST",
@@ -288,7 +269,7 @@ export async function testAIProvider(
 export async function fetchAIModels(
   provider: string,
   config: AIProviderConfig | null,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<{ models: string[] }> {
   const resp = await adminFetch("/api/v1/admin/ai/models", {
     method: "POST",

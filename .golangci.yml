@@ -19,6 +19,10 @@ linters:
     - copyloopvar
     - depguard
     - gosec
+    - sqlclosecheck
+    - rowserrcheck
+    - nilerr
+    - durationcheck
 
   settings:
     errcheck:
@@ -99,19 +103,21 @@ linters:
           list-mode: lax
           files:
             - "**/internal/agent/**"
+            - "**/cmd/agent/**"
           deny:
             - pkg: "vitals/internal/server"
-              desc: "internal/agent must not depend on internal/server or internal/server/history"
+              desc: "cmd/agent and internal/agent must not depend on internal/server or internal/server/history"
 
         server-boundary:
           list-mode: lax
           files:
             - "**/internal/server/**"
+            - "**/cmd/server/**"
           allow:
             - "vitals/internal/agentrpc"
           deny:
             - pkg: "vitals/internal/agent"
-              desc: "internal/server must not depend on internal/agent"
+              desc: "cmd/server and internal/server must not depend on internal/agent"
 
   exclusions:
     generated: lax
@@ -128,6 +134,9 @@ linters:
           - gosec
           - unparam
           - copyloopvar
+          - sqlclosecheck
+          - rowserrcheck
+          - nilerr
       - path: _test\.go
         linters:
           - staticcheck

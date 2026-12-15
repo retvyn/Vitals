@@ -21,9 +21,6 @@ import (
 
 func EnvOrDefault(key, def string) string { return cmp.Or(strings.TrimSpace(os.Getenv(key)), def) }
 func DefaultDataDir() string              { return "./data" }
-func RunNoopService(string, string, time.Duration, func(context.Context) error) (bool, error) {
-	return false, nil
-}
 func envParse[T any](key string, def T, parse func(string) (T, error), badFmt string) T {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		if parsed, err := parse(v); err == nil {
@@ -54,10 +51,11 @@ func DefaultHostname() string {
 	return cmp.Or(h, "node")
 }
 func NormalizeListen(value string) string {
-	if v := strings.TrimSpace(value); v == "" || strings.Contains(v, ":") {
+	v := strings.TrimSpace(value)
+	if v == "" || strings.Contains(v, ":") {
 		return v
 	}
-	return ":" + strings.TrimSpace(value)
+	return ":" + v
 }
 func ValidateListen(flagName, value string) (string, error) {
 	addr := NormalizeListen(value)
@@ -72,13 +70,6 @@ func ValidateListen(flagName, value string) (string, error) {
 		}
 	}
 	return addr, nil
-}
-func MustListen(flagName, value string) string {
-	addr, err := ValidateListen(flagName, value)
-	if err != nil {
-		log.Fatal(err)
-	}
-	return addr
 }
 func hasCtrlChar(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
@@ -101,7 +92,7 @@ func isAllASCIIDigits(s string) bool {
 // seamlessly even when users omit square brackets.
 func NormalizeHTTPURL(raw string) string {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || hasCtrlChar(trimmed) || strings.IndexFunc(trimmed, unicode.IsSpace) >= 0 {
+	if trimmed == "" || hasCtrlChar(trimmed) || strings.ContainsFunc(trimmed, unicode.IsSpace) {
 		return trimmed
 	}
 	schemeLen := 0
@@ -143,7 +134,7 @@ func ValidateHTTPURL(raw string) error {
 	if trimmed == "" {
 		return errors.New("URL 不能为空")
 	}
-	if hasCtrlChar(trimmed) || strings.IndexFunc(trimmed, unicode.IsSpace) >= 0 {
+	if hasCtrlChar(trimmed) || strings.ContainsFunc(trimmed, unicode.IsSpace) {
 		return errors.New("URL 包含非法空白或控制字符")
 	}
 	u, err := url.Parse(trimmed)
@@ -155,6 +146,9 @@ func ValidateHTTPURL(raw string) error {
 	}
 	if strings.TrimSpace(u.Hostname()) == "" {
 		return errors.New("URL 缺少有效主机名")
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("URL 不能包含用户信息、查询参数或片段")
 	}
 	if portStr := u.Port(); portStr != "" {
 		if p, err := strconv.Atoi(portStr); err != nil || p < 1 || p > 65535 {
@@ -188,7 +182,7 @@ func ValidateAdminPath(path string) (string, error) {
 		dec = next
 	}
 	rawSegs := strings.Split(dec, "/")
-	bad := t == "" || strings.HasPrefix(t, "//") || strings.ContainsAny(t, "?#") || hasCtrlChar(t) || strings.IndexFunc(t, unicode.IsSpace) >= 0 || (err == nil && parsed.Scheme != "") || !ok || strings.ContainsAny(dec, "?#") || hasCtrlChar(dec) || strings.IndexFunc(dec, unicode.IsSpace) >= 0 ||
+	bad := t == "" || strings.HasPrefix(t, "//") || strings.ContainsAny(t, "?#") || hasCtrlChar(t) || strings.ContainsFunc(t, unicode.IsSpace) || (err == nil && parsed.Scheme != "") || !ok || strings.ContainsAny(dec, "?#%") || hasCtrlChar(dec) || strings.ContainsFunc(dec, unicode.IsSpace) ||
 		slices.ContainsFunc(rawSegs, func(s string) bool { return s == "." || s == ".." || strings.ContainsAny(s, ":\\") || hasCtrlChar(s) })
 	segs := make([]string, 0, len(rawSegs))
 	for _, s := range rawSegs {
@@ -208,21 +202,31 @@ func ValidateAdminPath(path string) (string, error) {
 	return t, nil
 }
 func RunApp(serviceFn func() (bool, error), run func(context.Context) error, ignoreCanceled bool, svcErrFmt, runErrFmt string) {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	forced := make(chan os.Signal, 2)
-	signal.Notify(forced, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(forced)
-	go func() {
-		<-forced
-		<-forced
-		log.Fatalf("再次收到退出信号，强制终止")
-	}()
 	if handled, err := serviceFn(); handled && err != nil {
 		log.Fatalf(svcErrFmt, err)
 	} else if handled {
 		return
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	forced := make(chan os.Signal, 2)
+	signal.Notify(forced, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(forced)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-done:
+			return
+		case <-forced:
+		}
+		select {
+		case <-done:
+			return
+		case <-forced:
+			log.Fatalf("再次收到退出信号，强制终止")
+		}
+	}()
 	if err := run(ctx); err != nil && (!ignoreCanceled || !errors.Is(err, context.Canceled)) {
 		log.Fatalf(runErrFmt, err)
 	}

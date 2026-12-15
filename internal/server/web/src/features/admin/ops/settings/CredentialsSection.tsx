@@ -1,7 +1,13 @@
 import { SensitiveInput } from "@/components/shared";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n";
-import { EditorialBandStack, EditorialSectionGrid, OpsFieldRow, OpsNotice, bi } from "../ops-shared";
+import {
+  EditorialBandStack,
+  EditorialSectionGrid,
+  OpsFieldRow,
+  OpsNotice,
+  bi,
+} from "../ops-shared";
 import type { BasicSettingsDraft } from "./settings-model";
 import type { BasicFieldErrors } from "./settings-validation";
 
@@ -32,7 +38,7 @@ export function CredentialsSection({
         description={bi(
           locale,
           "自定义管理后台访问路径，保存后旧地址立即返回 404。",
-          "Customize the admin entry route. The previous path immediately returns 404 after save.",
+          "Customize the admin entry route. The previous path immediately returns 404 after save."
         )}
         afterCard={
           pathChanged ? (
@@ -40,7 +46,7 @@ export function CredentialsSection({
               {bi(
                 locale,
                 `将切换至 ${draft.adminPath.trim()} 并自动跳转，请同步更新反向代理规则。`,
-                `Will move to ${draft.adminPath.trim()} and redirect automatically. Keep proxy rules aligned.`,
+                `Will move to ${draft.adminPath.trim()} and redirect automatically. Keep proxy rules aligned.`
               )}
             </OpsNotice>
           ) : null
@@ -49,7 +55,11 @@ export function CredentialsSection({
         <OpsFieldRow
           label={t("admin.settings.adminPath")}
           htmlFor="settings-admin-path"
-          hint={bi(locale, "以 / 开头，避开公开监控接口。", "Must start with / and avoid public API routes.")}
+          hint={bi(
+            locale,
+            "以 / 开头，避开公开监控接口。",
+            "Must start with / and avoid public API routes."
+          )}
           error={fieldErrors.adminPath}
           errorId="settings-admin-path-error"
           required
@@ -73,7 +83,7 @@ export function CredentialsSection({
         description={bi(
           locale,
           "修改用户名或密码将轮换签发盐值并吊销历史会话。",
-          "Updating username or password rotates the signing salt and revokes older sessions.",
+          "Updating username or password rotates the signing salt and revokes older sessions."
         )}
       >
         <OpsFieldRow

@@ -44,7 +44,11 @@ export function ConfirmSensitiveSaveDialog({
                 <code className="rounded-[2px] bg-secondary px-1 py-0.5 font-mono text-xs text-foreground">
                   {nextAdminPath}
                 </code>
-                {bi(locale, "，原路径会立即失效。", " and the old URL will immediately return 404.")}
+                {bi(
+                  locale,
+                  "，原路径会立即失效。",
+                  " and the old URL will immediately return 404."
+                )}
               </span>
             ) : null}
             {disablingPassword ? (
@@ -52,7 +56,7 @@ export function ConfirmSensitiveSaveDialog({
                 {bi(
                   locale,
                   "密码登录将被关闭；请确保已验证 OAuth / OIDC 登录可用以免锁出后台。",
-                  "Password login will be disabled. Verify OAuth/OIDC sign-in before logging out to prevent lockout.",
+                  "Password login will be disabled. Verify OAuth/OIDC sign-in before logging out to prevent lockout."
                 )}
               </span>
             ) : null}

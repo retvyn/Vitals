@@ -15,7 +15,7 @@ export const MBPS_TO_BYTES_PER_SEC = 125_000;
 
 export type AlertMetricGroupID = "resource" | "network" | "probe" | "lifecycle";
 
-export interface AlertMetricSpec {
+interface AlertMetricSpec {
   value: Exclude<AlertMetric, "offline">;
   label: string;
   labelEn: string;
@@ -35,36 +35,167 @@ export const ALERT_METRIC_GROUP_LABELS: Record<AlertMetricGroupID, string> = {
 };
 
 export const ALERT_METRIC_SPECS: readonly AlertMetricSpec[] = [
-  { value: "cpu", label: "CPU 使用率", labelEn: "CPU Usage", unit: "%", group: "resource", kind: "threshold", defaultThreshold: "90" },
-  { value: "load1", label: "1 分钟负载", labelEn: "Load (1m)", unit: "", group: "resource", kind: "threshold", defaultThreshold: "1" },
-  { value: "load5", label: "5 分钟负载", labelEn: "Load (5m)", unit: "", group: "resource", kind: "threshold", defaultThreshold: "1" },
-  { value: "load15", label: "15 分钟负载", labelEn: "Load (15m)", unit: "", group: "resource", kind: "threshold", defaultThreshold: "1" },
-  { value: "memory", label: "内存使用率", labelEn: "Memory Usage", unit: "%", group: "resource", kind: "threshold", defaultThreshold: "90" },
-  { value: "disk", label: "磁盘使用率", labelEn: "Disk Usage", unit: "%", group: "resource", kind: "threshold", defaultThreshold: "90" },
-  { value: "gpu", label: "GPU 使用率", labelEn: "GPU Usage", unit: "%", group: "resource", kind: "threshold", defaultThreshold: "95" },
-  { value: "gpu_temp", label: "GPU 温度", labelEn: "GPU Temp", unit: "°C", group: "resource", kind: "threshold", defaultThreshold: "85" },
-  { value: "net_in", label: "入站带宽", labelEn: "Inbound Bandwidth", unit: "Mbps", group: "network", kind: "threshold", inputMbps: true, defaultThreshold: "100" },
-  { value: "net_out", label: "出站带宽", labelEn: "Outbound Bandwidth", unit: "Mbps", group: "network", kind: "threshold", inputMbps: true, defaultThreshold: "100" },
-  { value: "tcp_conn", label: "TCP 连接数", labelEn: "TCP Connections", unit: "", group: "network", kind: "threshold", defaultThreshold: "1000" },
-  { value: "process_count", label: "进程数", labelEn: "Processes", unit: "", group: "network", kind: "threshold", defaultThreshold: "500" },
-  { value: "probe_latency", label: "探测延迟", labelEn: "Probe Latency", unit: "ms", group: "probe", kind: "threshold", needsProbe: true, defaultThreshold: "200" },
-  { value: "probe_loss", label: "丢包率", labelEn: "Packet Loss", unit: "%", group: "probe", kind: "threshold", needsProbe: true, defaultThreshold: "50" },
-  { value: "expiry", label: "到期提醒", labelEn: "Expiry Reminder", unit: "", group: "lifecycle", kind: "event" },
-  { value: "traffic_quota", label: "流量配额", labelEn: "Traffic Quota", unit: "%", group: "lifecycle", kind: "event", defaultThreshold: "80" },
+  {
+    value: "cpu",
+    label: "CPU 使用率",
+    labelEn: "CPU Usage",
+    unit: "%",
+    group: "resource",
+    kind: "threshold",
+    defaultThreshold: "90",
+  },
+  {
+    value: "load1",
+    label: "1 分钟负载",
+    labelEn: "Load (1m)",
+    unit: "",
+    group: "resource",
+    kind: "threshold",
+    defaultThreshold: "1",
+  },
+  {
+    value: "load5",
+    label: "5 分钟负载",
+    labelEn: "Load (5m)",
+    unit: "",
+    group: "resource",
+    kind: "threshold",
+    defaultThreshold: "1",
+  },
+  {
+    value: "load15",
+    label: "15 分钟负载",
+    labelEn: "Load (15m)",
+    unit: "",
+    group: "resource",
+    kind: "threshold",
+    defaultThreshold: "1",
+  },
+  {
+    value: "memory",
+    label: "内存使用率",
+    labelEn: "Memory Usage",
+    unit: "%",
+    group: "resource",
+    kind: "threshold",
+    defaultThreshold: "90",
+  },
+  {
+    value: "disk",
+    label: "磁盘使用率",
+    labelEn: "Disk Usage",
+    unit: "%",
+    group: "resource",
+    kind: "threshold",
+    defaultThreshold: "90",
+  },
+  {
+    value: "gpu",
+    label: "GPU 使用率",
+    labelEn: "GPU Usage",
+    unit: "%",
+    group: "resource",
+    kind: "threshold",
+    defaultThreshold: "95",
+  },
+  {
+    value: "gpu_temp",
+    label: "GPU 温度",
+    labelEn: "GPU Temp",
+    unit: "°C",
+    group: "resource",
+    kind: "threshold",
+    defaultThreshold: "85",
+  },
+  {
+    value: "net_in",
+    label: "入站带宽",
+    labelEn: "Inbound Bandwidth",
+    unit: "Mbps",
+    group: "network",
+    kind: "threshold",
+    inputMbps: true,
+    defaultThreshold: "100",
+  },
+  {
+    value: "net_out",
+    label: "出站带宽",
+    labelEn: "Outbound Bandwidth",
+    unit: "Mbps",
+    group: "network",
+    kind: "threshold",
+    inputMbps: true,
+    defaultThreshold: "100",
+  },
+  {
+    value: "tcp_conn",
+    label: "TCP 连接数",
+    labelEn: "TCP Connections",
+    unit: "",
+    group: "network",
+    kind: "threshold",
+    defaultThreshold: "1000",
+  },
+  {
+    value: "process_count",
+    label: "进程数",
+    labelEn: "Processes",
+    unit: "",
+    group: "network",
+    kind: "threshold",
+    defaultThreshold: "500",
+  },
+  {
+    value: "probe_latency",
+    label: "探测延迟",
+    labelEn: "Probe Latency",
+    unit: "ms",
+    group: "probe",
+    kind: "threshold",
+    needsProbe: true,
+    defaultThreshold: "200",
+  },
+  {
+    value: "probe_loss",
+    label: "丢包率",
+    labelEn: "Packet Loss",
+    unit: "%",
+    group: "probe",
+    kind: "threshold",
+    needsProbe: true,
+    defaultThreshold: "50",
+  },
+  {
+    value: "expiry",
+    label: "到期提醒",
+    labelEn: "Expiry Reminder",
+    unit: "",
+    group: "lifecycle",
+    kind: "event",
+  },
+  {
+    value: "traffic_quota",
+    label: "流量配额",
+    labelEn: "Traffic Quota",
+    unit: "%",
+    group: "lifecycle",
+    kind: "event",
+    defaultThreshold: "80",
+  },
 ] as const;
 
-export const ALL_ALERT_METRICS: readonly AlertMetric[] = [
-  OFFLINE_ALERT_RULE_ID,
-  ...ALERT_METRIC_SPECS.map((s) => s.value),
-];
-
 const ALERT_METRIC_SPEC_MAP = new Map<string, AlertMetricSpec>(
-  ALERT_METRIC_SPECS.map((spec) => [spec.value, spec]),
+  ALERT_METRIC_SPECS.map((spec) => [spec.value, spec])
 );
 
 const DEFAULT_EXPIRY_LEAD_DAYS = [7, 3, 1];
 
-const RULE_DURATION_OPTIONS: ReadonlyArray<{ value: string; minutes: number; label: string; labelEn: string }> = [
+const RULE_DURATION_OPTIONS: ReadonlyArray<{
+  value: string;
+  minutes: number;
+  label: string;
+  labelEn: string;
+}> = [
   { value: "0", minutes: 0, label: "立即", labelEn: "Immediate" },
   { value: "60", minutes: 1, label: "1 分钟", labelEn: "1 min" },
   { value: "180", minutes: 3, label: "3 分钟", labelEn: "3 min" },
@@ -108,31 +239,17 @@ export function ruleRecoverRatioPct(rule: Pick<AlertRuleDraft, "ratio">): number
   return Math.round(Math.min(1 - ratio, ratio / 2) * 100);
 }
 
-export function ruleDurationChoices(locale: "zh-CN" | "en-US" = "zh-CN"): Array<{ value: string; label: string }> {
+export function ruleDurationChoices(
+  locale: "zh-CN" | "en-US" = "zh-CN"
+): Array<{ value: string; label: string }> {
   return RULE_DURATION_OPTIONS.map((item) => ({
     value: item.value,
     label: locale === "en-US" ? item.labelEn : item.label,
   }));
 }
 
-export function ruleDurationLabel(durationSec: number, locale: "zh-CN" | "en-US" = "zh-CN"): string {
-  const found = RULE_DURATION_OPTIONS.find((item) => item.value === String(durationSec));
-  if (found) return locale === "en-US" ? found.labelEn : found.label;
-  const mins = Math.max(1, Math.round(durationSec / 60));
-  return locale === "en-US" ? `${mins} min` : `${mins} 分钟`;
-}
-
 export function alertMetricSpec(metric: string): AlertMetricSpec | undefined {
   return ALERT_METRIC_SPEC_MAP.get(metric);
-}
-
-export function alertMetricLabel(metric: string, locale: "zh-CN" | "en-US" = "zh-CN"): string {
-  if (metric === OFFLINE_ALERT_RULE_ID) {
-    return locale === "en-US" ? "Node Offline" : "节点离线";
-  }
-  const spec = alertMetricSpec(metric);
-  if (!spec) return metric;
-  return locale === "en-US" ? spec.labelEn : spec.label;
 }
 
 function trimRuleNumber(value: number): string {
@@ -251,7 +368,11 @@ export function validateRuleDraft(rule: AlertRuleDraft): Record<string, string> 
   if (spec?.needsProbe && !rule.probeName.trim()) {
     errors.probe = "请选择探测目标。";
   }
-  if (rule.scopeMode === "include" && rule.scopeNodes.length === 0 && rule.scopeGroups.length === 0) {
+  if (
+    rule.scopeMode === "include" &&
+    rule.scopeNodes.length === 0 &&
+    rule.scopeGroups.length === 0
+  ) {
     errors.scope = "指定范围时至少选择一个节点或分组。";
   }
   return errors;
@@ -267,7 +388,9 @@ export function ruleScopeText(rule: AlertRuleDraft, locale: "zh-CN" | "en-US" = 
   if (rule.scopeMode === "include") {
     const parts: string[] = [];
     if (rule.scopeNodes.length > 0) {
-      parts.push(locale === "en-US" ? `${rule.scopeNodes.length} nodes` : `${rule.scopeNodes.length} 个节点`);
+      parts.push(
+        locale === "en-US" ? `${rule.scopeNodes.length} nodes` : `${rule.scopeNodes.length} 个节点`
+      );
     }
     if (rule.scopeGroups.length > 0) {
       const first = formatGroupSelectionLabel(rule.scopeGroups[0]);
@@ -275,13 +398,13 @@ export function ruleScopeText(rule: AlertRuleDraft, locale: "zh-CN" | "en-US" = 
         parts.push(
           rule.scopeGroups.length > 1
             ? `Group: ${first} +${rule.scopeGroups.length - 1}`
-            : `Group: ${first}`,
+            : `Group: ${first}`
         );
       } else {
         parts.push(
           rule.scopeGroups.length > 1
             ? `分组：${first} 等 ${rule.scopeGroups.length} 项`
-            : `分组：${first}`,
+            : `分组：${first}`
         );
       }
     }
@@ -295,7 +418,10 @@ export function ruleScopeText(rule: AlertRuleDraft, locale: "zh-CN" | "en-US" = 
   return locale === "en-US" ? "All nodes" : "全部节点";
 }
 
-export function ruleConditionText(rule: AlertRuleDraft, locale: "zh-CN" | "en-US" = "zh-CN"): string {
+export function ruleConditionText(
+  rule: AlertRuleDraft,
+  locale: "zh-CN" | "en-US" = "zh-CN"
+): string {
   if (rule.metric === OFFLINE_ALERT_RULE_ID) {
     const mins = Math.max(1, Math.round(rule.durationSec / 60));
     return locale === "en-US" ? `Offline for ${mins} min` : `离线判定 ${mins} 分钟`;
@@ -305,7 +431,9 @@ export function ruleConditionText(rule: AlertRuleDraft, locale: "zh-CN" | "en-US
   if (spec.kind === "event") {
     if (rule.metric === "expiry") {
       const days = rule.leadDays.length > 0 ? rule.leadDays : DEFAULT_EXPIRY_LEAD_DAYS;
-      return locale === "en-US" ? `Notify ${days.join(" / ")}d before` : `提前 ${days.join(" · ")} 天提醒`;
+      return locale === "en-US"
+        ? `Notify ${days.join(" / ")}d before`
+        : `提前 ${days.join(" · ")} 天提醒`;
     }
     const startPct = parseAlertThresholdInput(rule.threshold) ?? 80;
     return locale === "en-US"
@@ -324,9 +452,7 @@ export function ruleConditionText(rule: AlertRuleDraft, locale: "zh-CN" | "en-US
     const mins = Math.max(1, Math.round(rule.durationSec / 60));
     const pct = ruleAlertRatioPct(rule);
     condition +=
-      locale === "en-US"
-        ? ` · ${pct}% over ${mins}m`
-        : ` · 近 ${mins} 分钟内 ${pct}% 时间越限`;
+      locale === "en-US" ? ` · ${pct}% over ${mins}m` : ` · 近 ${mins} 分钟内 ${pct}% 时间越限`;
   }
   return condition;
 }
@@ -334,7 +460,7 @@ export function ruleConditionText(rule: AlertRuleDraft, locale: "zh-CN" | "en-US
 export function formatRulePreviewValue(
   metric: string,
   value: number,
-  locale: "zh-CN" | "en-US" = "zh-CN",
+  locale: "zh-CN" | "en-US" = "zh-CN"
 ): string {
   if (metric === OFFLINE_ALERT_RULE_ID) {
     return locale === "en-US" ? `${Math.round(value)} s` : `${Math.round(value)} 秒`;

@@ -1,8 +1,10 @@
 import { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { BraunTickMeter, DataTable } from "@/components/shared";
+import { DataTable } from "@/components/shared/data-table";
+import { BraunTickMeter } from "@/components/shared/metric-bar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
+  formatLocaleDate,
   formatUptime,
   nodeDiskPercent,
   resolveNodeId,
@@ -11,11 +13,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import type { NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import {
-  FleetEmptyActions,
-  resolveFleetEmptyMeta,
-  type FleetEmptyProps,
-} from "./FleetEmptyState";
+import { FleetEmptyActions, resolveFleetEmptyMeta, type FleetEmptyProps } from "./FleetEmptyState";
 import {
   formatOfflineDuration,
   formatShortOS,
@@ -46,7 +44,7 @@ function CompactMetricCell({ value, label }: { value: number | null; label: stri
             ? "text-muted-foreground"
             : isHigh
               ? "text-[#ff1744] dark:text-[#ff4d6a]"
-              : "text-foreground",
+              : "text-foreground"
         )}
       >
         {pct !== null ? `${Math.round(pct)}%` : "—"}
@@ -64,17 +62,34 @@ export function NodeCompactTable({
 }: NodeCompactTableProps) {
   const { locale, t } = useI18n();
   const emptyMeta = resolveFleetEmptyMeta(emptyProps, locale);
+  const tableMeta = useMemo(() => ({ nowSec }), [nowSec]);
+  const staleOnlineSignature = useMemo(() => {
+    let sig = "";
+    for (const node of nodes) {
+      if (node.status === "online" && resolvePublicNodeStatus(node, nowSec) !== "online") {
+        sig += `${resolveNodeId(node)}\0`;
+      }
+    }
+    return sig;
+  }, [nodes, nowSec]);
+  const staleOnlineIds = useMemo(
+    () => new Set(staleOnlineSignature ? staleOnlineSignature.split("\0") : []),
+    [staleOnlineSignature]
+  );
 
-  const columns = useMemo<ColumnDef<NodeView>[]>(
-    () => [
+  const columns = useMemo<ColumnDef<NodeView>[]>(() => {
+    const isRowOnline = (row: NodeView) =>
+      row.status === "online" && !staleOnlineIds.has(resolveNodeId(row));
+    return [
       {
         id: "node",
         header: locale === "en-US" ? "Host" : "节点",
         accessorFn: (row) => resolveNodeName(row),
         enableHiding: false,
-        cell: ({ row }) => {
+        cell: ({ row, table }) => {
+          const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
           const node = row.original;
-          const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
+          const isOnline = resolvePublicNodeStatus(node, currentNow) === "online";
           const regionStamp = resolveNodeRegionStamp(node);
           return (
             <div className="mx-auto flex h-6 w-[210px] max-w-[210px] items-center gap-2.5 text-left">
@@ -82,9 +97,7 @@ export function NodeCompactTable({
                 aria-label={isOnline ? t("common.online") : t("common.offline")}
                 className={cn(
                   "size-[6px] shrink-0 rounded-full",
-                  isOnline
-                    ? "bg-[#297a3a] dark:bg-[#3dd68c]"
-                    : "bg-[#a8a8a8] dark:bg-[#525252]",
+                  isOnline ? "bg-[#297a3a] dark:bg-[#3dd68c]" : "bg-[#a8a8a8] dark:bg-[#525252]"
                 )}
               />
               <span className="truncate text-[13px] font-medium tracking-[-0.015em] text-foreground">
@@ -116,16 +129,14 @@ export function NodeCompactTable({
       {
         id: "cpu",
         header: "CPU",
-        accessorFn: (row) =>
-          resolvePublicNodeStatus(row, nowSec) === "online"
-            ? row.stats.cpu?.usage_percent ?? -1
-            : -1,
-        cell: ({ row }) => {
-          const isOnline = resolvePublicNodeStatus(row.original, nowSec) === "online";
+        accessorFn: (row) => (isRowOnline(row) ? (row.stats.cpu?.usage_percent ?? -1) : -1),
+        cell: ({ row, table }) => {
+          const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
+          const isOnline = resolvePublicNodeStatus(row.original, currentNow) === "online";
           return (
             <CompactMetricCell
               label="CPU"
-              value={isOnline ? row.original.stats.cpu?.usage_percent ?? null : null}
+              value={isOnline ? (row.original.stats.cpu?.usage_percent ?? null) : null}
             />
           );
         },
@@ -133,16 +144,14 @@ export function NodeCompactTable({
       {
         id: "memory",
         header: locale === "en-US" ? "MEM" : "内存",
-        accessorFn: (row) =>
-          resolvePublicNodeStatus(row, nowSec) === "online"
-            ? row.stats.memory?.used_percent ?? -1
-            : -1,
-        cell: ({ row }) => {
-          const isOnline = resolvePublicNodeStatus(row.original, nowSec) === "online";
+        accessorFn: (row) => (isRowOnline(row) ? (row.stats.memory?.used_percent ?? -1) : -1),
+        cell: ({ row, table }) => {
+          const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
+          const isOnline = resolvePublicNodeStatus(row.original, currentNow) === "online";
           return (
             <CompactMetricCell
               label="MEM"
-              value={isOnline ? row.original.stats.memory?.used_percent ?? null : null}
+              value={isOnline ? (row.original.stats.memory?.used_percent ?? null) : null}
             />
           );
         },
@@ -150,12 +159,10 @@ export function NodeCompactTable({
       {
         id: "disk",
         header: locale === "en-US" ? "DISK" : "磁盘",
-        accessorFn: (row) =>
-          resolvePublicNodeStatus(row, nowSec) === "online"
-            ? nodeDiskPercent(row.stats) ?? -1
-            : -1,
-        cell: ({ row }) => {
-          const isOnline = resolvePublicNodeStatus(row.original, nowSec) === "online";
+        accessorFn: (row) => (isRowOnline(row) ? (nodeDiskPercent(row.stats) ?? -1) : -1),
+        cell: ({ row, table }) => {
+          const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
+          const isOnline = resolvePublicNodeStatus(row.original, currentNow) === "online";
           return (
             <CompactMetricCell
               label="DISK"
@@ -168,20 +175,21 @@ export function NodeCompactTable({
         id: "network",
         header: locale === "en-US" ? "Network" : "网络",
         accessorFn: (row) =>
-          resolvePublicNodeStatus(row, nowSec) === "online"
+          isRowOnline(row)
             ? (row.stats.network?.tx_bytes_per_sec || 0) +
               (row.stats.network?.rx_bytes_per_sec || 0)
             : -1,
-        cell: ({ row }) => {
+        cell: ({ row, table }) => {
+          const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
           const node = row.original;
-          const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
+          const isOnline = resolvePublicNodeStatus(node, currentNow) === "online";
           return (
             <div className="mx-auto w-[156px] truncate text-center font-mono text-[11px] text-muted-foreground tabular-nums">
               {isOnline
                 ? formatThroughputPair(
                     node.stats.network?.tx_bytes_per_sec,
                     node.stats.network?.rx_bytes_per_sec,
-                    "  ",
+                    "  "
                   )
                 : "—"}
             </div>
@@ -191,22 +199,19 @@ export function NodeCompactTable({
       {
         id: "uptime",
         header: locale === "en-US" ? "Uptime" : "运行",
-        accessorFn: (row) =>
-          resolvePublicNodeStatus(row, nowSec) === "online" ? row.stats.uptime_sec || 0 : -1,
-        cell: ({ row }) => {
+        accessorFn: (row) => (isRowOnline(row) ? row.stats.uptime_sec || 0 : -1),
+        cell: ({ row, table }) => {
+          const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
           const node = row.original;
-          const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
+          const isOnline = resolvePublicNodeStatus(node, currentNow) === "online";
           return (
             <div className="mx-auto flex w-[112px] items-center justify-center font-mono text-[11px] tabular-nums">
               <span
-                className={cn(
-                  "truncate",
-                  isOnline ? "text-muted-foreground" : "text-foreground",
-                )}
+                className={cn("truncate", isOnline ? "text-muted-foreground" : "text-foreground")}
               >
                 {isOnline
                   ? formatUptime(node.stats.uptime_sec, locale)
-                  : `${locale === "en-US" ? "Offline" : "离线"} ${formatOfflineDuration(node, locale, nowSec)}`}
+                  : `${locale === "en-US" ? "Offline" : "离线"} ${formatOfflineDuration(node, locale, currentNow)}`}
               </span>
             </div>
           );
@@ -217,9 +222,10 @@ export function NodeCompactTable({
         header: locale === "en-US" ? "Remaining" : "剩余",
         accessorFn: (row) =>
           row.expire_at && Number.isFinite(row.expire_at) && row.expire_at > 0
-            ? row.expire_at - nowSec
+            ? row.expire_at
             : Number.MAX_SAFE_INTEGER,
-        cell: ({ row }) => {
+        cell: ({ row, table }) => {
+          const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
           const node = row.original;
           if (!node.expire_at || !Number.isFinite(node.expire_at) || node.expire_at <= 0) {
             return (
@@ -228,7 +234,7 @@ export function NodeCompactTable({
               </div>
             );
           }
-          const diffSec = node.expire_at - nowSec;
+          const diffSec = node.expire_at - currentNow;
           const isExpired = diffSec <= 0;
           const days = isExpired ? 0 : Math.ceil(diffSec / 86400);
           const isSoon = !isExpired && days <= 7;
@@ -241,7 +247,7 @@ export function NodeCompactTable({
               : locale === "en-US"
                 ? `${days}d`
                 : `${days} 天`;
-          const dateText = new Date(node.expire_at * 1000).toLocaleDateString(locale);
+          const dateText = formatLocaleDate(node.expire_at, locale);
           const tooltipText = node.auto_renew
             ? `${dateText} · ${locale === "en-US" ? "Auto-renew" : "自动续费"}`
             : dateText;
@@ -254,10 +260,10 @@ export function NodeCompactTable({
                     className={cn(
                       "inline-flex items-center truncate",
                       isExpired
-                        ? "rounded-[2px] bg-[#171717] px-1.5 py-0.5 text-[10px] leading-none text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
+                        ? "rounded-[2px] bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground"
                         : isSoon
                           ? "rounded-[2px] border border-foreground/35 px-1.5 py-0.5 text-[10px] leading-none text-foreground"
-                          : "text-[var(--ink-secondary)]",
+                          : "text-[var(--ink-secondary)]"
                     )}
                   >
                     {label}
@@ -272,21 +278,20 @@ export function NodeCompactTable({
           );
         },
       },
-    ],
-    [locale, nowSec, t],
-  );
+    ];
+  }, [locale, staleOnlineIds, t]);
 
   return (
     <DataTable
       columns={columns}
       data={nodes}
+      tableMeta={tableMeta}
       loading={loading}
       skeletonRows={6}
       showSearch={false}
       enableSorting
       enableColumnVisibility={false}
-      enablePagination
-      pageSize={25}
+      enablePagination={false}
       centerColumns
       getRowId={(row) => resolveNodeId(row)}
       onRowClick={onSelectNode}

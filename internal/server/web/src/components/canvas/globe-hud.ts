@@ -1,11 +1,7 @@
-import { resolveNodeId, resolveNodeName } from "@/lib/format";
+import { resolveNodeId, resolveNodeName, resolvePublicNodeStatus } from "@/lib/format";
+import { resolveNodeLocation, spreadGeoCoord, type GeoCoord } from "@/lib/geo";
 import type { NodeView } from "@/lib/types";
-import {
-  latLonToVec3,
-  resolveNodeGeo,
-  resolveNodeMedianLatencyMs,
-  type GeoCoord,
-} from "./geo-data";
+import { latLonToVec3 } from "./geo-data";
 
 export type GlobeProjectionMode = "3d" | "2d";
 
@@ -14,10 +10,11 @@ export interface GlobeBeacon {
   name: string;
   node: NodeView;
   geo: GeoCoord;
+  iso: string;
+  hasLocation: boolean;
   vec: [number, number, number];
   online: boolean;
   cpuPct: number;
-  latencyMs: number | null;
 }
 
 export interface ProjectedBeacon {
@@ -35,7 +32,7 @@ export interface GlobeArc {
   speed: number;
 }
 
-export interface GlobePalette {
+interface GlobePalette {
   dot: string;
   dotBack: string;
   graticule: string;
@@ -52,68 +49,74 @@ export interface GlobePalette {
   labelInk: string;
 }
 
+const DARK_GLOBE_PALETTE: GlobePalette = {
+  dot: "#3a3a3a",
+  dotBack: "rgba(255, 255, 255, 0.04)",
+  graticule: "rgba(255, 255, 255, 0.045)",
+  horizon: "rgba(255, 255, 255, 0.08)",
+  arc: "rgba(255, 255, 255, 0.14)",
+  pulse: "#3dd68c",
+  beaconOnline: "#ededed",
+  beaconOffline: "#737373",
+  ripple: "#3dd68c",
+  hudBg: "rgba(17, 17, 17, 0.94)",
+  hudBorder: "rgba(255, 255, 255, 0.12)",
+  hudText: "#ededed",
+  hudMuted: "#8f8f8f",
+  labelInk: "#666666",
+};
+
+const LIGHT_GLOBE_PALETTE: GlobePalette = {
+  dot: "#c6c6c6",
+  dotBack: "rgba(0, 0, 0, 0.04)",
+  graticule: "rgba(0, 0, 0, 0.038)",
+  horizon: "rgba(0, 0, 0, 0.06)",
+  arc: "rgba(23, 23, 23, 0.14)",
+  pulse: "#297a3a",
+  beaconOnline: "#171717",
+  beaconOffline: "#a8a8a8",
+  ripple: "#297a3a",
+  hudBg: "rgba(255, 255, 255, 0.96)",
+  hudBorder: "rgba(0, 0, 0, 0.1)",
+  hudText: "#171717",
+  hudMuted: "#666666",
+  labelInk: "#8f8f8f",
+};
+
 export function getGlobePalette(isDark: boolean): GlobePalette {
-  if (isDark) {
-    return {
-      dot: "#3a3a3a",
-      dotBack: "rgba(255, 255, 255, 0.04)",
-      graticule: "rgba(255, 255, 255, 0.045)",
-      horizon: "rgba(255, 255, 255, 0.08)",
-      arc: "rgba(255, 255, 255, 0.14)",
-      pulse: "#3dd68c",
-      beaconOnline: "#ededed",
-      beaconOffline: "#737373",
-      ripple: "#3dd68c",
-      hudBg: "rgba(17, 17, 17, 0.94)",
-      hudBorder: "rgba(255, 255, 255, 0.12)",
-      hudText: "#ededed",
-      hudMuted: "#8f8f8f",
-      labelInk: "#666666",
-    };
-  }
-  return {
-    dot: "#c6c6c6",
-    dotBack: "rgba(0, 0, 0, 0.04)",
-    graticule: "rgba(0, 0, 0, 0.038)",
-    horizon: "rgba(0, 0, 0, 0.06)",
-    arc: "rgba(23, 23, 23, 0.14)",
-    pulse: "#297a3a",
-    beaconOnline: "#171717",
-    beaconOffline: "#a8a8a8",
-    ripple: "#297a3a",
-    hudBg: "rgba(255, 255, 255, 0.96)",
-    hudBorder: "rgba(0, 0, 0, 0.1)",
-    hudText: "#171717",
-    hudMuted: "#666666",
-    labelInk: "#8f8f8f",
-  };
+  return isDark ? DARK_GLOBE_PALETTE : LIGHT_GLOBE_PALETTE;
 }
 
-export function buildGlobeBeacons(nodes: ReadonlyArray<NodeView>): GlobeBeacon[] {
+export function buildGlobeBeacons(nodes: ReadonlyArray<NodeView>, nowSec?: number): GlobeBeacon[] {
   const bucketCounts = new Map<string, number>();
-  const rawGeos = nodes.map((node) => {
-    const geo = resolveNodeGeo(node, 0, 1);
-    const key = `${geo.lat.toFixed(1)},${geo.lon.toFixed(1)}`;
+  const resolved = nodes.map((node) => {
+    const loc = resolveNodeLocation(node);
+    const key = `${loc.geo.lat.toFixed(1)},${loc.geo.lon.toFixed(1)}`;
     bucketCounts.set(key, (bucketCounts.get(key) || 0) + 1);
-    return key;
+    return { loc, key };
   });
 
   const bucketSeen = new Map<string, number>();
   return nodes.map((node, index) => {
-    const key = rawGeos[index];
+    const { loc, key } = resolved[index];
     const slot = bucketSeen.get(key) || 0;
     bucketSeen.set(key, slot + 1);
     const total = bucketCounts.get(key) || 1;
-    const geo = resolveNodeGeo(node, slot, total);
+    const geo = spreadGeoCoord(loc.geo, slot, total);
+    const online =
+      nowSec !== undefined && Number.isFinite(nowSec)
+        ? resolvePublicNodeStatus(node, nowSec) === "online"
+        : node.status === "online";
     return {
       id: resolveNodeId(node),
       name: resolveNodeName(node),
       node,
       geo,
+      iso: loc.stamp.iso,
+      hasLocation: loc.stamp.hasLocation,
       vec: latLonToVec3(geo.lat, geo.lon),
-      online: node.status === "online",
+      online,
       cpuPct: Number.isFinite(node.stats.cpu?.usage_percent) ? node.stats.cpu.usage_percent : 0,
-      latencyMs: resolveNodeMedianLatencyMs(node),
     };
   });
 }
@@ -160,10 +163,14 @@ export function drawGlobeBeaconsAndHud(
   palette: GlobePalette,
   hoveredId: string | null,
   selectedNodeId?: string | null,
-  selectedRegion?: string | null,
+  selectedRegion?: string | null
 ): void {
-  const ordered = [...projectedBeacons].sort((a, b) => a.z - b.z);
+  const ordered =
+    projectedBeacons.length > 1
+      ? [...projectedBeacons].sort((a, b) => a.z - b.z)
+      : projectedBeacons;
   let hoveredProjected: ProjectedBeacon | null = null;
+  const selectedRegionUpper = selectedRegion ? selectedRegion.toUpperCase() : "";
 
   for (const pb of ordered) {
     if (!pb.visible) continue;
@@ -171,10 +178,11 @@ export function drawGlobeBeaconsAndHud(
     const isHovered = hoveredId === beacon.id;
     const isSelected =
       selectedNodeId === beacon.id ||
-      (Boolean(selectedRegion) && selectedRegion?.toUpperCase() === beacon.geo.iso);
+      (Boolean(selectedRegionUpper) &&
+        beacon.hasLocation &&
+        selectedRegionUpper === beacon.iso.toUpperCase());
     if (isHovered) hoveredProjected = pb;
 
-    ctx.save();
     if (beacon.online) {
       const ripplePhase = (timeSec * 0.52 + (beacon.geo.lon + 180) / 360) % 1;
       const rippleR = 4 + ripplePhase * 9.5;
@@ -184,7 +192,6 @@ export function drawGlobeBeaconsAndHud(
       ctx.beginPath();
       ctx.arc(x, y, rippleR, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = 1;
 
       if (isHovered || isSelected) {
         ctx.strokeStyle = palette.beaconOnline;
@@ -193,22 +200,23 @@ export function drawGlobeBeaconsAndHud(
         ctx.beginPath();
         ctx.arc(x, y, 7, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.globalAlpha = 1;
       }
 
+      ctx.globalAlpha = 1;
       ctx.fillStyle = palette.beaconOnline;
       ctx.beginPath();
       ctx.arc(x, y, isHovered || isSelected ? 3.5 : 2.8, 0, Math.PI * 2);
       ctx.fill();
     } else {
+      ctx.globalAlpha = 1;
       ctx.strokeStyle = palette.beaconOffline;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.arc(x, y, isHovered || isSelected ? 4 : 3.2, 0, Math.PI * 2);
       ctx.stroke();
     }
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 
   if (!hoveredProjected) return;
 

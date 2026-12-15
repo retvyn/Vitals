@@ -3,6 +3,8 @@ package server
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -74,7 +76,10 @@ func (e *telegramAPIError) permanent() bool {
 	return e.statusCode == 400 || e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 404
 }
 func formatTelegramError(description, fallback string) string {
-	return scIf(strings.TrimSpace(description) == "", fallback, description)
+	if strings.TrimSpace(description) == "" {
+		return fallback
+	}
+	return description
 }
 func isAllowedTelegramUser(allowed map[int64]struct{}, fromID, chatID int64) bool {
 	_, ok := allowed[fromID]
@@ -94,6 +99,15 @@ func telegramRequestErrorMessage(err error) string {
 		}
 	}
 	return err.Error()
+}
+func sfTelegramBotIdentityKey(apiEndpoint, token string) string {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return ""
+	}
+	ep := scDefaultedTrim(strings.TrimRight(strings.TrimSpace(apiEndpoint), "/"), defaultTelegramAPIEndpoint)
+	sum := sha256.Sum256([]byte(ep + "\x00" + token))
+	return hex.EncodeToString(sum[:16])
 }
 func sfTelegramTargetKey(cfg telegramBotConfig) (string, string, map[int64]struct{}, bool) {
 	token, userIDs := strings.TrimSpace(cfg.Token), normalizeTelegramUserIDs(cfg.UserIDs)
@@ -144,7 +158,13 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 		restricted, allowPriv := sfNewHTTPClient(15*time.Second, 0, false, false, nil), sfNewHTTPClient(15*time.Second, 0, true, false, nil)
 		defer restricted.CloseIdleConnections()
 		defer allowPriv.CloseIdleConnections()
-		offset, lastTarget, menuPending := int64(0), "", false
+		var (
+			offset          int64
+			lastProcessedID int64
+			lastTarget      string
+			lastBotKey      string
+			menuPending     bool
+		)
 		for ctx.Err() == nil {
 			stopLoop := false
 			scRecover("Telegram 轮询周期", func() {
@@ -152,7 +172,7 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 				targetKey, apiEndpoint, _, active := sfTelegramTargetKey(botCfg)
 				if !active {
 					if lastTarget != "" {
-						lastTarget, offset, menuPending = "", 0, false
+						lastTarget, lastBotKey, offset, lastProcessedID, menuPending = "", "", 0, 0, false
 						restricted.CloseIdleConnections()
 						allowPriv.CloseIdleConnections()
 					}
@@ -161,7 +181,11 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 					}
 					return
 				}
-				token, client := strings.TrimSpace(botCfg.Token), scIf(botCfg.AllowPrivate, allowPriv, restricted)
+				token := strings.TrimSpace(botCfg.Token)
+				client := restricted
+				if botCfg.AllowPrivate {
+					client = allowPriv
+				}
 				if apiEndpoint != defaultTelegramAPIEndpoint {
 					if err := sfValidateNotifyBaseURL(apiEndpoint, botCfg.AllowPrivate); err != nil {
 						log.Printf("Telegram API 地址无效，跳过轮询: %v", err)
@@ -171,8 +195,18 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 						return
 					}
 				}
+				botKey := sfTelegramBotIdentityKey(apiEndpoint, token)
+				if botKey != lastBotKey {
+					lastProcessedID = store.telegramBotOffset(botKey)
+					if lastProcessedID > 0 {
+						offset = lastProcessedID + 1
+					} else {
+						offset = 0
+					}
+					lastBotKey = botKey
+				}
 				if targetKey != lastTarget {
-					offset, lastTarget, menuPending = 0, targetKey, true
+					lastTarget, menuPending = targetKey, true
 				}
 				if menuPending {
 					if err := sfTelegramBotPost(ctx, client, apiEndpoint, token, "setMyCommands", map[string]any{"commands": sfTelegramMenuCmds}, "菜单"); err != nil {
@@ -191,17 +225,40 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 						return
 					}
 					log.Printf("Telegram 轮询失败: %v", err)
-					delay, apiErr := 2*time.Second, (*telegramAPIError)(nil)
+					delay := 2 * time.Second
+					var apiErr *telegramAPIError
 					if errors.As(err, &apiErr) {
-						delay = scIf(apiErr.statusCode == 429, scIf(apiErr.retryAfter > 0, min(apiErr.retryAfter, time.Minute), 8*time.Second), scIf(apiErr.permanent(), 30*time.Second, delay))
+						switch {
+						case apiErr.statusCode == 429 && apiErr.retryAfter > 0:
+							delay = min(apiErr.retryAfter, time.Minute)
+						case apiErr.statusCode == 429:
+							delay = 8 * time.Second
+						case apiErr.permanent():
+							delay = 30 * time.Second
+						}
 					}
 					if !sfWaitTelegramPoll(ctx, store, targetKey, true, delay) {
 						stopLoop = true
 					}
 					return
 				}
+				seenInBatch := make(map[int64]struct{}, len(updates))
+				batchStartWatermark := lastProcessedID
+				batchMaxID := lastProcessedID
 				for _, u := range updates {
-					offset = max(offset, u.UpdateID+1)
+					if u.UpdateID <= 0 {
+						continue
+					}
+					if u.UpdateID <= batchStartWatermark {
+						if u.UpdateID+1 > offset {
+							offset = u.UpdateID + 1
+						}
+						continue
+					}
+					if _, dup := seenInBatch[u.UpdateID]; dup {
+						continue
+					}
+					seenInBatch[u.UpdateID] = struct{}{}
 					stopBatch := false
 					scRecover("Telegram 命令处理", func() {
 						fk, _, fAllowed, fa := sfTelegramTargetKey(store.TelegramBotConfig())
@@ -209,9 +266,19 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 							stopBatch = true
 							return
 						}
+						if u.UpdateID+1 > offset {
+							offset = u.UpdateID + 1
+						}
+						if u.UpdateID > batchMaxID {
+							batchMaxID = u.UpdateID
+						}
 						m := u.Message
 						if m == nil || m.From == nil || m.Chat == nil || m.From.IsBot || m.Chat.Type != "private" || !isAllowedTelegramUser(fAllowed, m.From.ID, m.Chat.ID) {
 							return
+						}
+						if batchMaxID > lastProcessedID {
+							lastProcessedID = batchMaxID
+							store.saveTelegramBotOffset(botKey, lastProcessedID)
 						}
 						reply := sfHandleTelegramCommand(ctx, strings.TrimSpace(m.Text), store, m.From.ID, m.Chat.ID)
 						if reply == "" {
@@ -232,6 +299,10 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 						break
 					}
 				}
+				if batchMaxID > lastProcessedID {
+					lastProcessedID = batchMaxID
+					store.saveTelegramBotOffset(botKey, lastProcessedID)
+				}
 			})
 			if stopLoop {
 				return
@@ -250,7 +321,11 @@ func sfPollTelegramUpdates(ctx context.Context, store *Store, client *http.Clien
 				log.Printf("Telegram 配置监听 panic 已恢复: %v\n%s", rec, debug.Stack())
 			}
 		}()
-		t := time.NewTicker(scIf(telegramConfigWatchInterval > 0, telegramConfigWatchInterval, 250*time.Millisecond))
+		watchInterval := telegramConfigWatchInterval
+		if watchInterval <= 0 {
+			watchInterval = 250 * time.Millisecond
+		}
+		t := time.NewTicker(watchInterval)
 		defer t.Stop()
 		for {
 			select {
@@ -282,7 +357,12 @@ func sfWaitTelegramPoll(ctx context.Context, store *Store, curKey string, curAct
 	if delay <= 0 {
 		return true
 	}
-	iv, deadline, tickCh := scIf(telegramConfigWatchInterval > 0, telegramConfigWatchInterval, 250*time.Millisecond), time.NewTimer(delay), (<-chan time.Time)(nil)
+	iv := telegramConfigWatchInterval
+	if iv <= 0 {
+		iv = 250 * time.Millisecond
+	}
+	deadline := time.NewTimer(delay)
+	var tickCh <-chan time.Time
 	defer deadline.Stop()
 	if store != nil && iv < delay {
 		t := time.NewTicker(iv)
@@ -336,7 +416,10 @@ func sfHandleTelegramCommand(ctx context.Context, command string, store *Store, 
 		if arg == "" {
 			return "用法: " + cmd + " 服务器ID"
 		}
-		return scIf(cmd == "/status", sfBuildTelegramServerStatus, func(s *Store, id string) string { return sfToggleAlertForServer(s, id, cmd == "/alarmson") })(store, arg)
+		if cmd == "/status" {
+			return sfBuildTelegramServerStatus(store, arg)
+		}
+		return sfToggleAlertForServer(store, arg, cmd == "/alarmson")
 	case "/ai":
 		query := strings.TrimSpace(strings.Join(parts[1:], " "))
 		if query == "" {
@@ -367,7 +450,11 @@ func sfToggleAlertForServer(store *Store, serverID string, enabled bool) string 
 	if !ok {
 		return "未找到服务器: " + serverID
 	}
-	return fmt.Sprintf("%s告警：%s （%s）", scIf(enabled, "已开启", "已关闭"), scDefaultedTrim(display, serverID), serverID)
+	action := "已关闭"
+	if enabled {
+		action = "已开启"
+	}
+	return fmt.Sprintf("%s告警：%s （%s）", action, scDefaultedTrim(display, serverID), serverID)
 }
 func parseAIAlertToggle(query string, store *Store) (bool, string, bool) {
 	query = strings.TrimSpace(query)
@@ -383,7 +470,11 @@ func parseAIAlertToggle(query string, store *Store) (bool, string, bool) {
 	for _, byDisplay := range []bool{false, true} {
 		matched, id := 0, ""
 		for _, n := range nodes {
-			if k := scIf(byDisplay, resolveNodeDisplayName(n), n.ServerID); k != "" && (!byDisplay || k != "未命名节点") && n.ServerID != "" && strings.Contains(query, k) {
+			k := n.ServerID
+			if byDisplay {
+				k = resolveNodeDisplayName(n)
+			}
+			if k != "" && (!byDisplay || k != "未命名节点") && n.ServerID != "" && strings.Contains(query, k) {
 				matched, id = matched+1, n.ServerID
 			}
 		}
@@ -412,10 +503,17 @@ func sfBuildTelegramAllStats(store *Store) string {
 			online, cpuSum, memSum = online+1, cpuSum+n.Stats.CPU.UsagePercent, memSum+n.Stats.Memory.UsedPercent
 		}
 	}
-	denom := float64(max(1, online))
+	waitingLine := ""
+	if waiting > 0 {
+		waitingLine = fmt.Sprintf("\n待接入: %d", waiting)
+	}
+	var avgCPU, avgMem float64
+	if online > 0 {
+		denom := float64(online)
+		avgCPU, avgMem = cpuSum/denom, memSum/denom
+	}
 	return fmt.Sprintf("服务器统计\n总数: %d\n在线: %d\n离线: %d%s\n平均CPU: %.1f%%\n平均内存: %.1f%%\n统计时间: %s",
-		len(nodes), online, offline, scIf(waiting > 0, fmt.Sprintf("\n待接入: %d", waiting), ""),
-		scIf(online > 0, cpuSum/denom, 0.0), scIf(online > 0, memSum/denom, 0.0), time.Now().Format("2006-01-02 15:04:05"))
+		len(nodes), online, offline, waitingLine, avgCPU, avgMem, time.Now().Format("2006-01-02 15:04:05"))
 }
 func sfBuildTelegramServerList(store *Store) string {
 	nodes := store.AdminSnapshot()
@@ -424,7 +522,13 @@ func sfBuildTelegramServerList(store *Store) string {
 	}
 	var groups [3][]NodeView
 	for _, n := range nodes {
-		idx := scIf(n.Status == "offline", 1, scIf(n.Status == nodeStatusWaitingRegistration, 2, 0))
+		idx := 0
+		switch n.Status {
+		case "offline":
+			idx = 1
+		case nodeStatusWaitingRegistration:
+			idx = 2
+		}
 		groups[idx] = append(groups[idx], n)
 	}
 	titles, lines := [3]string{"在线服务器：", "离线服务器：", "待接入（已配置未上报）："}, []string{"服务器列表："}
@@ -433,7 +537,11 @@ func sfBuildTelegramServerList(store *Store) string {
 			continue
 		}
 		slices.SortFunc(list, func(a, b NodeView) int { return cmp.Compare(resolveNodeDisplayName(a), resolveNodeDisplayName(b)) })
-		lines = append(lines, scIf(i > 0, "\n"+titles[i], titles[i]))
+		if i > 0 {
+			lines = append(lines, "\n"+titles[i])
+		} else {
+			lines = append(lines, titles[i])
+		}
 		if len(list) == 0 {
 			lines = append(lines, "• 无")
 		}
@@ -448,11 +556,28 @@ func sfBuildTelegramServerStatus(store *Store, serverID string) string {
 		if n.ServerID != serverID {
 			continue
 		}
-		statusLabel := scIf(n.Status == "offline", "离线", scIf(n.Status == nodeStatusWaitingRegistration, "待接入", "在线"))
-		fmtTime := func(v int64) string { return scIf(v <= 0, "--", time.Unix(v, 0).Format("2006-01-02 15:04:05")) }
-		linkSpeed := scIf(n.NetSpeedMbps > 0, fmt.Sprintf("%d Mbps", n.NetSpeedMbps),
-			scIf(n.Stats.NetSpeedMbps >= 100, fmt.Sprintf("%.0f Mbps", n.Stats.NetSpeedMbps),
-				scIf(n.Stats.NetSpeedMbps > 0, fmt.Sprintf("%.1f Mbps", n.Stats.NetSpeedMbps), "--")))
+		statusLabel := "在线"
+		switch n.Status {
+		case "offline":
+			statusLabel = "离线"
+		case nodeStatusWaitingRegistration:
+			statusLabel = "待接入"
+		}
+		fmtTime := func(v int64) string {
+			if v <= 0 {
+				return "--"
+			}
+			return time.Unix(v, 0).Format("2006-01-02 15:04:05")
+		}
+		linkSpeed := "--"
+		switch {
+		case n.NetSpeedMbps > 0:
+			linkSpeed = fmt.Sprintf("%d Mbps", n.NetSpeedMbps)
+		case n.Stats.NetSpeedMbps >= 100:
+			linkSpeed = fmt.Sprintf("%.0f Mbps", n.Stats.NetSpeedMbps)
+		case n.Stats.NetSpeedMbps > 0:
+			linkSpeed = fmt.Sprintf("%.1f Mbps", n.Stats.NetSpeedMbps)
+		}
 		net := n.Stats.Network
 		out := fmt.Sprintf("服务器状态\nID: %s\n名称: %s\n状态: %s\n系统: %s / %s\nCPU: %.1f%%\n内存: %.1f%%\n网速: ↑ %s/s / ↓ %s/s\n累计流量: ↑ %s / ↓ %s\n带宽: %s\n运行时长: %s\n最后上报: %s\n首次上线: %s\n主机名: %s",
 			n.ServerID, resolveNodeDisplayName(n), statusLabel, n.Stats.OS, n.Stats.Arch, n.Stats.CPU.UsagePercent, n.Stats.Memory.UsedPercent,
@@ -475,7 +600,14 @@ func formatTelegramBytes(value float64) string {
 	for value >= 1024 && i < len(units)-1 {
 		value, i = value/1024, i+1
 	}
-	return fmt.Sprintf("%.*f %s", scIf(value >= 100, 0, scIf(value >= 10, 1, 2)), value, units[i])
+	prec := 2
+	switch {
+	case value >= 100:
+		prec = 0
+	case value >= 10:
+		prec = 1
+	}
+	return fmt.Sprintf("%.*f %s", prec, value, units[i])
 }
 func validateTelegramToken(token string) error {
 	v := strings.TrimSpace(token)

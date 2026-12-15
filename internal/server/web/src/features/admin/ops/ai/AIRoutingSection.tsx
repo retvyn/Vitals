@@ -47,7 +47,7 @@ export function AIRoutingSection({
       description={bi(
         locale,
         "选择 Telegram /ai 指令默认使用的服务商与系统提示词。",
-        "Select the default provider and system prompt for Telegram /ai diagnostics.",
+        "Select the default provider and system prompt for Telegram /ai diagnostics."
       )}
     >
       <OpsFieldRow
@@ -56,7 +56,7 @@ export function AIRoutingSection({
         hint={bi(
           locale,
           "未配置 API Key 时命令保持待激活。",
-          "Remains inactive until an API key is configured.",
+          "Remains inactive until an API key is configured."
         )}
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -91,7 +91,7 @@ export function AIRoutingSection({
         hint={bi(
           locale,
           "留空使用内置提示词，上限 2000 字符。",
-          "Leave blank for the built-in prompt (max 2000 chars).",
+          "Leave blank for the built-in prompt (max 2000 chars)."
         )}
       >
         <div className="space-y-1.5">
@@ -103,16 +103,14 @@ export function AIRoutingSection({
             placeholder={bi(
               locale,
               "例如：优先排查离线节点、磁盘告警与高丢包探测目标…",
-              "e.g. Prioritize offline nodes, disk pressure, and packet-loss probes…",
+              "e.g. Prioritize offline nodes, disk pressure, and packet-loss probes…"
             )}
             onChange={(e) => onPromptChange(e.target.value)}
           />
           <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
             <span
               className={
-                promptLen > MAX_AI_PROMPT_LENGTH
-                  ? "tabular-nums text-destructive"
-                  : "tabular-nums"
+                promptLen > MAX_AI_PROMPT_LENGTH ? "text-destructive tabular-nums" : "tabular-nums"
               }
             >
               {promptLen} / {MAX_AI_PROMPT_LENGTH}

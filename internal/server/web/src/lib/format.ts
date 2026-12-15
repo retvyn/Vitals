@@ -1,15 +1,16 @@
 import type { Locale, NodeView, TrafficLimitType } from "./types.ts";
-import { hasControlChar } from "./validation-url.ts";
+import { normalizeSafePublicURL } from "./validation-url.ts";
 
 export {
   compareNodeDisplayName,
   filterNodesBySearch,
   flattenGroupTree,
-  formatRegionFlag,
-  formatRegionLabel,
   formatRegionName,
+  isDiskHiddenByList,
+  isSensitivePublicDiskModel,
   nodeDiskPercent,
   nodeDiskTotals,
+  normalizeHiddenDisks,
   normalizeSelectionValues,
   parseSelectionValue,
   resolveNodeId,
@@ -17,6 +18,8 @@ export {
   resolveNodeName,
   resolveNodeSelectionValues,
   resolveNodeSelections,
+  resolvePublicNodeStatus,
+  toggleHiddenDisk,
   upsertSelectionValue,
 } from "./node-helpers.ts";
 
@@ -27,14 +30,14 @@ export const VITALS_GITHUB_URL = "https://github.com/retvyn/Vitals";
 const BUILTIN_DEFAULT_SUBTITLES = new Set(["主机监控", "server monitor", "host monitor"]);
 
 export function resolvePublicHomeTitle(
-  settings?: { home_title?: string | null; site_title?: string | null } | null,
+  settings?: { home_title?: string | null; site_title?: string | null } | null
 ): string {
   return String(settings?.home_title || settings?.site_title || "").trim() || "Vitals";
 }
 
 export function resolvePublicHomeSubtitle(
   rawSubtitle: string | undefined | null,
-  locale: Locale,
+  locale: Locale
 ): string {
   const trimmed = String(rawSubtitle ?? "").trim();
   if (!trimmed || BUILTIN_DEFAULT_SUBTITLES.has(trimmed.toLowerCase())) {
@@ -47,19 +50,7 @@ export const DEFAULT_SITE_ICON =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Crect x='2' y='2' width='60' height='60' rx='15' fill='%23141414' stroke='%232e2e2e' stroke-width='2'/%3E%3Cpath d='M16.5 41.5L26.5 25.5L35.5 35.5L47.5 19.5' stroke='%23fafafa' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='47.5' cy='19.5' r='3.6' fill='%23fafafa'/%3E%3C/svg%3E";
 
 export function normalizePublicIconURL(value: string | undefined | null): string {
-  const raw = String(value || "").trim();
-  if (!raw || raw.startsWith("//") || raw.includes("\\") || hasControlChar(raw)) {
-    return "";
-  }
-  if (typeof window === "undefined") {
-    return /^https?:\/\//i.test(raw) || raw.startsWith("/") ? raw : "";
-  }
-  try {
-    const parsed = new URL(raw, window.location.href);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? raw : "";
-  } catch {
-    return "";
-  }
+  return normalizeSafePublicURL(value, { allowRelativePath: true });
 }
 
 export async function copyTextToClipboard(value: string): Promise<void> {
@@ -123,7 +114,7 @@ export function formatByteRate(bytesPerSec: number | null | undefined): string {
 
 export function formatUptime(
   totalSeconds: number | null | undefined,
-  locale: Locale = "zh-CN",
+  locale: Locale = "zh-CN"
 ): string {
   const total = Math.max(0, Math.floor(Number(totalSeconds || 0)));
   const days = Math.floor(total / 86400);
@@ -141,10 +132,110 @@ export function formatUptime(
   return `${total} 秒`;
 }
 
-export function formatPercent(value: number | null | undefined, digits = 1): string {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return "--";
-  return `${Math.min(100, Math.max(0, num)).toFixed(digits)}%`;
+const SHORT_OS_DISTROS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/rocky(?:\s+linux)?\s+(\d+(?:\.\d+)?)/i, "Rocky"],
+  [/alma\s*linux\s+(\d+(?:\.\d+)?)/i, "AlmaLinux"],
+  [/centos(?:\s+(?:linux|stream))?\s+(\d+(?:\.\d+)?)/i, "CentOS"],
+  [/fedora(?:\s+linux)?\s+(\d+)/i, "Fedora"],
+  [/oracle(?:\s+linux(?:\s+server)?)?\s+(\d+(?:\.\d+)?)/i, "Oracle"],
+  [/opensuse(?:\s+leap)?\s+(\d+(?:\.\d+)?)/i, "openSUSE"],
+  [/amazon(?:\s+linux)?\s+(\d+(?:\.\d+)?)/i, "Amazon"],
+  [/nixos\s+(\d+\.\d+)/i, "NixOS"],
+  [/freebsd\s+(\d+(?:\.\d+)?)/i, "FreeBSD"],
+  [/openbsd\s+(\d+(?:\.\d+)?)/i, "OpenBSD"],
+  [/darwin\s+(\d+(?:\.\d+)?)/i, "Darwin"],
+];
+
+/**
+ * Normalizes verbose host OS strings into concise labels
+ * (e.g. "Debian 12", "Ubuntu 24.04", "macOS 15.8", "Windows 2022").
+ */
+export function formatShortOS(raw?: string | null, fallback = "—", maxLen = 22): string {
+  const input = String(raw || "").trim();
+  if (!input) return fallback;
+  const stripped = input
+    .replace(/\s*\([^)]*\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const winServer = stripped.match(/windows\s+server\s+(\d{4}(?:\s*r2)?)/i);
+  if (winServer) return `Windows ${winServer[1].replace(/\s+/g, " ").toUpperCase()}`;
+  const winDesktop = stripped.match(/windows\s+(\d+(?:\.\d+)?)/i);
+  if (winDesktop) return `Windows ${winDesktop[1]}`;
+
+  const mac = stripped.match(/(?:mac\s*os(?:\s*x)?|macos|osx)(?:\s+[a-z]+)*\s+(\d+(?:\.\d+)?)/i);
+  if (mac) return `macOS ${mac[1]}`;
+
+  const ubuntu = stripped.match(/ubuntu\s+(\d+\.\d+)/i);
+  if (ubuntu) return `Ubuntu ${ubuntu[1]}`;
+
+  const debian = stripped.match(/debian(?:\s+gnu\/linux)?\s+(\d+(?:\.\d+)?)/i);
+  if (debian) return `Debian ${debian[1]}`;
+
+  const alpine = stripped.match(/alpine(?:\s+linux)?\s+v?(\d+\.\d+)/i);
+  if (alpine) return `Alpine ${alpine[1]}`;
+
+  const rhel = stripped.match(
+    /red\s*hat(?:\s+enterprise\s+linux)?(?:\s+server)?\s+(\d+(?:\.\d+)?)/i
+  );
+  if (rhel) return `RHEL ${rhel[1]}`;
+
+  for (const [pattern, label] of SHORT_OS_DISTROS) {
+    const match = stripped.match(pattern);
+    if (match) return `${label} ${match[1]}`;
+  }
+
+  if (/arch(?:\s+linux)?\b/i.test(stripped)) return "Arch Linux";
+  if (/opensuse\s+tumbleweed/i.test(stripped)) return "openSUSE";
+  if (/gentoo/i.test(stripped)) return "Gentoo";
+  if (/kali/i.test(stripped)) return "Kali";
+
+  const cleaned =
+    stripped
+      .replace(/\bgnu\/linux\b/gi, "")
+      .replace(/\b(lts|standard|enterprise|datacenter|edition|release)\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim() || input;
+  return maxLen > 0 && cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned;
+}
+
+const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const dateTimeFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+export function formatLocaleDate(
+  tsSec: number | undefined | null,
+  locale: Locale = "zh-CN"
+): string {
+  const ts = Number(tsSec || 0);
+  if (!Number.isFinite(ts) || ts <= 0) return "—";
+  let fmt = dateFormatterCache.get(locale);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale);
+    dateFormatterCache.set(locale, fmt);
+  }
+  return fmt.format(ts * 1000);
+}
+
+export function formatLocaleDateTime(
+  tsSec: number | undefined | null,
+  locale: Locale = "zh-CN"
+): string {
+  const ts = Number(tsSec || 0);
+  if (!Number.isFinite(ts) || ts <= 0) return "—";
+  let fmt = dateTimeFormatterCache.get(locale);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+    dateTimeFormatterCache.set(locale, fmt);
+  }
+  return fmt.format(ts * 1000);
 }
 
 export function formatLatency(ms: number | null | undefined): string {
@@ -158,7 +249,7 @@ export function formatLatency(ms: number | null | undefined): string {
 
 export function formatLoad(load1?: number, load5?: number, load15?: number): string {
   const vals = [load1, load5, load15].map((v) =>
-    Number.isFinite(Number(v)) ? Number(v).toFixed(2) : "--",
+    Number.isFinite(Number(v)) ? Number(v).toFixed(2) : "--"
   );
   return vals.join(" / ");
 }
@@ -166,7 +257,7 @@ export function formatLoad(load1?: number, load5?: number, load15?: number): str
 export function formatExpiry(
   expireAt?: number,
   locale: Locale = "zh-CN",
-  nowSec = Math.floor(Date.now() / 1000),
+  nowSec = Math.floor(Date.now() / 1000)
 ): { label: string; remainingDays: number | null; state: "none" | "ok" | "soon" | "expired" } {
   if (!expireAt || !Number.isFinite(expireAt)) {
     return { label: locale === "en-US" ? "Unset" : "未设置", remainingDays: null, state: "none" };
@@ -182,7 +273,7 @@ export function formatExpiry(
 
 export function formatTrafficModeLabel(
   mode: TrafficLimitType | undefined,
-  locale: Locale = "zh-CN",
+  locale: Locale = "zh-CN"
 ): string {
   if (locale === "en-US") {
     switch (mode) {
@@ -232,7 +323,7 @@ export function formatNodeRenewal(node: NodeView, locale: Locale = "zh-CN"): str
   if (!node.expire_at) {
     return locale === "en-US" ? "Unset" : "未设置";
   }
-  const date = new Date(node.expire_at * 1000).toLocaleDateString(locale);
+  const date = formatLocaleDate(node.expire_at, locale);
   if (!node.auto_renew || !node.renew_interval_sec) {
     return date;
   }
@@ -266,7 +357,7 @@ export function toDateTimeLocalValue(value?: number): string {
   const date = new Date(value * 1000);
   const pad = (num: number) => String(num).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
+    date.getHours()
   )}:${pad(date.getMinutes())}`;
 }
 

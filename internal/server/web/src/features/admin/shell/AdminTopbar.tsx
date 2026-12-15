@@ -1,5 +1,4 @@
-import type { MouseEvent } from "react";
-import { motion } from "motion/react";
+import { memo, type MouseEvent } from "react";
 import { ArrowUpRight, LogOut, Search } from "lucide-react";
 import { TriangleMark } from "@/components/canvas";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -25,7 +24,7 @@ export interface AdminTopbarProps {
   onRequestLogout: () => void;
 }
 
-export function AdminTopbar({
+export const AdminTopbar = memo(function AdminTopbar({
   currentPage,
   sectionErrors,
   siteTitle,
@@ -44,7 +43,7 @@ export function AdminTopbar({
   const handleLinkClick = (
     event: MouseEvent<HTMLAnchorElement>,
     page: AdminPage,
-    section: string | null,
+    section: string | null
   ) => {
     if (!shouldHandleAdminNavigation(event)) return;
     event.preventDefault();
@@ -99,12 +98,10 @@ export function AdminTopbar({
           <a
             href={adminPageHref("dashboard", null)}
             onClick={(event) => handleLinkClick(event, "dashboard", null)}
-            className="inline-flex max-w-[160px] shrink-0 items-center gap-2 rounded-[2px] text-foreground transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex max-w-[160px] shrink-0 items-center gap-2 rounded-[2px] text-foreground transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
           >
             <TriangleMark size={18} label={siteTitle} />
-            <span className="truncate text-[14px] font-medium tracking-[-0.02em]">
-              {siteTitle}
-            </span>
+            <span className="truncate text-[14px] font-medium tracking-[-0.02em]">{siteTitle}</span>
           </a>
 
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
@@ -126,10 +123,10 @@ export function AdminTopbar({
                   aria-current={active ? "page" : undefined}
                   onClick={(event) => handleLinkClick(event, item.id, firstSection)}
                   className={cn(
-                    "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[2px] px-2.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                    "relative inline-flex shrink-0 items-center gap-1.5 rounded-[2px] px-2.5 text-[13px] whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                     active
                       ? "font-medium text-foreground"
-                      : "font-normal text-[var(--ink-secondary)] hover:text-foreground",
+                      : "font-normal text-[var(--ink-secondary)] hover:text-foreground"
                   )}
                 >
                   <span>{label}</span>
@@ -140,10 +137,9 @@ export function AdminTopbar({
                     />
                   ) : null}
                   {active ? (
-                    <motion.span
-                      layoutId="admin-nav-underline"
-                      transition={{ type: "spring", stiffness: 460, damping: 36 }}
-                      className="pointer-events-none absolute inset-x-1.5 bottom-0 h-[1.5px] bg-[#171717] dark:bg-[#ededed]"
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-1.5 bottom-0 h-[1.5px] bg-foreground"
                     />
                   ) : null}
                 </a>
@@ -158,7 +154,7 @@ export function AdminTopbar({
             onClick={onOpenCommandPalette}
             aria-label={t("admin.commandPalette")}
             title={t("admin.commandPalette")}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
           >
             <Search aria-hidden="true" className="size-3.5" />
             <kbd className="pointer-events-none hidden font-mono text-[11px] tracking-[0.02em] sm:inline">
@@ -173,9 +169,9 @@ export function AdminTopbar({
                 onClick={onReconnectSocket}
                 aria-label={wsIndicator.tip}
                 className={cn(
-                  "inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[6px] transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                  "inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[6px] transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                   wsIndicator.shortLabel ? "px-2" : "size-8",
-                  wsIndicator.textClass,
+                  wsIndicator.textClass
                 )}
               >
                 <span
@@ -198,7 +194,7 @@ export function AdminTopbar({
             href={monitorHref}
             rel="noreferrer"
             title={t("admin.openPublic")}
-            className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2 text-[13px] text-[var(--ink-secondary)] transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2 text-[13px] text-[var(--ink-secondary)] transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
           >
             <span className="hidden md:inline">{isEn ? "Status" : "公开页"}</span>
             <ArrowUpRight aria-hidden="true" className="size-3.5" />
@@ -209,7 +205,7 @@ export function AdminTopbar({
             onClick={onRequestLogout}
             aria-label={t("admin.logout")}
             title={t("admin.logout")}
-            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ink-secondary)] transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[6px] text-[var(--ink-secondary)] transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
           >
             <LogOut aria-hidden="true" className="size-3.5" />
           </button>
@@ -217,4 +213,4 @@ export function AdminTopbar({
       </div>
     </header>
   );
-}
+});

@@ -10,9 +10,15 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { normalizePublicIconURL } from "@/lib/format";
-import { LOCALE_OPTIONS, useI18n } from "@/lib/i18n";
-import { EditorialBandStack, EditorialSectionGrid, OpsFieldRow, OpsSwitchRow, bi } from "../ops-shared";
-import { normalizeLocaleValue, type BasicSettingsDraft } from "./settings-model";
+import { LOCALE_OPTIONS, normalizeLocale, useI18n } from "@/lib/i18n";
+import {
+  EditorialBandStack,
+  EditorialSectionGrid,
+  OpsFieldRow,
+  OpsSwitchRow,
+  bi,
+} from "../ops-shared";
+import type { BasicSettingsDraft } from "./settings-model";
 import type { BasicFieldErrors } from "./settings-validation";
 
 export interface SiteSectionProps {
@@ -35,7 +41,7 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         description={bi(
           locale,
           "自定义公开状态页标题、主副文案、图标与背景图。",
-          "Customize public status page titles, favicon, and optional backdrop.",
+          "Customize public status page titles, favicon, and optional backdrop."
         )}
       >
         <OpsFieldRow
@@ -63,7 +69,11 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         <OpsFieldRow
           label={t("admin.settings.siteTitle")}
           htmlFor="settings-site-title"
-          hint={bi(locale, "用于浏览器标签页与管理后台品牌名。", "Shown in browser tab title and admin console header.")}
+          hint={bi(
+            locale,
+            "用于浏览器标签页与管理后台品牌名。",
+            "Shown in browser tab title and admin console header."
+          )}
         >
           <Input
             id="settings-site-title"
@@ -78,7 +88,11 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         <OpsFieldRow
           label={t("admin.settings.homeTitle")}
           htmlFor="settings-home-title"
-          hint={bi(locale, "显示在公开状态页顶栏左侧的主标题。", "Displayed as the primary title in the public status page header.")}
+          hint={bi(
+            locale,
+            "显示在公开状态页顶栏左侧的主标题。",
+            "Displayed as the primary title in the public status page header."
+          )}
         >
           <Input
             id="settings-home-title"
@@ -93,7 +107,11 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         <OpsFieldRow
           label={t("admin.settings.homeSubtitle")}
           htmlFor="settings-home-subtitle"
-          hint={bi(locale, "显示在公开状态页顶栏主标题右侧的副标题。", "Displayed beside the primary title in the public status page header.")}
+          hint={bi(
+            locale,
+            "显示在公开状态页顶栏主标题右侧的副标题。",
+            "Displayed beside the primary title in the public status page header."
+          )}
         >
           <Input
             id="settings-home-subtitle"
@@ -108,7 +126,11 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         <OpsFieldRow
           label={t("admin.settings.siteIcon")}
           htmlFor="settings-site-icon"
-          hint={bi(locale, "支持 http(s):// 或相对路径，留空用默认图标。", "Supports http(s):// or relative path. Blank uses default.")}
+          hint={bi(
+            locale,
+            "支持 http(s):// 或相对路径，留空用默认图标。",
+            "Supports http(s):// or relative path. Blank uses default."
+          )}
           error={fieldErrors.siteIcon}
           errorId="settings-site-icon-error"
         >
@@ -175,18 +197,22 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         description={bi(
           locale,
           "设置公开页默认语言及按 ISO-2 地区代码的分组索引。",
-          "Set default public language and automatic ISO-2 region grouping.",
+          "Set default public language and automatic ISO-2 region grouping."
         )}
       >
         <OpsFieldRow
           label={t("locale.label")}
           htmlFor="settings-site-locale"
-          hint={bi(locale, "新访客首次打开公开页的默认语言。", "Default language for first-time public visitors.")}
+          hint={bi(
+            locale,
+            "新访客首次打开公开页的默认语言。",
+            "Default language for first-time public visitors."
+          )}
         >
           <Select
             value={draft.locale}
             disabled={disabled}
-            onValueChange={(val) => onChange("locale", normalizeLocaleValue(val))}
+            onValueChange={(val) => onChange("locale", normalizeLocale(val))}
           >
             <SelectTrigger id="settings-site-locale" className="w-44">
               <SelectValue />
@@ -204,7 +230,11 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         <OpsSwitchRow
           label={t("admin.settings.regionGroup")}
           htmlFor="settings-region-group"
-          hint={bi(locale, "按节点 ISO-2 地区代码生成二级分组。", "Group nodes by ISO-2 region code in public navigation.")}
+          hint={bi(
+            locale,
+            "按节点 ISO-2 地区代码生成二级分组。",
+            "Group nodes by ISO-2 region code in public navigation."
+          )}
         >
           <Switch
             id="settings-region-group"
@@ -220,7 +250,7 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
           hint={bi(
             locale,
             "在公开状态页顶栏右侧显示进入管理后台的快捷按钮。",
-            "Show a shortcut button to the Admin Console in the public page topbar.",
+            "Show a shortcut button to the Admin Console in the public page topbar."
           )}
         >
           <Switch

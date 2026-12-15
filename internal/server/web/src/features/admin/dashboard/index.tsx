@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { PageHeader } from "@/components/shared";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -22,6 +22,7 @@ export default function DashboardPage({
   nodes,
   nodesLoaded,
   onNavigate,
+  onSelectNode,
 }: DashboardPageProps) {
   const { t } = useI18n();
 
@@ -34,30 +35,21 @@ export default function DashboardPage({
 
   const fleetKpis = useMemo(() => deriveFleetKpis(nodes), [nodes]);
   const trafficKpis = useMemo(() => deriveTrafficKpis(nodes), [nodes]);
-  const latestRateRef = useRef(trafficKpis.totalBytesPerSec);
-
-  useEffect(() => {
-    latestRateRef.current = trafficKpis.totalBytesPerSec;
-  }, [trafficKpis.totalBytesPerSec]);
+  const sampleThroughput = useEffectEvent(() => {
+    if (document.hidden) return;
+    const current = trafficKpis.totalBytesPerSec;
+    setThroughputSamples((prev) => {
+      const next = [...prev, current];
+      return next.length > THROUGHPUT_HISTORY_CAP
+        ? next.slice(next.length - THROUGHPUT_HISTORY_CAP)
+        : next;
+    });
+  });
 
   useEffect(() => {
     if (!nodesLoaded) return;
-    const sample = (force = false) => {
-      if (!force && document.hidden) return;
-      const current = latestRateRef.current;
-      setThroughputSamples((prev) => {
-        const next = [...prev, current];
-        return next.length > THROUGHPUT_HISTORY_CAP
-          ? next.slice(next.length - THROUGHPUT_HISTORY_CAP)
-          : next;
-      });
-    };
-    const initTimer = window.setTimeout(() => sample(true), 0);
-    const interval = window.setInterval(() => sample(false), THROUGHPUT_SAMPLE_MS);
-    return () => {
-      window.clearTimeout(initTimer);
-      window.clearInterval(interval);
-    };
+    const interval = window.setInterval(sampleThroughput, THROUGHPUT_SAMPLE_MS);
+    return () => window.clearInterval(interval);
   }, [nodesLoaded]);
 
   const loadSystemStatus = useCallback((force = false) => {
@@ -99,7 +91,7 @@ export default function DashboardPage({
   const endpointReady = Boolean(
     configuredEndpoint
       ? !isLoopbackAgentHost(configuredEndpoint)
-      : suggestedEndpoint && !isLoopbackAgentHost(suggestedEndpoint),
+      : suggestedEndpoint && !isLoopbackAgentHost(suggestedEndpoint)
   );
 
   const throughputSeries = useMemo(() => {
@@ -109,7 +101,7 @@ export default function DashboardPage({
       .map(
         (n) =>
           Math.max(0, Number(n.stats?.network?.tx_bytes_per_sec) || 0) +
-          Math.max(0, Number(n.stats?.network?.rx_bytes_per_sec) || 0),
+          Math.max(0, Number(n.stats?.network?.rx_bytes_per_sec) || 0)
       );
     if (perNode.length >= 2) return perNode;
     return [trafficKpis.totalBytesPerSec, trafficKpis.totalBytesPerSec];
@@ -176,7 +168,12 @@ export default function DashboardPage({
       </div>
 
       {!showOnboarding ? (
-        <AttentionNodesCard nodes={nodes} loading={!nodesLoaded} onNavigate={onNavigate} />
+        <AttentionNodesCard
+          nodes={nodes}
+          loading={!nodesLoaded}
+          onNavigate={onNavigate}
+          onSelectNode={onSelectNode}
+        />
       ) : null}
     </div>
   );

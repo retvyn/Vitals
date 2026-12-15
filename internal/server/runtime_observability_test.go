@@ -175,6 +175,16 @@ func TestRuntimeObservabilityStrictInvariantsFlagAndSanitize(t *testing.T) {
 	if got := store.invariantViolations.Load(); got != 1 {
 		t.Fatalf("invariantViolations = %d, want 1", got)
 	}
+	// persist() must also execute checkRuntimeInvariants on in-memory stores (dataPath == "").
+	if store.dataPath != "" {
+		t.Fatalf("expected in-memory store with empty dataPath, got %q", store.dataPath)
+	}
+	if err := store.persist(); err != nil {
+		t.Fatalf("in-memory persist() unexpected error: %v", err)
+	}
+	if got := store.invariantViolations.Load(); got != 2 {
+		t.Fatalf("persist() on in-memory store did not run checkRuntimeInvariants: invariantViolations = %d, want 2", got)
+	}
 
 	store.SanitizeLoadedState()
 	if err := store.VerifyInvariants(); err != nil {

@@ -15,7 +15,7 @@ export interface OscilloscopePoint {
   [seriesKey: string]: number | null | undefined;
 }
 
-export interface TraceStyle {
+interface TraceStyle {
   stroke: string;
   dash: number[];
   width: number;
@@ -33,7 +33,7 @@ export function resolveTraceStyles(isDark: boolean): TraceStyle[] {
   ];
 }
 
-export function formatOscAxisTime(ts: number, spanSec: number): string {
+function formatOscAxisTime(ts: number, spanSec: number): string {
   const ms = ts > 1e12 ? ts : ts * 1000;
   const d = new Date(ms);
   if (!Number.isFinite(d.getTime())) return "--:--";
@@ -75,7 +75,7 @@ export function niceOscUpperBound(maxVal: number): number {
 function traceMonotoneSegment(
   ctx: CanvasRenderingContext2D,
   seg: ReadonlyArray<readonly [number, number]>,
-  moveToFirst: boolean,
+  moveToFirst: boolean
 ): void {
   const n = seg.length;
   if (n === 0) return;
@@ -118,18 +118,50 @@ function traceMonotoneSegment(
     const y0 = seg[i][1];
     const x1 = seg[i + 1][0];
     const y1 = seg[i + 1][1];
-    ctx.bezierCurveTo(
-      x0 + h,
-      y0 + tangent[i] * h,
-      x1 - h,
-      y1 - tangent[i + 1] * h,
-      x1,
-      y1,
-    );
+    ctx.bezierCurveTo(x0 + h, y0 + tangent[i] * h, x1 - h, y1 - tangent[i + 1] * h, x1, y1);
   }
 }
 
-export interface DrawOscilloscopeParams {
+export function computeOscPointFrac(points: ReadonlyArray<OscilloscopePoint>, idx: number): number {
+  if (points.length <= 1) return 0.5;
+  const clampedIdx = Math.max(0, Math.min(points.length - 1, idx));
+  const tMin = points[0].time;
+  const tSpan = points[points.length - 1].time - tMin;
+  if (tSpan > 0 && Number.isFinite(tSpan)) {
+    return Math.min(1, Math.max(0, (points[clampedIdx].time - tMin) / tSpan));
+  }
+  return clampedIdx / (points.length - 1);
+}
+
+export function findNearestOscPointIndex(
+  points: ReadonlyArray<OscilloscopePoint>,
+  frac: number
+): number {
+  if (points.length <= 1) return 0;
+  const clampedFrac = Math.min(1, Math.max(0, frac));
+  const tMin = points[0].time;
+  const tSpan = points[points.length - 1].time - tMin;
+  if (!(tSpan > 0 && Number.isFinite(tSpan))) {
+    return Math.round(clampedFrac * (points.length - 1));
+  }
+  const targetTime = tMin + clampedFrac * tSpan;
+  let lo = 0;
+  let hi = points.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid].time < targetTime) lo = mid + 1;
+    else hi = mid;
+  }
+  if (
+    lo > 0 &&
+    Math.abs(points[lo - 1].time - targetTime) <= Math.abs(points[lo].time - targetTime)
+  ) {
+    return lo - 1;
+  }
+  return lo;
+}
+
+interface DrawOscilloscopeParams {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
@@ -195,6 +227,8 @@ export function drawOscilloscopeCanvas({
   }
 
   // Quiet X-axis timestamps & minimal tick notches
+  const tMin = points.length > 0 ? points[0].time : 0;
+  const tSpan = points.length > 1 ? points[points.length - 1].time - tMin : 0;
   if (points.length > 0) {
     ctx.textBaseline = "top";
     const xTicks = Math.min(5, Math.max(2, Math.floor(plotW / 115)));
@@ -203,23 +237,20 @@ export function drawOscilloscopeCanvas({
     for (let i = 0; i <= xTicks; i += 1) {
       const frac = i / xTicks;
       const idx = Math.min(points.length - 1, Math.round(frac * (points.length - 1)));
+      const tickTime = tSpan > 0 && Number.isFinite(tSpan) ? tMin + frac * tSpan : points[idx].time;
       const x = Math.round(OSC_PAD.left + frac * plotW) + 0.5;
       ctx.moveTo(x, OSC_PAD.top + plotH);
       ctx.lineTo(x, OSC_PAD.top + plotH + 3.5);
       ctx.textAlign = i === 0 ? "left" : i === xTicks ? "right" : "center";
-      ctx.fillText(formatOscAxisTime(points[idx].time, spanSec), x, OSC_PAD.top + plotH + 7);
+      ctx.fillText(formatOscAxisTime(tickTime, spanSec), x, OSC_PAD.top + plotH + 7);
     }
     ctx.stroke();
   }
 
   if (points.length === 0 || visibleSeries.length === 0) return;
 
-  const xAt = (idx: number) =>
-    points.length === 1
-      ? OSC_PAD.left + plotW / 2
-      : OSC_PAD.left + (idx / (points.length - 1)) * plotW;
-  const yAt = (val: number) =>
-    OSC_PAD.top + plotH - Math.min(1, Math.max(0, val / yMax)) * plotH;
+  const xAt = (idx: number) => OSC_PAD.left + computeOscPointFrac(points, idx) * plotW;
+  const yAt = (val: number) => OSC_PAD.top + plotH - Math.min(1, Math.max(0, val / yMax)) * plotH;
 
   // Packet-loss floor ticks along baseline
   if (lossBySeries) {

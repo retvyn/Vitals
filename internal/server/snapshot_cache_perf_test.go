@@ -181,7 +181,7 @@ func TestSnapshotCacheProfileReuseAcrossRealHeartbeats(t *testing.T) {
 		store.profiles["wait-node"] = &NodeProfile{
 			ServerID:     "srv-wait-1",
 			Alias:        "Waiting Node",
-			AlertEnabled: boolPointer(true),
+			AlertEnabled: new(true),
 			UpdatedAt:    1700000000,
 		}
 		b1, _ := store.scSnapshotBuf(now, true)

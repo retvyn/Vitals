@@ -79,10 +79,16 @@ func isHardwareWindowsGPUPnPID(pnpDeviceID, vendor string) bool {
 func inferWindowsDirectXVersion(driverVersion, dxRegVersion string) string {
 	if first, _, _ := strings.Cut(strings.TrimSpace(driverVersion), "."); first != "" {
 		if major, err := strconv.Atoi(first); err == nil && major >= 10 {
-			return pick(major >= 20, "12", "11")
+			if major >= 20 {
+				return "12"
+			}
+			return "11"
 		}
 	}
-	return pick(strings.HasPrefix(strings.TrimSpace(dxRegVersion), "4.09"), "12", "")
+	if strings.HasPrefix(strings.TrimSpace(dxRegVersion), "4.09") {
+		return "12"
+	}
+	return ""
 }
 func parseWindowsGPUStaticJSON(raw string) ([]windowsGPUStaticAdapter, error) {
 	trimmed := strings.TrimSpace(strings.TrimPrefix(raw, "\uFEFF"))
@@ -209,7 +215,7 @@ func mergeWindowsAndNVIDIAGPUs(staticAdapters []windowsGPUStaticAdapter, dynamic
 			gpu.Name, gpu.Vendor, gpu.DriverVersion, gpu.DriverDate, gpu.DirectXVersion = a.Name, a.Vendor, a.DriverVersion, a.DriverDate, a.DirectXVersion
 		}
 		if agg := dynamic[i]; agg != nil {
-			gpu.Engine3DPercent, gpu.EngineCopyPercent, gpu.EngineVideoEncodePercent, gpu.EngineVideoDecodePercent = sanitizeOptionalPercentPtr(agg.Engine3D), sanitizeOptionalPercentPtr(agg.EngineCopy), sanitizeOptionalPercentPtr(agg.EngineEncode), sanitizeOptionalPercentPtr(agg.EngineDecode)
+			gpu.Engine3DPercent, gpu.EngineCopyPercent, gpu.EngineVideoEncodePercent, gpu.EngineVideoDecodePercent = sanitizeFloatPtr(agg.Engine3D, clampPercent, true), sanitizeFloatPtr(agg.EngineCopy, clampPercent, true), sanitizeFloatPtr(agg.EngineEncode, clampPercent, true), sanitizeFloatPtr(agg.EngineDecode, clampPercent, true)
 			maxU := 0.0
 			for _, p := range [5]*float64{agg.Engine3D, agg.EngineCopy, agg.EngineEncode, agg.EngineDecode, agg.EngineOther} {
 				if p != nil {
@@ -221,7 +227,7 @@ func mergeWindowsAndNVIDIAGPUs(staticAdapters []windowsGPUStaticAdapter, dynamic
 		if nv := findNV(a); nv != nil {
 			gpu.ID, gpu.MemoryTotal, gpu.MemoryUsed = cmp.Or(nv.ID, gpu.ID), cmp.Or(nv.MemoryTotal, gpu.MemoryTotal), cmp.Or(gpu.MemoryUsed, nv.MemoryUsed)
 			gpu.TemperatureC, gpu.PowerW, gpu.UtilizationPercent = cmp.Or(nv.TemperatureC, gpu.TemperatureC), cmp.Or(nv.PowerW, gpu.PowerW), cmp.Or(gpu.UtilizationPercent, nv.UtilizationPercent)
-			gpu.EngineVideoEncodePercent, gpu.EngineVideoDecodePercent = cmp.Or(gpu.EngineVideoEncodePercent, sanitizeOptionalPercentPtr(nv.EngineVideoEncodePercent)), cmp.Or(gpu.EngineVideoDecodePercent, sanitizeOptionalPercentPtr(nv.EngineVideoDecodePercent))
+			gpu.EngineVideoEncodePercent, gpu.EngineVideoDecodePercent = cmp.Or(gpu.EngineVideoEncodePercent, sanitizeFloatPtr(nv.EngineVideoEncodePercent, clampPercent, true)), cmp.Or(gpu.EngineVideoDecodePercent, sanitizeFloatPtr(nv.EngineVideoDecodePercent, clampPercent, true))
 			if includeStatic {
 				gpu.DriverVersion = cmp.Or(gpu.DriverVersion, nv.DriverVersion)
 			}
@@ -291,13 +297,25 @@ func collectLinuxSysfsGPUsWithOptions(hostRoot string, includeStatic, includeNVI
 		finalizeGPUMemory(&gpu)
 		if includeStatic {
 			devHex, root := readTrimmed(filepath.Join(devDir, "device"), 64), cmp.Or(strings.TrimSpace(hostRoot), "/")
-			gpu.Vendor, gpu.Name = vendor, cmp.Or(cleanGPUText(readSmallTextFile(filepath.Join(devDir, "product_name"), 256), 160), pick(devHex != "", fmt.Sprintf("%s GPU (%s)", vendor, devHex), vendor+" GPU"))
+			gpu.Vendor = vendor
+			gpu.Name = cleanGPUText(readSmallTextFile(filepath.Join(devDir, "product_name"), 256), 160)
+			if gpu.Name == "" {
+				if devHex != "" {
+					gpu.Name = fmt.Sprintf("%s GPU (%s)", vendor, devHex)
+				} else {
+					gpu.Name = vendor + " GPU"
+				}
+			}
 			if driverMod != "" {
 				gpu.DriverVersion = cleanGPUText(readSmallTextFile(filepath.Join(root, "sys", "module", driverMod, "version"), 128), 64)
 			}
 			if gpu.DriverVersion == "" {
 				rel := cleanGPUText(readSmallTextFile(filepath.Join(root, "proc", "sys", "kernel", "osrelease"), 128), 64)
-				gpu.DriverVersion = cmp.Or(pick(rel != "" && driverMod != "", fmt.Sprintf("%s (%s)", driverMod, rel), rel), cleanGPUText(vendor, 64))
+				if rel != "" && driverMod != "" {
+					gpu.DriverVersion = fmt.Sprintf("%s (%s)", driverMod, rel)
+				} else {
+					gpu.DriverVersion = cmp.Or(rel, cleanGPUText(vendor, 64))
+				}
 			}
 		}
 		gpus = append(gpus, gpu)

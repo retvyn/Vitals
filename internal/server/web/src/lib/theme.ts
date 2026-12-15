@@ -6,30 +6,33 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import type { ResolvedTheme, ThemeMode } from "./types.ts";
 
-export const THEME_STORAGE_KEY = "vitals_geist_theme";
+const THEME_STORAGE_KEY = "vitals_geist_theme";
 const THEME_COLOR_LIGHT = "#fafafa";
 const THEME_COLOR_DARK = "#0a0a0a";
 
-export function normalizeThemeMode(value: string | null | undefined): ThemeMode {
-  const mode = String(value || "").trim().toLowerCase();
+function normalizeThemeMode(value: string | null | undefined): ThemeMode {
+  const mode = String(value || "")
+    .trim()
+    .toLowerCase();
   if (mode === "light" || mode === "dark" || mode === "auto") {
     return mode;
   }
   return "light";
 }
 
-export function getSystemTheme(): ResolvedTheme {
+function getSystemTheme(): ResolvedTheme {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return "light";
   }
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-export function readStoredThemeMode(): ThemeMode {
+function readStoredThemeMode(): ThemeMode {
   if (typeof window === "undefined") return "light";
   try {
     return normalizeThemeMode(window.localStorage.getItem(THEME_STORAGE_KEY));
@@ -38,7 +41,7 @@ export function readStoredThemeMode(): ThemeMode {
   }
 }
 
-export function applyThemeToDocument(mode: ThemeMode): ResolvedTheme {
+function applyThemeToDocument(mode: ThemeMode): ResolvedTheme {
   const resolved: ResolvedTheme = mode === "auto" ? getSystemTheme() : mode;
   if (typeof document === "undefined") return resolved;
   const root = document.documentElement;
@@ -52,7 +55,7 @@ export function applyThemeToDocument(mode: ThemeMode): ResolvedTheme {
   return resolved;
 }
 
-export interface ThemeContextValue {
+interface ThemeContextValue {
   mode: ThemeMode;
   resolvedTheme: ResolvedTheme;
   setMode: (mode: ThemeMode) => void;
@@ -74,7 +77,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage quota/privacy errors
     }
-    applyThemeToDocument(normalized);
   }, []);
 
   const cycleMode = useCallback(() => {
@@ -97,9 +99,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     };
     const handleStorage = (event: StorageEvent) => {
       if (event.key !== THEME_STORAGE_KEY) return;
-      const synced = normalizeThemeMode(event.newValue);
-      setModeState(synced);
-      applyThemeToDocument(synced);
+      setModeState(normalizeThemeMode(event.newValue));
     };
 
     media?.addEventListener("change", handleMediaChange);
@@ -112,7 +112,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ThemeContextValue>(
     () => ({ mode, resolvedTheme, setMode, cycleMode }),
-    [mode, resolvedTheme, setMode, cycleMode],
+    [mode, resolvedTheme, setMode, cycleMode]
   );
 
   return createElement(ThemeContext.Provider, { value }, children);
@@ -130,4 +130,24 @@ export function useTheme(): ThemeContextValue {
     },
     cycleMode: () => {},
   };
+}
+
+function subscribeReducedMotion(onChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function getReducedMotionSnapshot(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export function useReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, () => false);
 }

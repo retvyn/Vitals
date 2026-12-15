@@ -20,6 +20,7 @@ export interface AttentionNodesCardProps {
   nodes: NodeView[];
   loading: boolean;
   onNavigate: AdminNavigateFn;
+  onSelectNode: (nodeId: string) => void;
 }
 
 type NodeScopeTab = "attention" | "all";
@@ -28,6 +29,7 @@ export function AttentionNodesCard({
   nodes,
   loading,
   onNavigate,
+  onSelectNode,
 }: AttentionNodesCardProps) {
   const { locale, t } = useI18n();
   const isEn = locale === "en-US";
@@ -36,7 +38,7 @@ export function AttentionNodesCard({
   const allRows = useMemo(() => deriveAttentionRows(nodes, locale), [locale, nodes]);
   const attentionRows = useMemo(
     () => allRows.filter((row) => row.severity !== "healthy"),
-    [allRows],
+    [allRows]
   );
 
   const displayedRows =
@@ -59,15 +61,7 @@ export function AttentionNodesCard({
           return isEn ? "Expiry" : "即将到期";
       }
     },
-    [isEn, t],
-  );
-
-  const jumpToNode = useCallback(
-    (nodeId: string) => {
-      onNavigate("servers", null);
-      window.dispatchEvent(new CustomEvent("cm:select-node", { detail: { nodeId } }));
-    },
-    [onNavigate],
+    [isEn, t]
   );
 
   const columns = useMemo<ColumnDef<AttentionNodeRow>[]>(
@@ -85,7 +79,7 @@ export function AttentionNodesCard({
                 aria-hidden="true"
                 className={cn(
                   "size-1.5 shrink-0 rounded-full",
-                  item.online ? "bg-[var(--ink-terminal)]" : "bg-[#ff1744]",
+                  item.online ? "bg-[var(--ink-terminal)]" : "bg-[#ff1744]"
                 )}
               />
               <div className="min-w-0">
@@ -118,7 +112,10 @@ export function AttentionNodesCard({
           if (item.reasons.length === 0) {
             return (
               <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--ink-terminal)]">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--ink-terminal)]" />
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 rounded-full bg-[var(--ink-terminal)]"
+                />
                 {t("common.online")}
               </span>
             );
@@ -192,7 +189,7 @@ export function AttentionNodesCard({
         accessorFn: (row) => row.txBytesPerSec + row.rxBytesPerSec,
         cell: ({ row }) =>
           row.original.online ? (
-            <div className="whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums">
+            <div className="font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
               ↑ {formatByteRate(row.original.txBytesPerSec)} · ↓{" "}
               {formatByteRate(row.original.rxBytesPerSec)}
             </div>
@@ -204,7 +201,7 @@ export function AttentionNodesCard({
         accessorKey: "uptimeSec",
         header: t("public.card.uptime"),
         cell: ({ row }) => (
-          <span className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
+          <span className="font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">
             {row.original.online ? formatUptime(row.original.uptimeSec, locale) : "--"}
           </span>
         ),
@@ -219,16 +216,16 @@ export function AttentionNodesCard({
             aria-label={`${isEn ? "Inspect" : "查看"} ${row.original.nodeName}`}
             onClick={(event) => {
               event.stopPropagation();
-              jumpToNode(row.original.nodeId);
+              onSelectNode(row.original.nodeId);
             }}
-            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
           >
             <ArrowUpRight aria-hidden="true" className="size-3.5" />
           </button>
         ),
       },
     ],
-    [isEn, jumpToNode, locale, reasonLabel, t],
+    [isEn, locale, onSelectNode, reasonLabel, t]
   );
 
   return (
@@ -253,17 +250,22 @@ export function AttentionNodesCard({
 
         <div className="flex flex-wrap items-center gap-2">
           {attentionRows.length > 0 ? (
-            <div className="inline-flex items-center rounded-[6px] bg-card p-0.5 shadow-[var(--geist-shadow-subtle-2)]">
+            <div
+              role="group"
+              aria-label={isEn ? "Filter displayed nodes" : "节点显示范围"}
+              className="inline-flex items-center rounded-[6px] bg-card p-0.5 shadow-[var(--geist-shadow-subtle-2)]"
+            >
               {(["attention", "all"] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
+                  aria-pressed={scopeTab === tab}
                   onClick={() => setScopeTab(tab)}
                   className={cn(
-                    "h-6 cursor-pointer rounded-[4px] px-2.5 text-[12px] tabular-nums transition-colors",
+                    "h-6 cursor-pointer rounded-[4px] px-2.5 text-[12px] tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                     scopeTab === tab
                       ? "bg-primary font-medium text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground",
+                      : "text-muted-foreground hover:text-foreground"
                   )}
                 >
                   {tab === "attention"
@@ -281,7 +283,7 @@ export function AttentionNodesCard({
           <button
             type="button"
             onClick={() => onNavigate("servers", null)}
-            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[6px] px-2 text-[12px] text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[6px] px-2 text-[12px] text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
           >
             <span>{t("admin.nav.servers")}</span>
             <ArrowUpRight aria-hidden="true" className="size-3.5" />
@@ -298,8 +300,9 @@ export function AttentionNodesCard({
         searchPlaceholder={t("public.filter.searchPlaceholder")}
         enablePagination={displayedRows.length > 10}
         pageSize={10}
+        paginationResetKey={scopeTab}
         getRowId={(row) => row.nodeId}
-        onRowClick={(row) => jumpToNode(row.nodeId)}
+        onRowClick={(row) => onSelectNode(row.nodeId)}
         emptyTitle={t("public.card.noData")}
       />
     </section>

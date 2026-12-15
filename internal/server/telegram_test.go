@@ -29,25 +29,25 @@ func TestTelegramParseAIAlertToggleEdgeCases(t *testing.T) {
 		Stats:    metrics.NodeStats{NodeID: "n-web", NodeName: "web", Hostname: "web.internal"},
 		LastSeen: now,
 	}
-	st.profiles["n-web"] = &NodeProfile{ServerID: "s1", Alias: "web", AlertEnabled: boolPointer(true)}
+	st.profiles["n-web"] = &NodeProfile{ServerID: "s1", Alias: "web", AlertEnabled: new(true)}
 
 	st.nodes["n-web-2"] = NodeState{
 		Stats:    metrics.NodeStats{NodeID: "n-web-2", NodeName: "web-2", Hostname: "web2.internal"},
 		LastSeen: now,
 	}
-	st.profiles["n-web-2"] = &NodeProfile{ServerID: "s10", Alias: "web-2", AlertEnabled: boolPointer(true)}
+	st.profiles["n-web-2"] = &NodeProfile{ServerID: "s10", Alias: "web-2", AlertEnabled: new(true)}
 
 	st.nodes["n-db"] = NodeState{
 		Stats:    metrics.NodeStats{NodeID: "n-db", NodeName: "db-primary", Hostname: "db1.internal"},
 		LastSeen: now,
 	}
-	st.profiles["n-db"] = &NodeProfile{ServerID: "srv-db-99", Alias: "核心数据库", AlertEnabled: boolPointer(true)}
+	st.profiles["n-db"] = &NodeProfile{ServerID: "srv-db-99", Alias: "核心数据库", AlertEnabled: new(true)}
 
 	st.nodes["n-unnamed"] = NodeState{
 		Stats:    metrics.NodeStats{NodeID: "n-unnamed"},
 		LastSeen: now,
 	}
-	st.profiles["n-unnamed"] = &NodeProfile{ServerID: "srv-empty", AlertEnabled: boolPointer(true)}
+	st.profiles["n-unnamed"] = &NodeProfile{ServerID: "srv-empty", AlertEnabled: new(true)}
 	st.mu.Unlock()
 
 	cases := []struct {
@@ -173,7 +173,7 @@ func TestTelegramCommandDispatchFormattingAndPersistence(t *testing.T) {
 			ServerID:     "srv-b",
 			Alias:        "Beta-Node",
 			NetSpeedMbps: 1000,
-			AlertEnabled: boolPointer(true),
+			AlertEnabled: new(true),
 		}
 
 		// Online node with Stats.NetSpeedMbps fractional (<100).
@@ -193,7 +193,7 @@ func TestTelegramCommandDispatchFormattingAndPersistence(t *testing.T) {
 		st.profiles["n-online-a"] = &NodeProfile{
 			ServerID:     "srv-a",
 			Alias:        "Alpha-Node",
-			AlertEnabled: boolPointer(true),
+			AlertEnabled: new(true),
 		}
 
 		// Offline node with Stats.NetSpeedMbps >= 100.
@@ -211,14 +211,14 @@ func TestTelegramCommandDispatchFormattingAndPersistence(t *testing.T) {
 		st.profiles["n-offline"] = &NodeProfile{
 			ServerID:     "srv-off",
 			Alias:        "Offline-Node",
-			AlertEnabled: boolPointer(true),
+			AlertEnabled: new(true),
 		}
 
 		// Waiting registration profile (profile without node heartbeat).
 		st.profiles["n-waiting"] = &NodeProfile{
 			ServerID:     "srv-wait",
 			Alias:        "Pending-Node",
-			AlertEnabled: boolPointer(true),
+			AlertEnabled: new(true),
 		}
 		st.mu.Unlock()
 
@@ -328,7 +328,7 @@ func TestTelegramCommandDispatchFormattingAndPersistence(t *testing.T) {
 		st := newTestStore(t)
 		st.mu.Lock()
 		st.nodes["n1"] = NodeState{Stats: metrics.NodeStats{NodeID: "n1", Hostname: "edge-1"}, LastSeen: time.Now()}
-		st.profiles["n1"] = &NodeProfile{ServerID: "srv-edge", Alias: "Edge-1", AlertEnabled: boolPointer(true)}
+		st.profiles["n1"] = &NodeProfile{ServerID: "srv-edge", Alias: "Edge-1", AlertEnabled: new(true)}
 		st.settings.AISettings = AISettings{
 			CommandProvider: aiProviderOpenAI,
 			OpenAI: AIProviderConfig{
@@ -447,7 +447,7 @@ func TestTelegramBotEndToEndAuthAndMockAPIServer(t *testing.T) {
 		Stats:    metrics.NodeStats{NodeID: "n-tg", Hostname: "tg-host", OS: "linux", Arch: "amd64"},
 		LastSeen: time.Now(),
 	}
-	st.profiles["n-tg"] = &NodeProfile{ServerID: "srv-tg-1", Alias: longNodeName, AlertEnabled: boolPointer(true)}
+	st.profiles["n-tg"] = &NodeProfile{ServerID: "srv-tg-1", Alias: longNodeName, AlertEnabled: new(true)}
 	st.settings.NotifyChannels = []NotifyChannel{{
 		ID:      "tg-main",
 		Type:    notifyChannelTypeTelegram,

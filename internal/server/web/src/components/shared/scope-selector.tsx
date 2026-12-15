@@ -93,7 +93,7 @@ function MultiSelectPopover({
   );
 }
 
-export interface ScopeSelectorProps {
+interface ScopeSelectorProps {
   value: AlertScope | undefined;
   onChange: (next: AlertScope | undefined) => void;
   nodes: NodeView[];
@@ -133,12 +133,12 @@ export function ScopeSelector({
         const name = resolveNodeName(node);
         return { value: id, label: name, sublabel: name !== id ? id : node.stats.public_ipv4 };
       }),
-    [nodes],
+    [nodes]
   );
 
   const nodeLabelMap = useMemo(
     () => new Map(nodeOptions.map((opt) => [opt.value, opt.label])),
-    [nodeOptions],
+    [nodeOptions]
   );
 
   const groupOptions = useMemo<PickerOption[]>(() => {

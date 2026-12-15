@@ -95,7 +95,7 @@ function NodeEditorSheetBody({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [triggeringUpdate, setTriggeringUpdate] = useState(false);
   const [localUpdateInfo, setLocalUpdateInfo] = useState<AgentUpdateInfo | null>(
-    () => cachedUpdateInfo,
+    () => cachedUpdateInfo
   );
   const reqSeqRef = useRef(0);
 
@@ -164,7 +164,7 @@ function NodeEditorSheetBody({
               : `检测到新版本 ${info.latest_version}`
             : isEn
               ? "Agent is already up to date"
-              : "当前 Agent 已是最新版本",
+              : "当前 Agent 已是最新版本"
         );
       }
     } catch (error) {
@@ -190,7 +190,7 @@ function NodeEditorSheetBody({
             : "当前 Agent 已是最新版本"
           : isEn
             ? `Update dispatched (${res.target_version || "latest"})`
-            : `Agent 更新已下发（目标版本 ${res.target_version || "latest"}）`,
+            : `Agent 更新已下发（目标版本 ${res.target_version || "latest"}）`
       );
       const nextInfo: AgentUpdateInfo = {
         current_version: node.stats.agent_version || "",
@@ -219,7 +219,7 @@ function NodeEditorSheetBody({
         toast.warning(
           isEn
             ? `Node deleted (history error: ${res.history_error})`
-            : `节点已删除，但历史清理异常：${res.history_error}`,
+            : `节点已删除，但历史清理异常：${res.history_error}`
         );
       } else {
         toast.success(isEn ? "Node deleted" : "节点已删除");
@@ -239,9 +239,16 @@ function NodeEditorSheetBody({
     <>
       <NodeDossierHeader node={node} />
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col gap-0">
+      <Tabs
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="flex min-h-0 flex-1 flex-col gap-0"
+      >
         <div className="border-b border-border bg-card px-6">
-          <TabsList variant="line" className="h-10 w-full justify-start gap-3 overflow-x-auto border-b-0 p-0">
+          <TabsList
+            variant="line"
+            className="h-10 w-full justify-start gap-3 overflow-x-auto border-b-0 p-0"
+          >
             <TabsTrigger value="identity" className="flex-none px-1 text-xs font-normal">
               {isEn ? "Identity" : "基础"}
             </TabsTrigger>
@@ -279,16 +286,39 @@ function NodeEditorSheetBody({
             ) : null}
 
             <TabsContent value="identity" className="mt-0">
-              <NodeIdentityTab node={node} form={form} groupCatalog={groupCatalog} disabled={busy || sourceConflict} onPatch={handlePatch} />
+              <NodeIdentityTab
+                node={node}
+                form={form}
+                groupCatalog={groupCatalog}
+                disabled={busy || sourceConflict}
+                onPatch={handlePatch}
+              />
             </TabsContent>
             <TabsContent value="hardware" className="mt-0">
-              <NodeHardwareTab node={node} form={form} disabled={busy || sourceConflict} onPatch={handlePatch} />
+              <NodeHardwareTab
+                node={node}
+                form={form}
+                disabled={busy || sourceConflict}
+                onPatch={handlePatch}
+              />
             </TabsContent>
             <TabsContent value="quota" className="mt-0">
-              <NodeQuotaSection node={node} form={form} disabled={busy || sourceConflict} onPatch={handlePatch} />
+              <NodeQuotaSection
+                node={node}
+                form={form}
+                disabled={busy || sourceConflict}
+                onPatch={handlePatch}
+              />
             </TabsContent>
             <TabsContent value="probes" className="mt-0">
-              <NodeProbesTab node={node} form={form} catalog={catalog} catalogLoaded={catalogLoaded} disabled={busy || sourceConflict} onPatch={handlePatch} />
+              <NodeProbesTab
+                node={node}
+                form={form}
+                catalog={catalog}
+                catalogLoaded={catalogLoaded}
+                disabled={busy || sourceConflict}
+                onPatch={handlePatch}
+              />
             </TabsContent>
             <TabsContent value="update" className="mt-0">
               <NodeUpdateDangerTab

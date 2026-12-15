@@ -1,6 +1,6 @@
 import type { AdminPage } from "./types.ts";
 
-export interface AdminSectionItem {
+interface AdminSectionItem {
   id: string;
   labelKey: string;
   label: string;
@@ -9,7 +9,7 @@ export interface AdminSectionItem {
 export const ADMIN_PAGE_QUERY_KEY = "page";
 export const ADMIN_SECTION_QUERY_KEY = "section";
 
-export const ADMIN_PAGE_VALUES: readonly AdminPage[] = [
+const ADMIN_PAGE_VALUES: readonly AdminPage[] = [
   "dashboard",
   "servers",
   "groups",
@@ -20,9 +20,7 @@ export const ADMIN_PAGE_VALUES: readonly AdminPage[] = [
   "logs",
 ] as const;
 
-export const ADMIN_PAGE_SECTIONS: Readonly<
-  Partial<Record<AdminPage, readonly AdminSectionItem[]>>
-> = {
+const ADMIN_PAGE_SECTIONS: Readonly<Partial<Record<AdminPage, readonly AdminSectionItem[]>>> = {
   settings: [
     { id: "credentials", labelKey: "admin.settings.section.credentials", label: "入口凭证" },
     { id: "security", labelKey: "admin.settings.section.security", label: "安全设置" },
@@ -36,7 +34,7 @@ export const ADMIN_PAGE_SECTIONS: Readonly<
   ],
 };
 
-export const LEGACY_SECTION_ALIASES: Readonly<
+const LEGACY_SECTION_ALIASES: Readonly<
   Partial<Record<AdminPage, Readonly<Record<string, string>>>>
 > = {
   settings: {
@@ -53,7 +51,9 @@ export const LEGACY_SECTION_ALIASES: Readonly<
 };
 
 export function resolveAdminPage(raw: string | null | undefined): AdminPage {
-  const candidate = String(raw || "").trim().toLowerCase();
+  const candidate = String(raw || "")
+    .trim()
+    .toLowerCase();
   if ((ADMIN_PAGE_VALUES as readonly string[]).includes(candidate)) {
     return candidate as AdminPage;
   }
@@ -68,7 +68,10 @@ export function hasAdminPageSections(page: AdminPage): boolean {
   return adminPageSections(page).length > 0;
 }
 
-function normalizeSectionCandidate(page: AdminPage, value: string | null | undefined): string | null {
+function normalizeSectionCandidate(
+  page: AdminPage,
+  value: string | null | undefined
+): string | null {
   const sections = adminPageSections(page);
   const candidate = String(value || "").trim();
   if (sections.some((item) => item.id === candidate)) {
@@ -84,7 +87,7 @@ function normalizeSectionCandidate(page: AdminPage, value: string | null | undef
 export function resolveAdminSection(
   page: AdminPage,
   rawSection: string | null | undefined,
-  hash = "",
+  hash = ""
 ): string | null {
   const sections = adminPageSections(page);
   if (!sections.length) {
@@ -94,7 +97,9 @@ export function resolveAdminSection(
   if (direct) {
     return direct;
   }
-  const legacyAnchor = String(hash || "").replace(/^#/, "").trim();
+  const legacyAnchor = String(hash || "")
+    .replace(/^#/, "")
+    .trim();
   const anchorPrefix = `${page}-`;
   if (legacyAnchor.startsWith(anchorPrefix)) {
     const anchored = normalizeSectionCandidate(page, legacyAnchor.slice(anchorPrefix.length));
@@ -150,7 +155,7 @@ export function shouldHandleAdminNavigation(
   event: Pick<
     MouseEvent,
     "defaultPrevented" | "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey"
-  >,
+  >
 ): boolean {
   return !(
     event.defaultPrevented ||

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { NodeView, Snapshot } from "./types.ts";
 import { connectMonitorSocket } from "./ws-client.ts";
 import {
@@ -20,12 +20,13 @@ export {
   type SocketStatusDetail,
 };
 
-export interface UseMonitorSocketOptions {
+interface UseMonitorSocketOptions {
   scope: SocketScope;
   enabled?: boolean;
+  onSnapshot?: (snapshot: Snapshot) => void;
 }
 
-export interface UseMonitorSocketResult {
+interface UseMonitorSocketResult {
   snapshot: Snapshot | null;
   nodes: NodeView[];
   status: SocketStatus;
@@ -35,17 +36,25 @@ export interface UseMonitorSocketResult {
   applySnapshot: (next: Snapshot) => void;
 }
 
+const EMPTY_NODES: NodeView[] = [];
+const EMPTY_STATUS_DETAIL: SocketStatusDetail = {};
+
 export function useMonitorSocket({
   scope,
   enabled = true,
+  onSnapshot,
 }: UseMonitorSocketOptions): UseMonitorSocketResult {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [status, setStatus] = useState<SocketStatus>(enabled ? "connecting" : "idle");
-  const [statusDetail, setStatusDetail] = useState<SocketStatusDetail>({});
+  const [statusDetail, setStatusDetail] = useState<SocketStatusDetail>(EMPTY_STATUS_DETAIL);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const connRef = useRef<MonitorSocketConnection | null>(null);
+  const handleSnapshot = useEffectEvent((next: Snapshot) => {
+    onSnapshot?.(next);
+  });
 
   const applySnapshot = useCallback((next: Snapshot) => {
+    connRef.current?.syncSnapshot(next);
     setSnapshot(next);
     setLastUpdatedAt(Date.now());
   }, []);
@@ -61,10 +70,16 @@ export function useMonitorSocket({
       onSnapshot: (next) => {
         setSnapshot(next);
         setLastUpdatedAt(Date.now());
+        handleSnapshot(next);
       },
       onStatus: (nextStatus, detail) => {
         setStatus(nextStatus);
-        setStatusDetail(detail || {});
+        setStatusDetail((prev) => {
+          if (!detail || Object.keys(detail).length === 0) {
+            return prev === EMPTY_STATUS_DETAIL ? prev : EMPTY_STATUS_DETAIL;
+          }
+          return detail;
+        });
       },
     });
     connRef.current = conn;
@@ -82,9 +97,9 @@ export function useMonitorSocket({
 
   return {
     snapshot,
-    nodes: snapshot?.nodes ?? [],
+    nodes: snapshot?.nodes ?? EMPTY_NODES,
     status: enabled ? status : "idle",
-    statusDetail: enabled ? statusDetail : {},
+    statusDetail: enabled ? statusDetail : EMPTY_STATUS_DETAIL,
     lastUpdatedAt,
     reconnect,
     applySnapshot,

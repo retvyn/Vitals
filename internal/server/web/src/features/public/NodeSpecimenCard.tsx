@@ -1,4 +1,5 @@
-import { BraunTickMeter } from "@/components/shared";
+import { memo } from "react";
+import { BraunTickMeter } from "@/components/shared/metric-bar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatRegionName, formatTrafficQuota, formatUptime, resolveNodeName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -21,7 +22,11 @@ export interface NodeSpecimenCardProps {
   onSelect: (node: NodeView) => void;
 }
 
-export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardProps) {
+export const NodeSpecimenCard = memo(function NodeSpecimenCard({
+  node,
+  nowSec,
+  onSelect,
+}: NodeSpecimenCardProps) {
   const { locale, t } = useI18n();
   const name = resolveNodeName(node);
   const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
@@ -31,9 +36,7 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
     .filter(Boolean)
     .join(" · ");
   const headerTooltip = [
-    regionStamp.hasLocation
-      ? formatRegionName(node.region || regionStamp.iso, locale)
-      : "Local",
+    regionStamp.hasLocation ? formatRegionName(node.region || regionStamp.iso, locale) : "Local",
     node.stats.os,
   ]
     .filter(Boolean)
@@ -44,8 +47,8 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
   const quotaTooltip = formatNodeQuotaTooltip(node, locale);
   const expiry = formatNodeExpiryBadge(node, locale, nowSec);
 
-  const cpuUsage = isOnline ? node.stats.cpu?.usage_percent ?? null : null;
-  const memUsage = isOnline ? node.stats.memory?.used_percent ?? null : null;
+  const cpuUsage = isOnline ? (node.stats.cpu?.usage_percent ?? null) : null;
+  const memUsage = isOnline ? (node.stats.memory?.used_percent ?? null) : null;
   const diskUsage = isOnline ? disk.percent : null;
 
   const showQuotaException = quota.percent !== null && quota.percent >= 80;
@@ -61,27 +64,24 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
     ? formatThroughputPair(
         node.stats.network?.tx_bytes_per_sec,
         node.stats.network?.rx_bytes_per_sec,
-        "  ",
+        "  "
       )
     : `${locale === "en-US" ? "Offline" : "离线"} ${formatOfflineDuration(node, locale, nowSec)}`;
 
   return (
     <article
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelect(node)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onSelect(node);
-        }
-      }}
       className={cn(
-        "geist-card group relative flex cursor-pointer flex-col justify-between p-5 text-left transition-[box-shadow,opacity] duration-150",
-        "hover:shadow-[0_0_0_1px_rgba(23,23,23,0.22),0_0_0_2px_var(--background)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 dark:hover:shadow-[0_0_0_1px_rgba(237,237,237,0.24),0_0_0_2px_var(--background)]",
-        !isOnline && "opacity-75 hover:opacity-100",
+        "geist-card group relative flex flex-col justify-between p-5 text-left transition-[box-shadow,opacity] duration-150",
+        "hover:shadow-[0_0_0_1px_rgba(23,23,23,0.22),0_0_0_2px_var(--background)] dark:hover:shadow-[0_0_0_1px_rgba(237,237,237,0.24),0_0_0_2px_var(--background)]",
+        !isOnline && "opacity-75 focus-within:opacity-100 hover:opacity-100"
       )}
     >
+      <button
+        type="button"
+        onClick={() => onSelect(node)}
+        aria-label={name}
+        className="absolute inset-0 z-[1] cursor-pointer rounded-[6px] focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:outline-none"
+      />
       {/* Zone 1: Quiet Header */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -89,9 +89,7 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
             aria-label={isOnline ? t("common.online") : t("common.offline")}
             className={cn(
               "size-[6px] shrink-0 rounded-full",
-              isOnline
-                ? "bg-[#297a3a] dark:bg-[#3dd68c]"
-                : "bg-[#a8a8a8] dark:bg-[#525252]",
+              isOnline ? "bg-[#297a3a] dark:bg-[#3dd68c]" : "bg-[#a8a8a8] dark:bg-[#525252]"
             )}
           />
           <h3 className="truncate text-[15px] leading-snug font-medium tracking-[-0.02em] text-foreground">
@@ -102,8 +100,8 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
         <Tooltip>
           <TooltipTrigger asChild>
             <span
-              onClick={(e) => e.stopPropagation()}
-              className="shrink-0 font-mono text-[11px] text-muted-foreground"
+              onClick={() => onSelect(node)}
+              className="relative z-10 shrink-0 cursor-pointer font-mono text-[11px] text-muted-foreground"
             >
               {headerMeta || "—"}
             </span>
@@ -122,7 +120,7 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
           const isHigh = pct !== null && pct >= 90;
           return (
             <div key={metric.key} className="flex min-w-0 flex-col gap-1.5">
-              <span className="font-mono text-[10px] tracking-[0.071em] uppercase text-muted-foreground">
+              <span className="font-mono text-[10px] tracking-[0.071em] text-muted-foreground uppercase">
                 {metric.label}
               </span>
               <span
@@ -132,7 +130,7 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
                     ? "text-muted-foreground"
                     : isHigh
                       ? "text-[#ff1744] dark:text-[#ff4d6a]"
-                      : "text-foreground",
+                      : "text-foreground"
                 )}
               >
                 {pct !== null ? `${Math.round(pct)}%` : "—"}
@@ -152,12 +150,12 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={() => onSelect(node)}
                   className={cn(
-                    "rounded-[2px] px-1.5 py-0.5 text-[10px] leading-none",
+                    "relative z-10 cursor-pointer rounded-[2px] px-1.5 py-0.5 text-[10px] leading-none",
                     quota.percent >= 95
-                      ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
-                      : "border border-foreground/35 text-foreground",
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-foreground/35 text-foreground"
                   )}
                 >
                   {Math.round(quota.percent)}%
@@ -173,12 +171,12 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={() => onSelect(node)}
                   className={cn(
-                    "rounded-[2px] px-1.5 py-0.5 text-[10px] leading-none",
+                    "relative z-10 cursor-pointer rounded-[2px] px-1.5 py-0.5 text-[10px] leading-none",
                     expiry.state === "expired"
-                      ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
-                      : "border border-foreground/35 text-foreground",
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-foreground/35 text-foreground"
                   )}
                 >
                   {expiry.shortLabel}
@@ -191,7 +189,7 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
           ) : null}
 
           {!isOnline ? (
-            <span className="rounded-[2px] bg-[#171717] px-1.5 py-0.5 text-[10px] leading-none text-white dark:bg-[#ededed] dark:text-[#0a0a0a]">
+            <span className="rounded-[2px] bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
               {locale === "en-US" ? "Offline" : "离线"}
             </span>
           ) : (
@@ -203,4 +201,4 @@ export function NodeSpecimenCard({ node, nowSec, onSelect }: NodeSpecimenCardPro
       </div>
     </article>
   );
-}
+});

@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, SaveBar } from "@/components/shared";
 import type { AIPageProps } from "@/features/admin/page-contracts";
 import { AdminApiError } from "@/lib/api";
 import { getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { EditorialBandStack, bi, useDirtySync, useDraftSync } from "../ops-shared";
+import { useDirtySync, useDraftSync } from "@/features/admin/use-draft-sync";
+import { EditorialBandStack, bi } from "../ops-shared";
 import { AIProviderSheet } from "./AIProviderSheet";
 import { AIRoutingSection } from "./AIRoutingSection";
 import { CompatibleProvidersTable } from "./CompatibleProvidersTable";
@@ -22,7 +23,7 @@ import {
   type AIProviderDraft,
 } from "./ai-model";
 
-export function AIPage({
+export const AIPage = memo(function AIPage({
   settings,
   saving: externalSaving,
   onSave,
@@ -68,7 +69,7 @@ export function AIPage({
     conflictMessage: bi(
       locale,
       "服务端 AI 配置已更新，当前未保存修改已保留。",
-      "Server AI settings updated remotely; your unsaved edits were preserved.",
+      "Server AI settings updated remotely; your unsaved edits were preserved."
     ),
   });
 
@@ -76,7 +77,7 @@ export function AIPage({
 
   const savedCompatibleIDs = useMemo(
     () => new Set((settings?.ai_settings?.openai_compatibles ?? []).map((x) => x.id || "")),
-    [settings],
+    [settings]
   );
 
   const commandOptions = useMemo(
@@ -92,7 +93,7 @@ export function AIPage({
         configured: Boolean(item.apiKey.trim()) || item.keyConfigured,
       })),
     ],
-    [draft.compatibles, draft.openai],
+    [draft.compatibles, draft.openai]
   );
 
   const patchOpenAI = (patch: Partial<AIProviderDraft>) => {
@@ -111,8 +112,8 @@ export function AIPage({
         bi(
           locale,
           "修改 Base URL 或内网开关后请先保存，或填写新 API Key 再拉取模型。",
-          "Save endpoint changes first, or provide a new API key to fetch models.",
-        ),
+          "Save endpoint changes first, or provide a new API key to fetch models."
+        )
       );
       return;
     }
@@ -124,7 +125,7 @@ export function AIPage({
       const models = await onFetchModels(
         "openai",
         toProviderTestConfig(draft.openai),
-        controller.signal,
+        controller.signal
       );
       if (controller.signal.aborted) return;
       setDraft((cur) => ({
@@ -132,12 +133,19 @@ export function AIPage({
         openai: { ...cur.openai, models, model: cur.openai.model.trim() || models[0] || "" },
       }));
       toast.success(
-        bi(locale, `已获取 ${models.length} 个 OpenAI 模型`, `Fetched ${models.length} OpenAI model(s)`),
+        bi(
+          locale,
+          `已获取 ${models.length} 个 OpenAI 模型`,
+          `Fetched ${models.length} OpenAI model(s)`
+        )
       );
     } catch (error) {
-      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
+      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError"))
+        return;
       if (!(error instanceof AdminApiError && error.status === 401)) {
-        toast.error(getErrorMessage(error, bi(locale, "获取模型列表失败", "Failed to fetch models")));
+        toast.error(
+          getErrorMessage(error, bi(locale, "获取模型列表失败", "Failed to fetch models"))
+        );
       }
     } finally {
       if (openaiAbortRef.current === controller) openaiAbortRef.current = null;
@@ -152,8 +160,8 @@ export function AIPage({
         bi(
           locale,
           "端点或模型有未保存修改，请先保存，或填写新 API Key 后再测试。",
-          "Save endpoint/model edits first, or enter an API key to test directly.",
-        ),
+          "Save endpoint/model edits first, or enter an API key to test directly."
+        )
       );
       return;
     }
@@ -171,7 +179,8 @@ export function AIPage({
       setOpenAITestState({ phase: "ok", latencyMs });
       toast.success(bi(locale, "OpenAI 连通性验证通过", "OpenAI verified"));
     } catch (error) {
-      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
+      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError"))
+        return;
       const msg = getErrorMessage(error, bi(locale, "连通性测试失败", "Connectivity test failed"));
       setOpenAITestState({ phase: "error", detail: msg });
       if (!(error instanceof AdminApiError && error.status === 401)) {
@@ -212,8 +221,8 @@ export function AIPage({
         bi(
           locale,
           `系统提示词不能超过 ${MAX_AI_PROMPT_LENGTH} 字符。`,
-          `System prompt cannot exceed ${MAX_AI_PROMPT_LENGTH} characters.`,
-        ),
+          `System prompt cannot exceed ${MAX_AI_PROMPT_LENGTH} characters.`
+        )
       );
       return;
     }
@@ -244,7 +253,9 @@ export function AIPage({
       toast.success(bi(locale, "运维助手配置已保存", "AI assistant settings saved"));
     } catch (error) {
       if (!(error instanceof AdminApiError && error.status === 401)) {
-        toast.error(getErrorMessage(error, bi(locale, "保存 AI 配置失败", "Failed to save AI settings")));
+        toast.error(
+          getErrorMessage(error, bi(locale, "保存 AI 配置失败", "Failed to save AI settings"))
+        );
       }
     } finally {
       setIsSaving(false);
@@ -318,6 +329,6 @@ export function AIPage({
       ) : null}
     </div>
   );
-}
+});
 
 export default AIPage;

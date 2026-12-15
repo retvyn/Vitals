@@ -359,13 +359,15 @@ func FuzzLoadPersistedDataAndImportConfig(f *testing.F) {
 		[]byte(`{"profiles":{"n1":{"agent_update_state":"updating","agent_update_lease_until":-5,"auto_renew":false,"renew_interval_sec":3600,"traffic_reset_day":99,"traffic_limit_type":"bogus"}}}`),
 		[]byte(`{"version":1,"settings":{"site_title":"Imported","group_tree":[{"name":"Prod","children":[{"name":"JP"}]}]},"profiles":{"n1":{"alias":"Imported-1","groups":["Prod/JP"],"alert_enabled":true}}}`),
 		[]byte(`{"version":1,"settings":{"alert_rules":[{"id":"r1","name":"CPU","enabled":true,"metric":"cpu","op":"gt","threshold":90,"duration_sec":60,"ratio":0.7,"scope":{"mode":"all"},"repeat":"once"}]}}`),
+		[]byte(`{"version":1,"settings":{"site_title":"AutoRenew"},"profiles":{"n1":{"alias":"N1","auto_renew":false,"renew_interval_sec":3600}}}`),
 		[]byte(`not json`),
 		[]byte(`[]`),
 		[]byte(`{}` + "\n" + `{}`),
 	}
 	for i, s := range seeds {
-		f.Add(uint8(i%2), s)
-		f.Add(uint8((i+1)%2), s)
+		f.Add(uint8(i%3), s)
+		f.Add(uint8((i+1)%3), s)
+		f.Add(uint8((i+2)%3), s)
 	}
 
 	origLogOut := log.Writer()

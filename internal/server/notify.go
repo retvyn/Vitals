@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,12 +30,14 @@ import (
 )
 
 const (
-	notifySendTimeout       = 15 * time.Second
-	notifyPrivateTargetHint = "如果服务器使用 Clash/Surge 等 fake-ip 代理，或目标是内网自建服务，请在该渠道中开启“允许内网地址”"
-	defaultBarkServerURL    = "https://api.day.app"
-	barkTitleRuneLimit      = 150
-	barkBodyByteLimit       = 3000
-	defaultEmailPort        = 587
+	notifySendTimeout             = 15 * time.Second
+	notifyPrivateTargetHint       = "如果服务器使用 Clash/Surge 等 fake-ip 代理，或目标是内网自建服务，请在该渠道中开启“允许内网地址”"
+	defaultBarkServerURL          = "https://api.day.app"
+	barkTitleRuneLimit            = 150
+	barkBodyByteLimit             = 3000
+	defaultEmailPort              = 587
+	notifyDeliveredPartTTL        = 30 * time.Minute
+	notifyDeliveredPartMaxEntries = 4096
 )
 
 var (
@@ -51,7 +54,141 @@ var (
 	sfCRLFReplacer                                           = strings.NewReplacer("\r", "", "\n", "")
 )
 
-type NotifyMessage struct{ Text string }
+type NotifyMessage struct {
+	Text           string
+	IdempotencyKey string
+}
+
+type notifyDeliveredPartCache struct {
+	mu      sync.Mutex
+	entries map[string]time.Time
+}
+
+var notifyPartDedup = &notifyDeliveredPartCache{}
+
+func (c *notifyDeliveredPartCache) has(key string, now time.Time) bool {
+	if c == nil || key == "" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		return false
+	}
+	exp, ok := c.entries[key]
+	if !ok {
+		return false
+	}
+	if !now.Before(exp) {
+		delete(c.entries, key)
+		return false
+	}
+	return true
+}
+
+func (c *notifyDeliveredPartCache) mark(key string, now time.Time) {
+	if c == nil || key == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[string]time.Time)
+	}
+	if len(c.entries) >= notifyDeliveredPartMaxEntries {
+		for k, exp := range c.entries {
+			if !now.Before(exp) {
+				delete(c.entries, k)
+			}
+		}
+		if len(c.entries) >= notifyDeliveredPartMaxEntries {
+			var oldestKey string
+			var oldestExp time.Time
+			for k, exp := range c.entries {
+				if oldestKey == "" || exp.Before(oldestExp) {
+					oldestKey, oldestExp = k, exp
+				}
+			}
+			if oldestKey != "" {
+				delete(c.entries, oldestKey)
+			}
+		}
+	}
+	c.entries[key] = now.Add(notifyDeliveredPartTTL)
+}
+
+func (c *notifyDeliveredPartCache) reset() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	clear(c.entries)
+	c.mu.Unlock()
+}
+
+func hashNotifyIdempotencyKey(parts ...string) string {
+	h := sha256.New()
+	for i, p := range parts {
+		if i > 0 {
+			_, _ = h.Write([]byte{'|'})
+		}
+		_, _ = h.Write([]byte(p))
+	}
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return hex.EncodeToString(sum[:16])
+}
+
+func buildAlertNoticeIdempotencyKey(kind, chID string, events []AlertEvent) string {
+	if len(events) == 0 {
+		return ""
+	}
+	tokens := make([]string, len(events))
+	for i, ev := range events {
+		tokens[i] = fmt.Sprintf("%s:%d", ev.NodeID, ev.OfflineSince)
+	}
+	slices.Sort(tokens)
+	return hashNotifyIdempotencyKey("vitals-notice:v1", kind, chID, strings.Join(tokens, ","))
+}
+
+func buildRuleNoticeIdempotencyKey(kind ruleNoticeKind, ruleID, chID string, events []RuleAlertEvent) string {
+	if len(events) == 0 {
+		return ""
+	}
+	tokens := make([]string, len(events))
+	for i, ev := range events {
+		tokens[i] = ev.NodeID + ":" + ev.EventID
+	}
+	slices.Sort(tokens)
+	return hashNotifyIdempotencyKey("vitals-rule:v1", string(kind), ruleID, chID, strings.Join(tokens, ","))
+}
+
+func notifyPartIdempotencyKey(baseKey, suffix string) string {
+	baseKey = strings.TrimSpace(sfCRLFReplacer.Replace(baseKey))
+	if baseKey == "" {
+		return ""
+	}
+	if suffix == "" {
+		return baseKey
+	}
+	return baseKey + "-" + suffix
+}
+
+func notifyDedupScopeKey(scope, partKey string) string {
+	if partKey == "" {
+		return ""
+	}
+	return scope + "|" + partKey
+}
+
+func notifyChannelScope(ch NotifyChannel, fallback string) string {
+	chType := string(normalizeNotifyChannelType(ch.Type))
+	if id := strings.TrimSpace(ch.ID); id != "" {
+		return chType + ":" + id
+	}
+	return chType + ":" + fallback
+}
+
 type Notifier interface {
 	Send(ctx context.Context, msg NotifyMessage) error
 }
@@ -63,7 +200,12 @@ type sfRuleCheck struct {
 
 func (f sfNotifierFunc) Send(ctx context.Context, msg NotifyMessage) error { return f(ctx, msg) }
 func notifyChannelAllowsPrivate(ch NotifyChannel) bool                     { return ch.Config["allow_private"] == "true" }
-func sfUTCNow(t time.Time) time.Time                                       { return scIf(t.IsZero(), time.Now().UTC(), t.UTC()) }
+func sfUTCNow(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Now().UTC()
+	}
+	return t.UTC()
+}
 func splitTelegramMessage(text string, limit int, w func(rune) int) []string {
 	return sfSplitText(text, limit, w, false)
 }
@@ -167,7 +309,10 @@ func validatePublicCallbackHost(ctx context.Context, rawHost string, resolver ca
 }
 
 func sfNewHTTPClient(timeout, respHeaderTimeout time.Duration, allowPrivate, http2 bool, wrapDialErr func(error) error) *http.Client {
-	dial := scIf(allowPrivate, defaultCallbackDialer, restrictedCallbackDialContext(defaultCallbackResolver, defaultCallbackDialer))
+	dial := defaultCallbackDialer
+	if !allowPrivate {
+		dial = restrictedCallbackDialContext(defaultCallbackResolver, defaultCallbackDialer)
+	}
 	if wrapDialErr != nil {
 		base := dial
 		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -232,7 +377,11 @@ func sfDecoratePrivateErr(err error) error {
 }
 func sfValidateNotifyBaseURL(raw string, allowPrivate bool) error {
 	trimmed := strings.TrimSpace(raw)
-	if err := sfDecoratePrivateErr(scIf(allowPrivate, notifyValidateWebhookURLAllowPrivate, notifyValidateWebhookURL)(trimmed)); err != nil {
+	validate := notifyValidateWebhookURL
+	if allowPrivate {
+		validate = notifyValidateWebhookURLAllowPrivate
+	}
+	if err := sfDecoratePrivateErr(validate(trimmed)); err != nil {
 		return err
 	}
 	parsed, err := url.Parse(trimmed)
@@ -266,28 +415,36 @@ func sfValidateNotifyHost(raw string, allowPrivate bool) (string, error) {
 	return unbracketed, nil
 }
 func newNotifier(ch NotifyChannel) (Notifier, error) {
-	builders := map[string]func(NotifyChannel) (Notifier, error){
-		notifyChannelTypeTelegram: newTelegramNotifier, notifyChannelTypeFeishu: sfNewFeishuNotifier,
-		notifyChannelTypeBark: newBarkNotifier, notifyChannelTypeSlack: sfNewSlackNotifier,
-		notifyChannelTypeDingtalk: sfNewDingtalkNotifier, notifyChannelTypeWecom: sfNewWecomNotifier,
-		notifyChannelTypeEmail: newEmailNotifier,
+	switch normalizeNotifyChannelType(ch.Type) {
+	case notifyChannelTypeTelegram:
+		return newTelegramNotifier(ch)
+	case notifyChannelTypeFeishu:
+		return sfNewFeishuNotifier(ch)
+	case notifyChannelTypeBark:
+		return newBarkNotifier(ch)
+	case notifyChannelTypeSlack:
+		return sfNewSlackNotifier(ch)
+	case notifyChannelTypeDingtalk:
+		return sfNewDingtalkNotifier(ch)
+	case notifyChannelTypeWecom:
+		return sfNewWecomNotifier(ch)
+	case notifyChannelTypeEmail:
+		return newEmailNotifier(ch)
+	default:
+		return nil, fmt.Errorf("通知渠道类型 %q 的发送暂未支持", strings.TrimSpace(string(ch.Type)))
 	}
-	if build, ok := builders[normalizeNotifyChannelType(ch.Type)]; ok {
-		return build(ch)
-	}
-	return nil, fmt.Errorf("通知渠道类型 %q 的发送暂未支持", strings.TrimSpace(ch.Type))
 }
-func dispatchNotifyChannels(channels []NotifyChannel, buildMessage func(string) (string, bool), logFailure func(string, error)) map[string]bool {
+func dispatchNotifyChannels(channels []NotifyChannel, buildMessage func(string) (NotifyMessage, bool), logFailure func(string, error)) map[string]bool {
 	type task struct {
-		ch   NotifyChannel
-		text string
+		ch  NotifyChannel
+		msg NotifyMessage
 	}
 	results, tasks := make(map[string]bool, len(channels)), make([]task, 0, len(channels))
 	for _, ch := range channels {
-		if text, needed := buildMessage(ch.ID); !needed {
+		if msg, needed := buildMessage(ch.ID); !needed {
 			results[ch.ID] = true
 		} else {
-			tasks = append(tasks, task{ch, text})
+			tasks = append(tasks, task{ch, msg})
 		}
 	}
 	for i, ok := range sfRunPool(tasks, 4, func(_ int, t task) bool {
@@ -296,7 +453,7 @@ func dispatchNotifyChannels(channels []NotifyChannel, buildMessage func(string) 
 			ctx, cancel := context.WithTimeout(context.Background(), notifySendTimeout)
 			select {
 			case notifyGlobalSendSem <- struct{}{}:
-				err = notifier.Send(ctx, NotifyMessage{Text: t.text})
+				err = notifier.Send(ctx, t.msg)
 				<-notifyGlobalSendSem
 			case <-ctx.Done():
 				err = errors.New("通知投递排队超时")
@@ -313,11 +470,14 @@ func dispatchNotifyChannels(channels []NotifyChannel, buildMessage func(string) 
 	return results
 }
 func dispatchChannelNotices(channels []NotifyChannel, siteTitle string, events []AlertEvent, build func(string, []AlertEvent) string, label string) map[string]bool {
-	return dispatchNotifyChannels(channels, func(chID string) (string, bool) {
+	return dispatchNotifyChannels(channels, func(chID string) (NotifyMessage, bool) {
 		if owed := owedAlertEvents(events, chID); len(owed) > 0 {
-			return build(siteTitle, owed), true
+			return NotifyMessage{
+				Text:           build(siteTitle, owed),
+				IdempotencyKey: buildAlertNoticeIdempotencyKey(label, chID, owed),
+			}, true
 		}
-		return "", false
+		return NotifyMessage{}, false
 	}, func(chID string, err error) { log.Printf("%s发送失败（渠道 %s）: %v", label, chID, err) })
 }
 func allChannelNoticesOK(results map[string]bool) bool {
@@ -336,7 +496,7 @@ func sendChannelTestMessage(ctx context.Context, channel NotifyChannel, siteTitl
 	if err != nil {
 		return err
 	}
-	return notifier.Send(ctx, NotifyMessage{Text: fmt.Sprintf("【%s】通知渠道测试·%s %s", normalizeSiteTitle(siteTitle), sfFirstNonEmpty(channel.Name, channel.Type), time.Now().Format("2006-01-02 15:04:05"))})
+	return notifier.Send(ctx, NotifyMessage{Text: fmt.Sprintf("【%s】通知渠道测试·%s %s", normalizeSiteTitle(siteTitle), sfFirstNonEmpty(channel.Name, string(channel.Type)), time.Now().Format("2006-01-02 15:04:05"))})
 }
 func splitNotifyTitleBody(text string) (title, body string) {
 	first, rest, ok := strings.Cut(strings.TrimRight(text, "\n"), "\n")
@@ -344,13 +504,19 @@ func splitNotifyTitleBody(text string) (title, body string) {
 	if ok {
 		body = strings.TrimSpace(rest)
 	}
-	return title, scIf(body == "", title, body)
+	if body == "" {
+		return title, title
+	}
+	return title, body
 }
 func sfSplitText(text string, limit int, weight func(rune) int, dropBlank bool) []string {
 	if dropBlank && (limit <= 0 || strings.TrimSpace(text) == "") {
 		return nil
 	}
-	runeW := scIf(weight != nil, weight, utf8.RuneLen)
+	runeW := utf8.RuneLen
+	if weight != nil {
+		runeW = weight
+	}
 	measure := func(s string) (n int) {
 		if weight == nil {
 			return len(s)
@@ -363,13 +529,19 @@ func sfSplitText(text string, limit int, weight func(rune) int, dropBlank bool) 
 	if measure(text) <= limit {
 		return []string{text}
 	}
+	nonEmpty := func(s string) bool {
+		if dropBlank {
+			return strings.TrimSpace(s) != ""
+		}
+		return s != ""
+	}
 	sep, cur, curLen, hasCur, chunks := runeW('\n'), "", 0, false, []string(nil)
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if lineLen := measure(line); hasCur && curLen+sep+lineLen <= limit {
 			cur, curLen = cur+"\n"+line, curLen+sep+lineLen
 			continue
 		} else {
-			if hasCur && scIf(dropBlank, strings.TrimSpace(cur) != "", cur != "") {
+			if hasCur && nonEmpty(cur) {
 				chunks = append(chunks, cur)
 			}
 			cur, curLen, hasCur = "", 0, false
@@ -381,11 +553,12 @@ func sfSplitText(text string, limit int, weight func(rune) int, dropBlank bool) 
 		for rem := line; rem != ""; {
 			cut, used := len(rem), 0
 			for i, r := range rem {
-				if w := runeW(r); i > 0 && used+w > limit {
+				w := runeW(r)
+				if i > 0 && used+w > limit {
 					cut = i
 					break
 				}
-				used += runeW(r)
+				used += w
 			}
 			part := rem[:cut]
 			rem = rem[cut:]
@@ -396,7 +569,7 @@ func sfSplitText(text string, limit int, weight func(rune) int, dropBlank bool) 
 			}
 		}
 	}
-	if hasCur && scIf(dropBlank, strings.TrimSpace(cur) != "", cur != "") {
+	if hasCur && nonEmpty(cur) {
 		chunks = append(chunks, cur)
 	}
 	return chunks
@@ -405,17 +578,37 @@ func sfTruncateRunes(text string, limit int) string {
 	if limit <= 0 {
 		return ""
 	}
-	if runes := []rune(text); len(runes) > limit {
-		return scIf(limit == 1, "…", string(runes[:limit-1])+"…")
+	if len(text) <= limit {
+		return text
+	}
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	if limit == 1 {
+		return "…"
+	}
+	count := 0
+	for i := range text {
+		if count == limit-1 {
+			return text[:i] + "…"
+		}
+		count++
 	}
 	return text
 }
 func sfTruncateBytes(text string, limit int) string {
-	if limit <= 0 || len(text) <= limit {
-		return scIf(limit <= 0, "", text)
+	if limit <= 0 {
+		return ""
 	}
-	withEllipsis, out := limit >= len("…"), strings.Builder{}
-	budget := scIf(withEllipsis, limit-len("…"), limit)
+	if len(text) <= limit {
+		return text
+	}
+	withEllipsis := limit >= len("…")
+	budget := limit
+	if withEllipsis {
+		budget = limit - len("…")
+	}
+	var out strings.Builder
 	for _, r := range text {
 		if out.Len()+utf8.RuneLen(r) > budget {
 			break
@@ -429,12 +622,19 @@ func sfTruncateBytes(text string, limit int) string {
 }
 func sfSampleBody(body []byte) string {
 	text := sanitizeLogSecrets(strings.TrimSpace(string(body)))
-	if runes := []rune(text); len(runes) > 120 {
-		return string(runes[:120]) + "…"
+	if len(text) <= 120 || utf8.RuneCountInString(text) <= 120 {
+		return text
+	}
+	count := 0
+	for i := range text {
+		if count == 120 {
+			return text[:i] + "…"
+		}
+		count++
 	}
 	return text
 }
-func sfDoJSONHTTP(ctx context.Context, do func(*http.Request) (*http.Response, error), method, endpoint string, payload any, label string, asTelegram bool) (int, []byte, error) {
+func sfDoJSONHTTP(ctx context.Context, do func(*http.Request) (*http.Response, error), method, endpoint string, payload any, label string, asTelegram bool, idempotencyKey string) (int, []byte, error) {
 	var bodyReader io.Reader
 	if payload != nil {
 		data, err := json.Marshal(payload)
@@ -450,15 +650,31 @@ func sfDoJSONHTTP(ctx context.Context, do func(*http.Request) (*http.Response, e
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if key := strings.TrimSpace(sfCRLFReplacer.Replace(idempotencyKey)); key != "" {
+		req.Header.Set("Idempotency-Key", key)
+		req.Header.Set("X-Vitals-Idempotency-Key", key)
+	}
 	resp, err := do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("%s发送失败: %s", label, telegramRequestErrorMessage(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, int64(scIf(asTelegram && resp.StatusCode < 300, 1<<20, maxHTTPErrorBodyBytes))))
+	readLimit := int64(maxHTTPErrorBodyBytes)
+	if asTelegram && resp.StatusCode < 300 {
+		readLimit = 1 << 20
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, readLimit))
 	if resp.StatusCode >= 300 {
-		errTag := scIf(asTelegram, label, "webhook ")
-		msg := scIf(resp.StatusCode < 400, fmt.Sprintf("%s返回重定向(%d)，已拒绝跟随重定向", errTag, resp.StatusCode), fmt.Sprintf("%s响应错误: %d %s", errTag, resp.StatusCode, sfSampleBody(body)))
+		errTag := "webhook "
+		if asTelegram {
+			errTag = label
+		}
+		var msg string
+		if resp.StatusCode < 400 {
+			msg = fmt.Sprintf("%s返回重定向(%d)，已拒绝跟随重定向", errTag, resp.StatusCode)
+		} else {
+			msg = fmt.Sprintf("%s响应错误: %d %s", errTag, resp.StatusCode, sfSampleBody(body))
+		}
 		if !asTelegram {
 			return resp.StatusCode, body, errors.New(msg)
 		}
@@ -468,20 +684,30 @@ func sfDoJSONHTTP(ctx context.Context, do func(*http.Request) (*http.Response, e
 		}
 		return resp.StatusCode, body, apiErr
 	}
-	return resp.StatusCode, body, scIf(asTelegram, readErr, nil)
+	if asTelegram {
+		return resp.StatusCode, body, readErr
+	}
+	return resp.StatusCode, body, nil
 }
 
 type sfNotifyHTTPClient bool
 
 func (allowPrivate sfNotifyHTTPClient) Do(r *http.Request) (*http.Response, error) {
-	resp, err := scIf(bool(allowPrivate), notifySendHTTPAllowPrivate, notifySendHTTP)(r)
+	do := notifySendHTTP
+	if bool(allowPrivate) {
+		do = notifySendHTTPAllowPrivate
+	}
+	resp, err := do(r)
 	return resp, sfDecoratePrivateErr(err)
 }
-func sfPostNotifyJSON(ctx context.Context, endpoint string, payload any, allowPrivate bool) (int, []byte, error) {
-	return sfDoJSONHTTP(ctx, sfNotifyHTTPClient(allowPrivate).Do, http.MethodPost, endpoint, payload, "告警", false)
+func sfPostNotifyJSONWithKey(ctx context.Context, endpoint string, payload any, allowPrivate bool, idempotencyKey string) (int, []byte, error) {
+	return sfDoJSONHTTP(ctx, sfNotifyHTTPClient(allowPrivate).Do, http.MethodPost, endpoint, payload, "告警", false, idempotencyKey)
 }
 func sfTelegramDoJSON(ctx context.Context, do func(*http.Request) (*http.Response, error), method, endpoint string, payload any, label string, out any) error {
-	_, body, err := sfDoJSONHTTP(ctx, do, method, endpoint, payload, "telegram "+label, true)
+	return sfTelegramDoJSONWithKey(ctx, do, method, endpoint, payload, label, "", out)
+}
+func sfTelegramDoJSONWithKey(ctx context.Context, do func(*http.Request) (*http.Response, error), method, endpoint string, payload any, label, idempotencyKey string, out any) error {
+	_, body, err := sfDoJSONHTTP(ctx, do, method, endpoint, payload, "telegram "+label, true, idempotencyKey)
 	if err != nil {
 		return err
 	}
@@ -490,16 +716,34 @@ func sfTelegramDoJSON(ctx context.Context, do func(*http.Request) (*http.Respons
 	}
 	return nil
 }
-func sfSendNotifyChunks[T any](items []T, prefix string, send func(int, T) error) error {
+func sfSendNotifyChunks[T any](items []T, scope, baseKey, prefix string, send func(int, T, string) error) error {
 	for i, item := range items {
-		if err := send(i, item); err != nil {
-			return scIf(len(items) > 1, fmt.Errorf("%s第 %d/%d 条消息发送失败: %w", prefix, i+1, len(items), err), err)
+		suffix := ""
+		if len(items) > 1 {
+			suffix = "c" + strconv.Itoa(i)
+		}
+		partKey := notifyPartIdempotencyKey(baseKey, suffix)
+		cacheKey := notifyDedupScopeKey(scope, partKey)
+		if cacheKey != "" && notifyPartDedup.has(cacheKey, time.Now()) {
+			continue
+		}
+		if err := send(i, item, partKey); err != nil {
+			if len(items) > 1 {
+				return fmt.Errorf("%s第 %d/%d 条消息发送失败: %w", prefix, i+1, len(items), err)
+			}
+			return err
+		}
+		if cacheKey != "" {
+			notifyPartDedup.mark(cacheKey, time.Now())
 		}
 	}
 	return nil
 }
 func sfPostNotifyJSONCheck(ctx context.Context, endpoint string, payload any, allowPrivate bool, label, codeField string, okCode int, logNonJSON bool) error {
-	_, body, err := sfPostNotifyJSON(ctx, endpoint, payload, allowPrivate)
+	return sfPostNotifyJSONCheckWithKey(ctx, endpoint, payload, allowPrivate, label, codeField, okCode, logNonJSON, "")
+}
+func sfPostNotifyJSONCheckWithKey(ctx context.Context, endpoint string, payload any, allowPrivate bool, label, codeField string, okCode int, logNonJSON bool, idempotencyKey string) error {
+	_, body, err := sfPostNotifyJSONWithKey(ctx, endpoint, payload, allowPrivate, idempotencyKey)
 	if err != nil {
 		return err
 	}
@@ -525,7 +769,10 @@ func sfPostNotifyJSONCheck(ctx context.Context, endpoint string, payload any, al
 		}
 		return nil
 	}
-	code, msg := scIf(codeField == "errcode", resp.ErrCode, resp.Code), scIf(codeField == "errcode", resp.ErrMsg, sfFirstNonEmpty(resp.Msg, resp.Message))
+	code, msg := resp.Code, sfFirstNonEmpty(resp.Msg, resp.Message)
+	if codeField == "errcode" {
+		code, msg = resp.ErrCode, resp.ErrMsg
+	}
 	if code == nil {
 		return fmt.Errorf("%s响应缺少 %s 字段，投递结果未知: %s", label, codeField, sfSampleBody(body))
 	}
@@ -534,28 +781,37 @@ func sfPostNotifyJSONCheck(ctx context.Context, endpoint string, payload any, al
 	}
 	return nil
 }
-func sfWebhookNotifier(ch NotifyChannel, label string, sendFn func(ctx context.Context, text, webhook string, allowPrivate bool) error) (Notifier, error) {
+func sfWebhookNotifier(ch NotifyChannel, label string, sendFn func(ctx context.Context, text, idempotencyKey, scope, webhook string, allowPrivate bool) error) (Notifier, error) {
 	webhook, allowPrivate := strings.TrimSpace(ch.Secrets["webhook"]), notifyChannelAllowsPrivate(ch)
 	if webhook == "" {
 		return nil, errors.New(label + " webhook 未配置")
 	}
-	if err := sfDecoratePrivateErr(scIf(allowPrivate, notifyValidateWebhookURLAllowPrivate, notifyValidateWebhookURL)(webhook)); err != nil {
+	validate := notifyValidateWebhookURL
+	if allowPrivate {
+		validate = notifyValidateWebhookURLAllowPrivate
+	}
+	if err := sfDecoratePrivateErr(validate(webhook)); err != nil {
 		return nil, err
 	}
+	scope := notifyChannelScope(ch, webhook)
 	return sfNotifierFunc(func(ctx context.Context, msg NotifyMessage) error {
-		if text := strings.TrimSpace(msg.Text); text == "" {
-			return errors.New(label + scIf(label[0] < 128, " ", "") + "消息为空")
-		} else {
-			return sendFn(ctx, text, webhook, allowPrivate)
+		text := strings.TrimSpace(msg.Text)
+		if text == "" {
+			if label[0] < 128 {
+				return errors.New(label + " 消息为空")
+			}
+			return errors.New(label + "消息为空")
 		}
+		return sendFn(ctx, text, msg.IdempotencyKey, scope, webhook, allowPrivate)
 	}), nil
 }
 func newBarkNotifier(ch NotifyChannel) (Notifier, error) {
 	deviceKey, serverURL := strings.TrimSpace(ch.Secrets["device_key"]), scDefaultedTrim(ch.Config["server_url"], defaultBarkServerURL)
 	group, level, allowPrivate := scDefaultedTrim(ch.Config["group"], "Vitals"), scDefaultedTrim(ch.Config["level"], "timeSensitive"), notifyChannelAllowsPrivate(ch)
+	validLevel := level == "active" || level == "timeSensitive" || level == "passive" || level == "critical"
 	if err := sfFirstErr(
 		sfRuleCheck{deviceKey == "", "bark device_key 未配置"},
-		sfRuleCheck{!slices.Contains([]string{"active", "timeSensitive", "passive", "critical"}, level), "bark level 需为 active/timeSensitive/passive/critical"},
+		sfRuleCheck{!validLevel, "bark level 需为 active/timeSensitive/passive/critical"},
 	); err != nil {
 		return nil, err
 	}
@@ -563,10 +819,16 @@ func newBarkNotifier(ch NotifyChannel) (Notifier, error) {
 		return nil, err
 	}
 	endpoint, sound, icon := strings.TrimRight(serverURL, "/")+"/push", strings.TrimSpace(ch.Config["sound"]), strings.TrimSpace(ch.Config["icon"])
+	scope := notifyChannelScope(ch, endpoint)
 	return sfNotifierFunc(func(ctx context.Context, msg NotifyMessage) error {
 		title, body := splitNotifyTitleBody(msg.Text)
 		if title == "" {
 			return errors.New("bark 消息为空")
+		}
+		partKey := notifyPartIdempotencyKey(msg.IdempotencyKey, "")
+		cacheKey := notifyDedupScopeKey(scope, partKey)
+		if cacheKey != "" && notifyPartDedup.has(cacheKey, time.Now()) {
+			return nil
 		}
 		payload := map[string]any{"device_key": deviceKey, "title": sfTruncateRunes(title, barkTitleRuneLimit), "body": sfTruncateBytes(body, barkBodyByteLimit), "group": group, "level": level}
 		for _, kv := range [2][2]string{{"sound", sound}, {"icon", icon}} {
@@ -574,20 +836,24 @@ func newBarkNotifier(ch NotifyChannel) (Notifier, error) {
 				payload[kv[0]] = kv[1]
 			}
 		}
-		return sfPostNotifyJSONCheck(ctx, endpoint, payload, allowPrivate, "bark ", "code", http.StatusOK, false)
+		err := sfPostNotifyJSONCheckWithKey(ctx, endpoint, payload, allowPrivate, "bark ", "code", http.StatusOK, false, partKey)
+		if err == nil && cacheKey != "" {
+			notifyPartDedup.mark(cacheKey, time.Now())
+		}
+		return err
 	}), nil
 }
 func sfNewFeishuNotifier(ch NotifyChannel) (Notifier, error) {
 	signSecret := strings.TrimSpace(ch.Secrets["sign_secret"])
-	return sfWebhookNotifier(ch, "feishu", func(ctx context.Context, text, webhook string, allowPrivate bool) error {
-		return sfSendNotifyChunks(sfSplitText(text, 18000, nil, true), "飞书", func(_ int, chunk string) error {
+	return sfWebhookNotifier(ch, "feishu", func(ctx context.Context, text, idempotencyKey, scope, webhook string, allowPrivate bool) error {
+		return sfSendNotifyChunks(sfSplitText(text, 18000, nil, true), scope, idempotencyKey, "飞书", func(_ int, chunk, partKey string) error {
 			payload := map[string]any{"msg_type": "text", "content": map[string]string{"text": chunk}}
 			if signSecret != "" {
 				ts := time.Now().Unix()
 				mac := hmac.New(sha256.New, []byte(fmt.Sprintf("%d\n%s", ts, signSecret)))
 				payload["timestamp"], payload["sign"] = strconv.FormatInt(ts, 10), base64.StdEncoding.EncodeToString(mac.Sum(nil))
 			}
-			return sfPostNotifyJSONCheck(ctx, webhook, payload, allowPrivate, "飞书", "code/StatusCode", 0, true)
+			return sfPostNotifyJSONCheckWithKey(ctx, webhook, payload, allowPrivate, "飞书", "code/StatusCode", 0, true, partKey)
 		})
 	})
 }
@@ -600,16 +866,20 @@ func sfNewDingtalkNotifier(ch NotifyChannel) (Notifier, error) {
 		}
 	}
 	signSecret, atMobiles := strings.TrimSpace(ch.Secrets["sign_secret"]), sfNormalizeList(strings.Split(ch.Config["at_mobiles"], ","), nil, false)
-	return sfWebhookNotifier(ch, "钉钉", func(ctx context.Context, text, webhook string, allowPrivate bool) error {
+	return sfWebhookNotifier(ch, "钉钉", func(ctx context.Context, text, idempotencyKey, scope, webhook string, allowPrivate bool) error {
 		title, _ := splitNotifyTitleBody(text)
 		chunks := sfSplitText(text, 18000, nil, true)
-		return sfSendNotifyChunks(chunks, "钉钉", func(i int, chunk string) error {
+		return sfSendNotifyChunks(chunks, scope, idempotencyKey, "钉钉", func(i int, chunk, partKey string) error {
 			last := i == len(chunks)-1
+			mobiles := []string{}
+			if last && len(atMobiles) > 0 {
+				mobiles = atMobiles
+			}
 			payload := map[string]any{
 				"msgtype": "markdown", "markdown": map[string]string{"title": title, "text": chunk},
-				"at": map[string]any{"atMobiles": scIf(last && len(atMobiles) > 0, atMobiles, []string{}), "isAtAll": last && atAll},
+				"at": map[string]any{"atMobiles": mobiles, "isAtAll": last && atAll},
 			}
-			return sfPostNotifyJSONCheck(ctx, dingtalkSignedWebhook(webhook, time.Now().UnixMilli(), signSecret), payload, allowPrivate, "钉钉", "errcode", 0, false)
+			return sfPostNotifyJSONCheckWithKey(ctx, dingtalkSignedWebhook(webhook, time.Now().UnixMilli(), signSecret), payload, allowPrivate, "钉钉", "errcode", 0, false, partKey)
 		})
 	})
 }
@@ -622,13 +892,21 @@ func dingtalkSignedWebhook(webhook string, tsMillis int64, secret string) string
 	signed := fmt.Sprintf("timestamp=%d&sign=%s", tsMillis, url.QueryEscape(base64.StdEncoding.EncodeToString(mac.Sum(nil))))
 	parsed, err := url.Parse(webhook)
 	if err != nil {
-		return webhook + scIf(strings.Contains(webhook, "?"), "&", "?") + signed
+		if strings.Contains(webhook, "?") {
+			return webhook + "&" + signed
+		}
+		return webhook + "?" + signed
 	}
-	parsed.Fragment, parsed.RawQuery = "", scIf(parsed.RawQuery == "", signed, parsed.RawQuery+"&"+signed)
+	parsed.Fragment = ""
+	if parsed.RawQuery == "" {
+		parsed.RawQuery = signed
+	} else {
+		parsed.RawQuery = parsed.RawQuery + "&" + signed
+	}
 	return parsed.String()
 }
 func sfNewSlackNotifier(ch NotifyChannel) (Notifier, error) {
-	return sfWebhookNotifier(ch, "slack", func(ctx context.Context, text, webhook string, allowPrivate bool) error {
+	return sfWebhookNotifier(ch, "slack", func(ctx context.Context, text, idempotencyKey, scope, webhook string, allowPrivate bool) error {
 		title, body := splitNotifyTitleBody(text)
 		header, sections := sfTruncateRunes(title, 150), sfSplitText(body, 3000, func(rune) int { return 1 }, true)
 		if len(sections) == 0 {
@@ -640,10 +918,14 @@ func sfNewSlackNotifier(ch NotifyChannel) (Notifier, error) {
 			for _, s := range group {
 				blocks = append(blocks, map[string]any{"type": "section", "text": map[string]string{"type": "mrkdwn", "text": s}})
 			}
-			payloads = append(payloads, map[string]any{"text": sfTruncateRunes(scIf(len(sections) > 49, header+"\n"+strings.Join(group, "\n"), text), 40000), "blocks": blocks})
+			fallbackText := text
+			if len(sections) > 49 {
+				fallbackText = header + "\n" + strings.Join(group, "\n")
+			}
+			payloads = append(payloads, map[string]any{"text": sfTruncateRunes(fallbackText, 40000), "blocks": blocks})
 		}
-		return sfSendNotifyChunks(payloads, "slack ", func(_ int, p map[string]any) error {
-			status, respBody, err := sfPostNotifyJSON(ctx, webhook, p, allowPrivate)
+		return sfSendNotifyChunks(payloads, scope, idempotencyKey, "slack ", func(_ int, p map[string]any, partKey string) error {
+			status, respBody, err := sfPostNotifyJSONWithKey(ctx, webhook, p, allowPrivate, partKey)
 			if err == nil && (status != 200 || strings.TrimSpace(string(respBody)) != "ok") {
 				return errors.New("slack 响应异常: " + sfSampleBody(respBody))
 			}
@@ -658,9 +940,12 @@ func sfNewWecomNotifier(ch NotifyChannel) (Notifier, error) {
 			return nil, fmt.Errorf("企业微信 @手机号 列表过长（%d 字节），单条消息上限 %d 字节", len(mentions), 4096)
 		}
 	}
-	return sfWebhookNotifier(ch, "企业微信", func(ctx context.Context, text, webhook string, allowPrivate bool) error {
+	return sfWebhookNotifier(ch, "企业微信", func(ctx context.Context, text, idempotencyKey, scope, webhook string, allowPrivate bool) error {
 		first, rest, hasRest := strings.Cut(text, "\n")
-		title, body, single, budget := strings.TrimSpace(first), scIf(hasRest, rest, text), !hasRest, 4096
+		title, body, single, budget := strings.TrimSpace(first), text, !hasRest, 4096
+		if hasRest {
+			body = rest
+		}
 		if !single {
 			title = sfTruncateBytes(title, 1024)
 			budget -= len(title) + 1
@@ -688,8 +973,8 @@ func sfNewWecomNotifier(ch NotifyChannel) (Notifier, error) {
 				return fmt.Errorf("企业微信 @手机号 列表过长（%d 字节），无法放入单条消息", len(mentions))
 			}
 		}
-		return sfSendNotifyChunks(contents, "企业微信", func(_ int, c string) error {
-			return sfPostNotifyJSONCheck(ctx, webhook, map[string]any{"msgtype": "markdown", "markdown": map[string]string{"content": c}}, allowPrivate, "企业微信", "errcode", 0, false)
+		return sfSendNotifyChunks(contents, scope, idempotencyKey, "企业微信", func(_ int, c, partKey string) error {
+			return sfPostNotifyJSONCheckWithKey(ctx, webhook, map[string]any{"msgtype": "markdown", "markdown": map[string]string{"content": c}}, allowPrivate, "企业微信", "errcode", 0, false, partKey)
 		})
 	})
 }
@@ -703,17 +988,23 @@ func (a sfUnencryptedPlainAuth) Start(server *smtp.ServerInfo) (string, []byte, 
 	return "PLAIN", []byte("\x00" + a.username + "\x00" + a.password), nil
 }
 func (a sfUnencryptedPlainAuth) Next(_ []byte, more bool) ([]byte, error) {
-	return nil, scIf(more, errors.New("unexpected server challenge"), nil)
+	if more {
+		return nil, errors.New("unexpected server challenge")
+	}
+	return nil, nil
 }
 func sfEmailAuth(security, username, password, host string) smtp.Auth {
-	return scIf[smtp.Auth](security == "none", sfUnencryptedPlainAuth{username, password, host}, smtp.PlainAuth("", username, password, host))
+	if security == "none" {
+		return sfUnencryptedPlainAuth{username, password, host}
+	}
+	return smtp.PlainAuth("", username, password, host)
 }
 
 type emailNotifier struct {
-	host, security, username, password, from, fromName string
-	port                                               int
-	to                                                 []string
-	allowPrivate                                       bool
+	scope, host, security, username, password, from, fromName string
+	port                                                      int
+	to                                                        []string
+	allowPrivate                                              bool
 }
 
 func sfValidateEmailAddr(raw string) (string, error) {
@@ -741,8 +1032,9 @@ func newEmailNotifier(ch NotifyChannel) (Notifier, error) {
 	}
 	security, rawTo := scDefaultedTrim(strings.ToLower(ch.Config["security"]), "starttls"), sfNormalizeList(strings.Split(ch.Config["to"], ","), nil, false)
 	from, fromErr := sfValidateEmailAddr(ch.Config["from"])
+	validSecurity := security == "starttls" || security == "tls" || security == "none"
 	if err := sfFirstErr(
-		sfRuleCheck{!slices.Contains([]string{"starttls", "tls", "none"}, security), "邮件 security 需为 starttls/tls/none"},
+		sfRuleCheck{!validSecurity, "邮件 security 需为 starttls/tls/none"},
 		sfRuleCheck{fromErr != nil, "邮件 from 未配置或无效"},
 		sfRuleCheck{len(rawTo) == 0, "邮件收件人 to 未配置"},
 	); err != nil {
@@ -754,28 +1046,41 @@ func newEmailNotifier(ch NotifyChannel) (Notifier, error) {
 			return nil, errors.New("邮件收件人 to 含无效地址")
 		}
 	}
-	return &emailNotifier{host, security, strings.TrimSpace(ch.Config["username"]), strings.TrimSpace(ch.Secrets["password"]), from, strings.TrimSpace(ch.Config["from_name"]), port, recipients, allowPrivate}, nil
+	scope := notifyChannelScope(ch, net.JoinHostPort(host, strconv.Itoa(port)))
+	return &emailNotifier{scope, host, security, strings.TrimSpace(ch.Config["username"]), strings.TrimSpace(ch.Secrets["password"]), from, strings.TrimSpace(ch.Config["from_name"]), port, recipients, allowPrivate}, nil
 }
 func (n *emailNotifier) Send(ctx context.Context, msg NotifyMessage) error {
 	subject, body := splitNotifyTitleBody(msg.Text)
 	if subject == "" {
 		return errors.New("邮件消息为空")
 	}
+	partKey := notifyPartIdempotencyKey(msg.IdempotencyKey, "")
+	cacheKey := notifyDedupScopeKey(n.scope, partKey)
+	if cacheKey != "" && notifyPartDedup.has(cacheKey, time.Now()) {
+		return nil
+	}
 	token, err := randomToken(24)
 	if err != nil {
 		return fmt.Errorf("生成邮件 boundary 失败: %w", err)
 	}
-	message := buildEmailMessage(n.from, n.fromName, n.to, subject, body, "=_Vitals_"+token)
+	message := buildEmailMessageWithID(n.from, n.fromName, n.to, subject, body, "=_Vitals_"+token, partKey, token)
 	fail := func(prefix string, err error) error {
 		return fmt.Errorf("%s: %s", prefix, telegramRequestErrorMessage(err))
 	}
-	conn, err := scIf(n.allowPrivate, notifySMTPDialContextAllowPrivate, notifySMTPDialContext)(ctx, "tcp", net.JoinHostPort(n.host, strconv.Itoa(n.port)))
+	dial := notifySMTPDialContext
+	if n.allowPrivate {
+		dial = notifySMTPDialContextAllowPrivate
+	}
+	conn, err := dial(ctx, "tcp", net.JoinHostPort(n.host, strconv.Itoa(n.port)))
 	if err != nil {
 		return fail("邮件服务器连接失败", sfDecoratePrivateErr(err))
 	}
 	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(notifySendTimeout)
+	}
 	rawConn := conn
-	_ = rawConn.SetDeadline(scIf(ok, deadline, time.Now().Add(notifySendTimeout)))
+	_ = rawConn.SetDeadline(deadline)
 	defer context.AfterFunc(ctx, func() { _ = rawConn.SetDeadline(time.Now()) })()
 	tlsCfg := &tls.Config{ServerName: n.host, MinVersion: tls.VersionTLS12}
 	if n.security == "tls" {
@@ -825,19 +1130,46 @@ func (n *emailNotifier) Send(ctx context.Context, msg NotifyMessage) error {
 		return fail("邮件提交失败", err)
 	}
 	_ = client.Quit()
+	if cacheKey != "" {
+		notifyPartDedup.mark(cacheKey, time.Now())
+	}
 	return nil
 }
+func buildEmailMessageID(from, idempotencyKey, fallbackToken string) string {
+	domain := "vitals.local"
+	if _, d, ok := strings.Cut(strings.TrimSpace(from), "@"); ok {
+		d = strings.TrimSpace(sfCRLFReplacer.Replace(d))
+		if d != "" && !strings.ContainsAny(d, " <>\t\"(),:;[]\\") {
+			domain = d
+		}
+	}
+	if k := strings.TrimSpace(sfCRLFReplacer.Replace(idempotencyKey)); k != "" {
+		return fmt.Sprintf("<vitals-%s@%s>", k, domain)
+	}
+	if fallbackToken == "" {
+		fallbackToken = strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	return fmt.Sprintf("<vitals-%s@%s>", fallbackToken, domain)
+}
 func buildEmailMessage(from, fromName string, recipients []string, subject, body, boundary string) []byte {
+	return buildEmailMessageWithID(from, fromName, recipients, subject, body, boundary, "", "")
+}
+func buildEmailMessageWithID(from, fromName string, recipients []string, subject, body, boundary, idempotencyKey, fallbackToken string) []byte {
 	norm := strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\r", "\n")
 	fromHeader := (&mail.Address{Name: strings.TrimSpace(sfCRLFReplacer.Replace(fromName)), Address: from}).String()
 	subjHeader := mime.QEncoding.Encode("UTF-8", strings.TrimSpace(sfCRLFReplacer.Replace(subject)))
+	msgID := buildEmailMessageID(from, idempotencyKey, fallbackToken)
+	idempHeader := ""
+	if k := strings.TrimSpace(sfCRLFReplacer.Replace(idempotencyKey)); k != "" {
+		idempHeader = "X-Vitals-Idempotency-Key: " + k + "\r\n"
+	}
 	html := `<!DOCTYPE html><html><body><div style="font-family:system-ui,-apple-system,sans-serif;white-space:pre-line;line-height:1.6">` +
 		strings.ReplaceAll(sfHTMLReplacer.Replace(norm), "\n", "<br>") + "</div></body></html>"
 	var buf bytes.Buffer
-	fmt.Fprintf(&buf, "From: %s\r\nTo: %s\r\nDate: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n"+
+	fmt.Fprintf(&buf, "From: %s\r\nTo: %s\r\nDate: %s\r\nMessage-ID: %s\r\n%sSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n"+
 		"--%s\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n"+
 		"--%s\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n--%s--\r\n",
-		fromHeader, strings.Join(recipients, ", "), time.Now().Format(time.RFC1123Z), subjHeader, boundary,
+		fromHeader, strings.Join(recipients, ", "), time.Now().Format(time.RFC1123Z), msgID, idempHeader, subjHeader, boundary,
 		boundary, strings.ReplaceAll(norm, "\n", "\r\n"), boundary, html, boundary)
 	return buf.Bytes()
 }
@@ -864,6 +1196,7 @@ func newTelegramNotifier(ch NotifyChannel) (Notifier, error) {
 		}
 	}
 	apiURL := fmt.Sprintf("%s/bot%s/sendMessage", strings.TrimRight(endpoint, "/"), token)
+	scope := notifyChannelScope(ch, endpoint)
 	return sfNotifierFunc(func(ctx context.Context, msg NotifyMessage) error {
 		if strings.TrimSpace(msg.Text) == "" {
 			return errors.New("telegram 消息为空")
@@ -871,14 +1204,18 @@ func newTelegramNotifier(ch NotifyChannel) (Notifier, error) {
 		var errs []string
 		chunks := splitTelegramMessage(msg.Text, telegramMessageLimit, telegramEscapedRuneLen)
 		for i, chunk := range chunks {
-			if err := sfSendTelegramChunk(ctx, apiURL, threadVal, chatIDs, allowPrivate, sfHTMLReplacer.Replace(chunk)); err != nil {
-				errs = append(errs, scIf(len(chunks) > 1, fmt.Sprintf("分片 %d/%d: %s", i+1, len(chunks), err.Error()), err.Error()))
+			if err := sfSendTelegramChunk(ctx, apiURL, threadVal, chatIDs, allowPrivate, sfHTMLReplacer.Replace(chunk), scope, msg.IdempotencyKey, i); err != nil {
+				if len(chunks) > 1 {
+					errs = append(errs, fmt.Sprintf("分片 %d/%d: %s", i+1, len(chunks), err.Error()))
+				} else {
+					errs = append(errs, err.Error())
+				}
 			}
 		}
 		return sfJoinErrs(errs)
 	}), nil
 }
-func sfSendTelegramChunk(ctx context.Context, apiURL string, threadVal int64, chatIDs []int64, allowPrivate bool, text string) error {
+func sfSendTelegramChunk(ctx context.Context, apiURL string, threadVal int64, chatIDs []int64, allowPrivate bool, text, scope, baseKey string, chunkIdx int) error {
 	type res struct {
 		chatID    int64
 		permanent bool
@@ -892,14 +1229,22 @@ func sfSendTelegramChunk(ctx context.Context, apiURL string, threadVal int64, ch
 		if id == 0 {
 			return res{id, false, errors.New("telegram chat ID 无效")}
 		}
+		partKey := notifyPartIdempotencyKey(baseKey, fmt.Sprintf("u%d-c%d", id, chunkIdx))
+		cacheKey := notifyDedupScopeKey(scope, partKey)
+		if cacheKey != "" && notifyPartDedup.has(cacheKey, time.Now()) {
+			return res{id, false, nil}
+		}
 		payload := map[string]any{"chat_id": id, "text": text, "parse_mode": "HTML"}
 		if threadVal > 0 {
 			payload["message_thread_id"] = threadVal
 		}
 		var out telegramSendResponse
-		err := sfTelegramDoJSON(ctx, do, http.MethodPost, apiURL, payload, "", &out)
+		err := sfTelegramDoJSONWithKey(ctx, do, http.MethodPost, apiURL, payload, "", partKey, &out)
 		if err == nil && !out.Ok {
 			err = errors.New(formatTelegramError(out.Description, "telegram 消息失败"))
+		}
+		if err == nil && cacheKey != "" {
+			notifyPartDedup.mark(cacheKey, time.Now())
 		}
 		var apiErr *telegramAPIError
 		return res{id, err != nil && errors.As(err, &apiErr) && apiErr.permanent(), err}
@@ -924,8 +1269,18 @@ func sfSendTelegramChunk(ctx context.Context, apiURL string, threadVal int64, ch
 	for i, r := range unreachable {
 		details[i] = fmt.Sprintf("%d: %v", r.chatID, r.err)
 	}
-	return scIf(len(errs) > 0, fmt.Errorf("没有收件人送达（永久不可达 %d 个: %s; 临时/其他错误: %s）", len(unreachable), strings.Join(details, "; "), strings.Join(errs, "; ")), fmt.Errorf("全部收件人不可达（%d 个）: %s", len(unreachable), strings.Join(details, "; ")))
+	if len(errs) > 0 {
+		return fmt.Errorf("没有收件人送达（永久不可达 %d 个: %s; 临时/其他错误: %s）", len(unreachable), strings.Join(details, "; "), strings.Join(errs, "; "))
+	}
+	return fmt.Errorf("全部收件人不可达（%d 个）: %s", len(unreachable), strings.Join(details, "; "))
 }
 func telegramEscapedRuneLen(r rune) int {
-	return scIf(r == '&', 5, scIf(r == '<' || r == '>', 4, utf8.RuneLen(r)))
+	switch r {
+	case '&':
+		return 5
+	case '<', '>':
+		return 4
+	default:
+		return utf8.RuneLen(r)
+	}
 }

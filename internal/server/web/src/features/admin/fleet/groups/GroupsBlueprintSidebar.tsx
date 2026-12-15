@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { AnimatedNumber, CliOutputPanel, type CliLine } from "@/components/canvas";
+import { CliOutputPanel, type CliLine } from "@/components/canvas";
 import { BraunTickMeter } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,19 +55,15 @@ export function GroupsBlueprintSidebar({
       <div className="geist-card space-y-4 p-4">
         <div className="grid grid-cols-2 divide-x divide-border">
           <div className="space-y-0.5 pr-3">
-            <div className="text-xs text-muted-foreground">
-              {isEn ? "Groups" : "一级分组"}
-            </div>
-            <div className="font-heading text-[24px] leading-[1.15] font-[450] tracking-[-0.03em] text-foreground">
-              <AnimatedNumber value={groupCount} />
+            <div className="text-xs text-muted-foreground">{isEn ? "Groups" : "一级分组"}</div>
+            <div className="font-heading text-[24px] leading-[1.15] font-[450] tracking-[-0.03em] text-foreground tabular-nums">
+              {groupCount.toLocaleString()}
             </div>
           </div>
           <div className="space-y-0.5 pl-4">
-            <div className="text-xs text-muted-foreground">
-              {isEn ? "Tags" : "二级标签"}
-            </div>
-            <div className="font-heading text-[24px] leading-[1.15] font-[450] tracking-[-0.03em] text-foreground">
-              <AnimatedNumber value={tagCount} />
+            <div className="text-xs text-muted-foreground">{isEn ? "Tags" : "二级标签"}</div>
+            <div className="font-heading text-[24px] leading-[1.15] font-[450] tracking-[-0.03em] text-foreground tabular-nums">
+              {tagCount.toLocaleString()}
             </div>
           </div>
         </div>

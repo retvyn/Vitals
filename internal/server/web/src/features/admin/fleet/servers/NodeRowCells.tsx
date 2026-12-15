@@ -1,12 +1,4 @@
-import {
-  BellOff,
-  Copy,
-  MoreHorizontal,
-  Pencil,
-  RefreshCw,
-  Rocket,
-  Trash2,
-} from "lucide-react";
+import { BellOff, Copy, MoreHorizontal, Pencil, RefreshCw, Rocket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +20,7 @@ import type { AgentUpdateInfo, Locale, NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   formatShortOsName,
+  isAgentUpdateInProgress,
   isNodeUpdateAvailable,
   resolveAgentUpdateBadgeMeta,
 } from "./node-form-utils";
@@ -40,21 +33,14 @@ function copyInlineValue(value: string, label: string, isEn: boolean) {
     .catch(() => toast.error(isEn ? "Copy failed" : "复制失败"));
 }
 
-export function NodeStatusCell({
-  node,
-  isEn,
-}: {
-  node: NodeView;
-  t?: TranslateFn;
-  isEn: boolean;
-}) {
+export function NodeStatusCell({ node, isEn }: { node: NodeView; t?: TranslateFn; isEn: boolean }) {
   const isOnline = node.status === "online";
   const isWaiting = node.status === "waiting_registration";
 
   return (
     <div className="inline-flex items-center justify-center gap-1.5">
       {isOnline ? (
-        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-normal tracking-[0.071em] uppercase text-foreground">
+        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-normal tracking-[0.071em] text-foreground uppercase">
           <span
             aria-hidden="true"
             className="size-1.5 shrink-0 rounded-full bg-[#297a3a] dark:bg-[#3dd68c]"
@@ -62,11 +48,11 @@ export function NodeStatusCell({
           <span>{isEn ? "NOMINAL" : "在线"}</span>
         </span>
       ) : isWaiting ? (
-        <span className="inline-flex h-5 items-center gap-1 rounded-[2px] border border-dashed border-border bg-card px-1.5 font-mono text-[10px] font-normal tracking-[0.071em] uppercase text-muted-foreground">
+        <span className="inline-flex h-5 items-center gap-1 rounded-[2px] border border-dashed border-border bg-card px-1.5 font-mono text-[10px] font-normal tracking-[0.071em] text-muted-foreground uppercase">
           <span>{isEn ? "PENDING" : "待注册"}</span>
         </span>
       ) : (
-        <span className="inline-flex h-5 items-center rounded-[2px] bg-[#171717] px-1.5 font-mono text-[10px] font-normal tracking-[0.071em] uppercase text-white dark:bg-[#ededed] dark:text-[#0a0a0a]">
+        <span className="inline-flex h-5 items-center rounded-[2px] bg-primary px-1.5 font-mono text-[10px] font-normal tracking-[0.071em] text-primary-foreground uppercase">
           {isEn ? "OFFLINE" : "离线"}
         </span>
       )}
@@ -136,7 +122,7 @@ export function NodeIdentityCell({ node, isEn }: { node: NodeView; isEn: boolean
                   e.stopPropagation();
                   copyInlineValue(ipv6, "IPv6", isEn);
                 }}
-                className="shrink-0 rounded-[2px] px-1 uppercase text-muted-foreground shadow-[var(--geist-shadow-subtle-2)] hover:text-foreground"
+                className="shrink-0 rounded-[2px] px-1 text-muted-foreground uppercase shadow-[var(--geist-shadow-subtle-2)] hover:text-foreground"
               >
                 V6
               </button>
@@ -161,7 +147,12 @@ export function NodeSystemCell({
   checkedInfo?: AgentUpdateInfo;
 }) {
   const isEn = locale === "en-US";
-  const updateMeta = resolveAgentUpdateBadgeMeta(node.agent_update_state, locale);
+  const updateMeta = resolveAgentUpdateBadgeMeta(
+    node.agent_update_state,
+    locale,
+    node,
+    checkedInfo
+  );
   const hasUpdate = isNodeUpdateAvailable(node, serverVersion, checkedInfo);
   const shortOs = formatShortOsName(node.stats.os);
 
@@ -172,7 +163,7 @@ export function NodeSystemCell({
       </div>
       <div className="flex items-center justify-center gap-1 overflow-hidden font-mono text-[10px] tracking-[0.02em] text-muted-foreground">
         {node.stats.arch ? <span className="shrink-0 uppercase">{node.stats.arch}</span> : null}
-        <span className="truncate tabular-nums text-[var(--ink-secondary)]">
+        <span className="truncate text-[var(--ink-secondary)] tabular-nums">
           {formatVersionLabel(node.stats.agent_version)}
         </span>
         {updateMeta?.active ? (
@@ -181,13 +172,13 @@ export function NodeSystemCell({
               "inline-flex h-4 shrink-0 items-center rounded-[2px] px-1 font-mono text-[9px] tracking-[0.05em] uppercase",
               updateMeta.tone === "critical"
                 ? "text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_35%,transparent)]"
-                : "bg-secondary text-foreground shadow-[var(--geist-shadow-subtle-2)]",
+                : "bg-secondary text-foreground shadow-[var(--geist-shadow-subtle-2)]"
             )}
           >
             {updateMeta.label}
           </span>
         ) : hasUpdate ? (
-          <span className="inline-flex h-4 shrink-0 items-center rounded-[2px] bg-[#171717] px-1 font-mono text-[9px] tracking-[0.05em] uppercase text-white dark:bg-[#ededed] dark:text-[#0a0a0a]">
+          <span className="inline-flex h-4 shrink-0 items-center rounded-[2px] bg-primary px-1 font-mono text-[9px] tracking-[0.05em] text-primary-foreground uppercase">
             {isEn ? "UPD" : "更新"}
           </span>
         ) : null}
@@ -241,7 +232,11 @@ export function NodeActionsCell({
             <span>{t("admin.servers.checkUpdate")}</span>
           </DropdownMenuItem>
           <DropdownMenuItem
-            disabled={!node.agent_update_supported}
+            disabled={
+              !node.agent_update_supported ||
+              isAgentUpdateInProgress(node) ||
+              !node.stats.agent_version?.trim()
+            }
             onClick={() => onTriggerUpdate(node)}
           >
             <Rocket className="size-3.5" />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { LoginErrorType } from "@/features/admin/login/LoginPage";
 import {
@@ -38,35 +38,28 @@ export function useAdminAuth({
   const isEn = locale === "en-US";
 
   const [authenticated, setAuthenticated] = useState<boolean>(() => Boolean(getStoredAdminToken()));
-  const [sessionChecked, setSessionChecked] = useState<boolean>(() => Boolean(getStoredAdminToken()));
+  const [sessionChecked, setSessionChecked] = useState<boolean>(() =>
+    Boolean(getStoredAdminToken())
+  );
   const [loginConfig, setLoginConfig] = useState<LoginConfigResponse | null>(null);
   const [loginConfigLoaded, setLoginConfigLoaded] = useState<boolean>(false);
-  const [backendUnreachable, setBackendUnreachable] = useState(false);
   const [loginState, setLoginState] = useState<LoginFeedbackState>(emptyLoginFeedback);
 
-  const onSessionClearedRef = useRef(onSessionCleared);
-  const onPublicSettingsLoadedRef = useRef(onPublicSettingsLoaded);
-
-  useEffect(() => {
-    onSessionClearedRef.current = onSessionCleared;
-  }, [onSessionCleared]);
-
-  useEffect(() => {
-    onPublicSettingsLoadedRef.current = onPublicSettingsLoaded;
-  }, [onPublicSettingsLoaded]);
-
-  const clearSession = useCallback((next?: Partial<LoginFeedbackState>) => {
-    setStoredAdminToken("");
-    setAuthenticated(false);
-    setSessionChecked(true);
-    onSessionClearedRef.current();
-    setLoginState({
-      errorType: next?.errorType ?? "none",
-      errorMessage: next?.errorMessage ?? "",
-      retryAfterSec: next?.retryAfterSec ?? 0,
-      lockUntilMs: next?.lockUntilMs ?? 0,
-    });
-  }, []);
+  const clearSession = useCallback(
+    (next?: Partial<LoginFeedbackState>) => {
+      setStoredAdminToken("");
+      setAuthenticated(false);
+      setSessionChecked(true);
+      onSessionCleared();
+      setLoginState({
+        errorType: next?.errorType ?? "none",
+        errorMessage: next?.errorMessage ?? "",
+        retryAfterSec: next?.retryAfterSec ?? 0,
+        lockUntilMs: next?.lockUntilMs ?? 0,
+      });
+    },
+    [onSessionCleared]
+  );
 
   useEffect(() => {
     return addAdminUnauthorizedListener(() => {
@@ -86,19 +79,14 @@ export function useAdminAuth({
     fetchSessionStatus()
       .then((res) => {
         if (cancelled) return;
-        setBackendUnreachable(false);
         if (res.authenticated) {
           setStoredAdminToken("session");
           setAuthenticated(true);
         }
         setSessionChecked(true);
       })
-      .catch((error) => {
-        if (cancelled) return;
-        if (!(error instanceof AdminApiError) || error.status >= 500) {
-          setBackendUnreachable(true);
-        }
-        setSessionChecked(true);
+      .catch(() => {
+        if (!cancelled) setSessionChecked(true);
       });
 
     fetchLoginConfig()
@@ -106,21 +94,17 @@ export function useAdminAuth({
         if (cancelled) return;
         setLoginConfig(cfg);
         setLoginConfigLoaded(true);
-        setBackendUnreachable(false);
       })
-      .catch((error) => {
+      .catch(() => {
         if (cancelled) return;
         setLoginConfig(null);
         setLoginConfigLoaded(true);
-        if (!(error instanceof AdminApiError) || error.status >= 500) {
-          setBackendUnreachable(true);
-        }
       });
 
     fetchPublicSnapshot()
       .then((snap) => {
         if (!cancelled && snap.settings) {
-          onPublicSettingsLoadedRef.current(snap.settings);
+          onPublicSettingsLoaded(snap.settings);
         }
       })
       .catch(() => {});
@@ -128,7 +112,7 @@ export function useAdminAuth({
     return () => {
       cancelled = true;
     };
-  }, [authenticated]);
+  }, [authenticated, onPublicSettingsLoaded]);
 
   const handleLogin = useCallback(
     async (username: string, password: string, turnstileToken = ""): Promise<boolean> => {
@@ -168,7 +152,7 @@ export function useAdminAuth({
         return false;
       }
     },
-    [isEn],
+    [isEn]
   );
 
   const handleLogout = useCallback(async () => {
@@ -186,7 +170,6 @@ export function useAdminAuth({
     sessionChecked,
     loginConfig,
     loginConfigLoaded,
-    backendUnreachable,
     loginState,
     handleLogin,
     handleLogout,

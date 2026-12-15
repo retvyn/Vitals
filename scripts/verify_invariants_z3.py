@@ -272,7 +272,8 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
 )))
 """,
         ),
-        # 2a. Alert rule ratio normalization & strict hysteresis deadband (alert_rules.go:231, 717).
+        # 2a. Alert rule ratio normalization & strict hysteresis deadband
+        # (internal/server/alert_rules.go: normalizeAlertRule, sfEnsureRuleEvalCacheLocked).
         (
             "alert_rules.hysteresis_strict_deadband_and_disjoint_fire_recover",
             "QF_LRA",
@@ -280,11 +281,11 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
 (define-fun min_r ((x Real) (y Real)) Real (ite (<= x y) x y))
 (define-fun max_r ((x Real) (y Real)) Real (ite (>= x y) x y))
 
-; normalizeAlertRule (alert_rules.go:231): min(1.0, raw <= 0 ? 0.7 : raw)
+; normalizeAlertRule (alert_rules.go:253): min(1.0, raw <= 0 ? 0.7 : raw)
 (define-fun norm_ratio ((raw Real)) Real
   (min_r 1.0 (ite (<= raw 0.0) (/ 7.0 10.0) raw)))
 
-; sfEnsureRuleEvalCacheLocked (alert_rules.go:717): max(0.0, min(ratio/2, 1-ratio))
+; sfEnsureRuleEvalCacheLocked (alert_rules.go:752): max(0.0, min(ratio/2, 1-ratio))
 (define-fun recover_ratio ((ratio Real)) Real
   (max_r 0.0 (min_r (/ ratio 2.0) (- 1.0 ratio))))
 
@@ -306,7 +307,7 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
        (<= obs (recover_ratio ratio)))))
 """,
         ),
-        # 2b. matchOAuthEmail security policy (oauth.go:437-461).
+        # 2b. matchOAuthEmail security policy (internal/server/oauth.go:464-488).
         (
             "oauth.matchOAuthEmail_verified_and_domain_security_policy",
             "QF_UF",
@@ -324,14 +325,14 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
 
 (declare-const require_verified Bool)
 
-; Exact decision predicate from internal/server/oauth.go:455:
+; Exact decision predicate from internal/server/oauth.go:482:
 ;   (emailHit && (!requireVerified || verified)) || (domainHit && verified)
 (define-fun primary_grants () Bool
   (and has_primary
        (or (and primary_email_hit (or (not require_verified) primary_verified))
            (and primary_domain_hit primary_verified))))
 
-; VerifiedEmails entries always have verified=true (oauth.go:444).
+; VerifiedEmails entries always have verified=true (oauth.go:471).
 (define-fun secondary_grants () Bool
   (and has_verified_secondary
        (or secondary_email_hit secondary_domain_hit)))
@@ -352,13 +353,14 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
   (and (not has_primary) (not has_verified_secondary) access_granted)))
 """,
         ),
-        # 3. Docker updater recreate + rollback bounded reachability (docker_managed.go:250-313, 380-400).
+        # 3. Docker updater recreate + rollback bounded reachability
+        # (internal/updater/docker_managed.go: RunDockerRecreateHelper 275-338, rollbackCreatedContainer 405-425).
         (
             "docker_updater.rollback_reachability_and_no_double_stop",
             "QF_LIA",
             """
 ; Bounded transition model of RunDockerRecreateHelper + rollbackCreatedContainer
-; (internal/updater/docker_managed.go:250-313, 380-400).
+; (internal/updater/docker_managed.go:275-338, 405-425).
 ;
 ; Failure point fail_step in {-1, 0, 1, 2, 3, 4, 5, 6, 7}:
 ;   -1: all steps succeed (happy path -> new_healthy)
@@ -401,7 +403,7 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
 ; Rollback runs iff ContainerCreate succeeded (ok 0) and any step 1..7 failed (not (ok 7)).
 (define-fun do_rollback () Bool (and new_exists_fwd (not new_healthy_fwd)))
 
-; Inside rollbackCreatedContainer (docker_managed.go:387-399):
+; Inside rollbackCreatedContainer (docker_managed.go:405-425):
 ;   1. Disconnect all connected networks (non-IPAM + IPAM) from created container
 ;   2. ContainerRemove(created, Force=true) -> removes new, frees originalName if held
 ;   3. If oldRenamed: ContainerRename(old, originalName)  [REQUIRES not new_has_orig_name_after_rm!]
@@ -445,7 +447,9 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
   (not (or safe_new safe_old))))
 """,
         ),
-        # 4. Agent update state machine & lease invariants (server.go:1698-1704, 2051-2065; invariants.go).
+        # 4. Agent update state machine & lease invariants
+        # (internal/server/server.go: expireStaleAgentUpdateLocked, QueueAgentUpdate, ReportAgentUpdate, updateNodeStats;
+        #  internal/server/invariants.go: VerifyInvariants).
         (
             "agent_update.state_machine_and_lease_invariants",
             "QF_LIA",
@@ -503,7 +507,8 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
 (assert (not (valid_profile_state next_has_upd next_st next_lease)))
 """,
         ),
-        # 5. 64-bit unsigned traffic counter monotonicity & reboot safety (alert_rules.go:1447-1458).
+        # 5. 64-bit unsigned traffic counter monotonicity & reboot safety
+        # (internal/server/alert_rules.go: applyTrafficCounterLocked lines 1525-1539).
         (
             "traffic_counter.bv64_saturating_monotonic_and_reboot_safety",
             "QF_BV",
@@ -519,15 +524,15 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
 (define-fun z64 () (_ BitVec 64) #x0000000000000000)
 (define-fun max64 () (_ BitVec 64) #xffffffffffffffff)
 
-; alert_rules.go:1447 zero-sample guard
+; alert_rules.go:1525 zero-sample guard
 (define-fun zero_guard () Bool
   (and (= sent z64) (= recv z64) (or (bvugt last_s z64) (bvugt last_r z64))))
 
-; alert_rules.go:1453 reboot detection
+; alert_rules.go:1531 reboot detection
 (define-fun rebooted () Bool
   (or (= prev_up z64) (and (bvugt cur_up z64) (bvult cur_up prev_up))))
 
-; alert_rules.go:1454 delta computation
+; alert_rules.go:1532 delta computation
 (define-fun inc_s () (_ BitVec 64)
   (ite (bvuge sent last_s)
        (bvsub sent last_s)
@@ -552,6 +557,166 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
   (bvult acc_s_next acc_s)
   (and (not zero_guard) (bvult sent last_s) (not rebooted) (distinct acc_s_next acc_s))
   (and zero_guard (or (distinct acc_s_next acc_s) (distinct last_s_next last_s)))))
+""",
+        ),
+        # 6. Agent-side update idempotency & nil-poll invariance
+        # (internal/agent/agent.go: applyRemoteConfig lines 496-590).
+        (
+            "agent_update.client_idempotency_and_nil_poll_invariance",
+            "QF_LIA",
+            """
+; Models agentRunner.applyRemoteConfig + updHistory state machine for a fixed UpdateID
+; across arbitrary poll/completion events, intermediate Update=nil polls, and clock advances.
+;
+; Outcome encoding:
+;   0 = none (unseen), 1 = completed (succeeded / restarted / permanent rejection), 2 = retryable_failure.
+(define-fun valid_agent_upd ((running Bool) (outcome Int) (fails Int) (next_retry Int) (now Int)) Bool
+  (and
+    (>= outcome 0) (<= outcome 2)
+    (>= fails 0)
+    (>= now 0)
+    (=> (= outcome 0) (and (= fails 0) (= next_retry 0)))
+    (=> (= outcome 1) (and (= fails 0) (= next_retry 0)))
+    (=> (= outcome 2) (and (>= fails 1) (> next_retry 0)))))
+
+(declare-const running Bool)
+(declare-const outcome Int)
+(declare-const fails Int)
+(declare-const next_retry Int)
+(declare-const now Int)
+(declare-const dt Int)
+(declare-const backoff Int)
+(declare-const op Int)
+
+(assert (valid_agent_upd running outcome fails next_retry now))
+(assert (>= dt 0))
+(assert (> backoff 0))
+(assert (and (>= op 0) (<= op 3)))
+
+(define-fun now2 () Int (+ now dt))
+
+; Operations:
+;   0: poll receives Update=nil (must NEVER wipe outcome/fails/next_retry)
+;   1: poll receives same UpdateID (launches iff !running && outcome != 1 && (outcome != 2 || now2 >= next_retry))
+;   2: in-flight update finishes completed (err == nil)
+;   3: in-flight update finishes retryable failure (err != nil)
+(define-fun can_launch () Bool
+  (and (not running)
+       (distinct outcome 1)
+       (or (distinct outcome 2) (>= now2 next_retry))))
+
+(define-fun launched () Bool (and (= op 1) can_launch))
+
+(define-fun next_running () Bool
+  (ite (= op 0) running
+  (ite (= op 1) (or running can_launch)
+  (ite (and running (or (= op 2) (= op 3))) false running))))
+
+(define-fun next_outcome () Int
+  (ite (and (= op 2) running) 1
+  (ite (and (= op 3) running) 2 outcome)))
+
+(define-fun next_fails () Int
+  (ite (and (= op 2) running) 0
+  (ite (and (= op 3) running) (+ fails 1) fails)))
+
+(define-fun next_retry_after () Int
+  (ite (and (= op 2) running) 0
+  (ite (and (= op 3) running) (+ now2 backoff) next_retry)))
+
+; Refute ANY violation of:
+;   Law 1: State invariant preserved across all operations.
+;   Law 2: Completed UpdateID (outcome == 1) NEVER launches again (even after dt >> 2m or Update=nil).
+;   Law 3: Running update NEVER launches concurrently.
+;   Law 4: Update=nil (op == 0) NEVER mutates outcome, fails, or next_retry.
+;   Law 5: Retryable failure before backoff expiry (now2 < next_retry) NEVER launches prematurely.
+;   Law 6: Completed UpdateID (outcome == 1) NEVER regresses out of completed (when !running).
+(assert (or
+  (not (valid_agent_upd next_running next_outcome next_fails next_retry_after now2))
+  (and (= outcome 1) launched)
+  (and running launched)
+  (and (= op 0) (or (distinct next_outcome outcome) (distinct next_fails fails) (distinct next_retry_after next_retry)))
+  (and (= outcome 2) (< now2 next_retry) launched)
+  (and (not running) (= outcome 1) (distinct next_outcome 1))))
+""",
+        ),
+        # 7. Docker self-updater single-helper lock idempotency & already-on-target-image no-op safety
+        # (internal/updater/docker_managed.go: isStaleDockerUpdateHelper, LaunchSelfContainerUpdate, RunDockerRecreateHelper).
+        (
+            "docker_updater.single_helper_lock_and_target_image_idempotency",
+            "QF_LIA",
+            """
+; Part A: Deterministic single-helper lock in LaunchSelfContainerUpdate + isStaleDockerUpdateHelper
+; (internal/updater/docker_managed.go:198-252).
+;
+; Pre-call Docker state for deterministic helperName = "vitals-update-helper-<name>":
+;   0 = absent (ContainerInspect -> NotFound)
+;   1 = stale_exited_or_dead (StateExited or StateDead)
+;   2 = active (Running/Restarting/Paused, State == nil, or StateCreated with age < 2m / unparseable timestamp)
+;   3 = stale_created (StateCreated with age >= dockerStaleCreatedHelperAge = 2m)
+(declare-const helper_state Int)
+(assert (and (>= helper_state 0) (<= helper_state 3)))
+
+(declare-const rm_fails Bool)
+(declare-const pull_fails Bool)
+; conflict_race: another caller concurrently creates helperName between inspect and ContainerCreate (HTTP 409)
+(declare-const conflict_race Bool)
+(declare-const start_fails Bool)
+
+(define-fun is_stale () Bool (or (= helper_state 1) (= helper_state 3)))
+
+; Return code encoding: 0 = nil (launched), 1 = ErrUpdateInProgress, 2 = other error.
+(define-fun inspect_blocks () Bool (= helper_state 2))
+(define-fun stale_rm_blocked () Bool (and is_stale rm_fails))
+(define-fun reaches_pull () Bool (and (not inspect_blocks) (not stale_rm_blocked)))
+(define-fun reaches_create () Bool (and reaches_pull (not pull_fails)))
+(define-fun create_conflict () Bool (and reaches_create conflict_race))
+(define-fun reaches_start () Bool (and reaches_create (not conflict_race)))
+
+(define-fun launched_new () Bool (and reaches_start (not start_fails)))
+(define-fun launch_ret () Int
+  (ite (or inspect_blocks create_conflict) 1
+  (ite launched_new 0 2)))
+
+; Active helper count after LaunchSelfContainerUpdate returns (assuming start-failure Force remove succeeds):
+;   - inspect_blocks: existing active helper remains (1)
+;   - create_conflict: winning peer's helper is active (1)
+;   - launched_new: our newly started helper is active (1)
+;   - stale_rm_blocked / pull_fails / start_fails (cleaned up): 0 active helpers
+;   (Note: if start_fails AND Force remove fails, the orphaned Created container ages into helper_state == 3
+;    after dockerStaleCreatedHelperAge, which Law 4 proves is automatically recovered without deadlock.)
+(define-fun next_active_helpers () Int
+  (ite (or inspect_blocks create_conflict launched_new) 1 0))
+
+; Part B: Already-on-target-image no-op guard in RunDockerRecreateHelper
+; (internal/updater/docker_managed.go:286-290).
+(declare-const same_image_id Bool)
+(declare-const target_running Bool)
+
+(define-fun skip_recreate () Bool (and same_image_id target_running))
+(define-fun did_stop_old () Bool (not skip_recreate))
+(define-fun did_create_new () Bool (not skip_recreate))
+(define-fun did_remove_old () Bool (not skip_recreate))
+
+; Refute ANY violation of 8 mandatory Docker updater idempotency laws:
+;   Law 1: Active helper (Running or fresh StateCreated < 2m) NEVER launches a second helper and ALWAYS returns ErrUpdateInProgress.
+;   Law 2: TOCTOU 409 create conflict NEVER calls ContainerStart / launches and ALWAYS returns ErrUpdateInProgress.
+;   Law 3: At most 1 active helper exists after any path (0 <= next_active_helpers <= 1).
+;   Law 4: Stale Exited/Dead (state 1) OR orphaned stale StateCreated >= 2m (state 3) NEVER deadlocks recovery.
+;   Law 5: ContainerStart failure cleans up the created helper (next_active_helpers == 0 && !launched_new).
+;   Law 6: Already-running target container on targetImageID performs ZERO stop/create/remove actions.
+;   Law 7: Stopped container OR stale image container NEVER falsely skips recreation.
+;   Law 8: Stale helper cleanup failure (is_stale && rm_fails) NEVER proceeds to pull/create/start.
+(assert (or
+  (and (= helper_state 2) (or launched_new (distinct launch_ret 1)))
+  (and create_conflict (or launched_new (distinct launch_ret 1)))
+  (or (< next_active_helpers 0) (> next_active_helpers 1))
+  (and is_stale (not rm_fails) (not pull_fails) (not conflict_race) (not start_fails)
+       (or (not launched_new) (distinct launch_ret 0)))
+  (and reaches_start start_fails (or launched_new (distinct next_active_helpers 0)))
+  (and same_image_id target_running (or did_stop_old did_create_new did_remove_old))
+  (and (or (not same_image_id) (not target_running)) skip_recreate)
+  (and is_stale rm_fails (or reaches_pull reaches_create reaches_start launched_new))))
 """,
         ),
     ]

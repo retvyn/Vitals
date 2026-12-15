@@ -14,7 +14,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { AdminNavigateFn } from "@/features/admin/page-contracts";
-import { AdminApiError, fetchSystemStatus, fetchSystemUpdateInfo } from "@/lib/api";
+import { AdminApiError, fetchSystemStatus } from "@/lib/api";
 import { formatBinaryBytes, formatUptime, formatVersionLabel, getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { SettingsView, SystemStatusView, SystemUpdateInfo } from "@/lib/types";
@@ -58,7 +58,6 @@ export function SystemSection({
   const { locale, t } = useI18n();
   const [status, setStatus] = useState<SystemStatusView | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
-  const [fallbackUpdateInfo, setFallbackUpdateInfo] = useState<SystemUpdateInfo | null>(null);
   const [updateConfirmOpen, setUpdateConfirmOpen] = useState(false);
 
   const handleRefreshStatus = useCallback(async () => {
@@ -84,22 +83,9 @@ export function SystemSection({
     };
   }, []);
 
-  useEffect(() => {
-    if (systemUpdateInfo !== null) return;
-    let cancelled = false;
-    fetchSystemUpdateInfo(false)
-      .then((info) => {
-        if (!cancelled) setFallbackUpdateInfo(info);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [systemUpdateInfo]);
-
-  const updateInfo = systemUpdateInfo ?? fallbackUpdateInfo;
+  const updateInfo = systemUpdateInfo;
   const currentVersion = formatVersionLabel(
-    updateInfo?.current_version || status?.version || settings?.version,
+    updateInfo?.current_version || status?.version || settings?.version
   );
   const latestVersion = updateInfo?.latest_version
     ? formatVersionLabel(updateInfo.latest_version)
@@ -124,11 +110,10 @@ export function SystemSection({
     setUpdateConfirmOpen(false);
     try {
       await onTriggerSystemUpdate();
-      toast.success(bi(locale, "已触发服务端更新任务", "Server update started"));
     } catch (error) {
       if (!(error instanceof AdminApiError && error.status === 401)) {
         toast.error(
-          getErrorMessage(error, bi(locale, "触发服务端更新失败", "Failed to trigger update")),
+          getErrorMessage(error, bi(locale, "触发服务端更新失败", "Failed to trigger update"))
         );
       }
     }
@@ -167,7 +152,7 @@ export function SystemSection({
           description={bi(
             locale,
             "当前主控版本、内存占用与嵌入式 TSDB / 状态存储健康度。",
-            "Live controller release, memory footprint, and embedded TSDB / state storage telemetry.",
+            "Live controller release, memory footprint, and embedded TSDB / state storage telemetry."
           )}
           asideAction={
             <Button
@@ -186,7 +171,7 @@ export function SystemSection({
           <div className="geist-card-inverted p-5 sm:p-6">
             <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-white/10 pb-4 dark:border-black/10">
               <div className="flex flex-wrap items-baseline gap-2">
-                <span className="font-mono text-[18px] leading-none font-medium tracking-[-0.02em] tabular-nums text-white dark:text-[#0a0a0a]">
+                <span className="font-mono text-[18px] leading-none font-medium tracking-[-0.02em] text-white tabular-nums dark:text-[#0a0a0a]">
                   {currentVersion}
                 </span>
               </div>
@@ -195,7 +180,9 @@ export function SystemSection({
                   aria-hidden="true"
                   className="size-1.5 rounded-full bg-[#3dd68c] dark:bg-[#297a3a]"
                 />
-                <span>{status ? bi(locale, "运行中", "Online") : bi(locale, "读取中", "Syncing")}</span>
+                <span>
+                  {status ? bi(locale, "运行中", "Online") : bi(locale, "读取中", "Syncing")}
+                </span>
               </span>
             </div>
 
@@ -203,7 +190,7 @@ export function SystemSection({
               {runtimeMetrics.map((item) => (
                 <div key={item.label} className="min-w-0">
                   <dt className="text-[11px] text-white/55 dark:text-black/55">{item.label}</dt>
-                  <dd className="mt-1 truncate font-mono text-[14px] tabular-nums text-white dark:text-[#0a0a0a]">
+                  <dd className="mt-1 truncate font-mono text-[14px] text-white tabular-nums dark:text-[#0a0a0a]">
                     {item.value}
                   </dd>
                 </div>
@@ -217,14 +204,14 @@ export function SystemSection({
           description={bi(
             locale,
             "通过官方 HTTPS 发布源与 SHA256SUMS 校验执行原子升级。",
-            "Verify signed HTTPS releases against SHA256SUMS and apply atomic upgrades.",
+            "Verify signed HTTPS releases against SHA256SUMS and apply atomic upgrades."
           )}
           card={false}
         >
           <div className="geist-card overflow-hidden">
             <div className="space-y-2 p-5 sm:p-6">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[15px] font-medium tabular-nums text-foreground">
+                <span className="font-mono text-[15px] font-medium text-foreground tabular-nums">
                   {currentVersion}
                 </span>
                 {updateInfo?.mode ? <Badge variant="outline">{updateInfo.mode}</Badge> : null}
@@ -243,7 +230,9 @@ export function SystemSection({
                 ) : null}
               </div>
               {updateInfo?.message ? (
-                <p className="text-[13px] leading-[1.5] text-muted-foreground">{updateInfo.message}</p>
+                <p className="text-[13px] leading-[1.5] text-muted-foreground">
+                  {updateInfo.message}
+                </p>
               ) : null}
             </div>
 
@@ -282,7 +271,9 @@ export function SystemSection({
                   >
                     {updateBusy ? <Loader2 className="size-3.5 animate-spin" /> : null}
                     <span>
-                      {updateBusy ? bi(locale, "更新中…", "Updating…") : t("admin.settings.startUpdate")}
+                      {updateBusy
+                        ? bi(locale, "更新中…", "Updating…")
+                        : t("admin.settings.startUpdate")}
                     </span>
                   </Button>
                 ) : null}
@@ -313,7 +304,7 @@ export function SystemSection({
               {bi(
                 locale,
                 `即将把主控从 ${currentVersion} 升级至 ${latestVersion || "最新版本"}。升级期间服务会短暂重启并自动恢复连接。`,
-                `Upgrade controller from ${currentVersion} to ${latestVersion || "latest"}. The server will briefly restart during swap.`,
+                `Upgrade controller from ${currentVersion} to ${latestVersion || "latest"}. The server will briefly restart during swap.`
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>

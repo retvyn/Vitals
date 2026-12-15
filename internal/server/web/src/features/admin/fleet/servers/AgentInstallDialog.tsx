@@ -1,12 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -23,7 +18,6 @@ import { isLoopbackAgentHost } from "@/lib/agent-install";
 import { copyTextToClipboard } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { SettingsView } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import {
   AgentInstallNotices,
   PLATFORM_TABS,
@@ -65,8 +59,17 @@ function AgentInstallDialogBody({
 
   const [platform, setPlatform] = useState<InstallPlatform>("unix");
   const [nodeId, setNodeId] = useState(initialNodeId);
-  const [advancedOpen, setAdvancedOpen] = useState(hasPrefill);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    },
+    []
+  );
 
   const configuredEndpoint = settings?.agent_endpoint?.trim() || "";
   const suggestedEndpoint = settings?.agent_endpoint_suggestion?.trim() || "";
@@ -78,7 +81,7 @@ function AgentInstallDialogBody({
 
   const commands = useMemo(
     () => buildInstallCommands({ endpoint, rawToken, nodeId }),
-    [endpoint, nodeId, rawToken],
+    [endpoint, nodeId, rawToken]
   );
 
   const activeCommand = commands[platform];
@@ -90,7 +93,11 @@ function AgentInstallDialogBody({
       await copyTextToClipboard(cmd);
       setCopiedKey(key);
       toast.success(isEn ? "Install command copied" : "安装命令已复制");
-      window.setTimeout(() => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
         setCopiedKey((curr) => (curr === key ? null : curr));
       }, 2200);
     } catch {
@@ -144,7 +151,7 @@ function AgentInstallDialogBody({
               <TabsContent key={tab.key} value={tab.key} className="mt-3">
                 <div className="rounded-[6px] bg-card p-4 shadow-[var(--geist-shadow-subtle-2)]">
                   {cmd ? (
-                    <pre className="m-0 max-h-72 overflow-auto font-mono text-[12px] leading-[1.6] whitespace-pre-wrap break-all text-foreground select-all">
+                    <pre className="m-0 max-h-72 overflow-auto font-mono text-[12px] leading-[1.6] break-all whitespace-pre-wrap text-foreground select-all">
                       {cmd}
                     </pre>
                   ) : (
@@ -160,39 +167,36 @@ function AgentInstallDialogBody({
           })}
         </Tabs>
 
-        <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              className="flex w-full items-center justify-between rounded-[6px] px-2.5 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <span>{isEn ? "Advanced options" : "高级参数 (可选)"}</span>
-                {filledOptionalCount > 0 ? (
-                  <span className="rounded-[2px] bg-secondary px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-foreground">
-                    {filledOptionalCount}
-                  </span>
-                ) : null}
-              </span>
-              <ChevronDown
-                className={cn(
-                  "size-3.5 transition-transform duration-150",
-                  advancedOpen && "rotate-180",
-                )}
-              />
-            </button>
-          </CollapsibleTrigger>
+        <details open={hasPrefill} className="group">
+          <summary className="flex w-full cursor-pointer list-none items-center justify-between rounded-[6px] px-2.5 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <span className="inline-flex items-center gap-1.5">
+              <span>{isEn ? "Advanced options" : "高级参数 (可选)"}</span>
+              {filledOptionalCount > 0 ? (
+                <span className="rounded-[2px] bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-foreground tabular-nums">
+                  {filledOptionalCount}
+                </span>
+              ) : null}
+            </span>
+            <ChevronDown className="size-3.5 transition-transform duration-150 group-open:rotate-180" />
+          </summary>
 
-          <CollapsibleContent className="space-y-2 pt-2.5">
+          <div className="space-y-2 pt-2.5">
             <div className="space-y-1.5">
-              <Label htmlFor="install-node-id" className="text-xs font-normal text-muted-foreground">
+              <Label
+                htmlFor="install-node-id"
+                className="text-xs font-normal text-muted-foreground"
+              >
                 Node ID
               </Label>
               <Input
                 id="install-node-id"
                 value={nodeId}
                 onChange={(e) => setNodeId(e.target.value)}
-                placeholder={isEn ? "Auto-generated (enter existing ID to resume history)" : "留空自动生成（重装系统迁移时可填入原 Node ID 恢复历史数据）"}
+                placeholder={
+                  isEn
+                    ? "Auto-generated (enter existing ID to resume history)"
+                    : "留空自动生成（重装系统迁移时可填入原 Node ID 恢复历史数据）"
+                }
                 className="h-8 font-mono text-xs"
               />
             </div>
@@ -201,8 +205,8 @@ function AgentInstallDialogBody({
                 ? "Display alias, group, and network probes are configured in the Admin Console after the node connects."
                 : "节点显示名称、分组与网络探测项均在节点接入后于管理后台统一配置。"}
             </p>
-          </CollapsibleContent>
-        </Collapsible>
+          </div>
+        </details>
       </div>
 
       <DialogFooter className="mx-0 mb-0 flex items-center justify-end gap-2 rounded-b-[6px] border-t border-border bg-card px-6 py-3.5">
@@ -214,7 +218,7 @@ function AgentInstallDialogBody({
           size="sm"
           disabled={!activeCommand}
           onClick={() => void handleCopy(activeCommand, platform)}
-          className="gap-1.5 bg-[#171717] text-white hover:bg-[#171717]/90 dark:bg-[#ededed] dark:text-[#0a0a0a] dark:hover:bg-[#ededed]/90"
+          className="gap-1.5"
         >
           {copiedKey === platform ? (
             <Check className="size-3.5 text-[#3dd68c] dark:text-[#297a3a]" />
@@ -222,11 +226,7 @@ function AgentInstallDialogBody({
             <Copy className="size-3.5" />
           )}
           <span>
-            {copiedKey === platform
-              ? t("common.copied")
-              : isEn
-                ? "Copy command"
-                : "复制命令"}
+            {copiedKey === platform ? t("common.copied") : isEn ? "Copy command" : "复制命令"}
           </span>
         </Button>
       </DialogFooter>

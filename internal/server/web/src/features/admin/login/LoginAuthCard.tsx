@@ -47,7 +47,10 @@ export function LoginAuthCard({
   const [submitting, setSubmitting] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileError, setTurnstileError] = useState("");
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [lockCountdown, setLockCountdown] = useState<{
+    lockUntilMs: number;
+    remainingSec: number;
+  }>({ lockUntilMs: 0, remainingSec: 0 });
   const [iconFailed, setIconFailed] = useState(false);
 
   const usernameInputRef = useRef<HTMLInputElement | null>(null);
@@ -55,19 +58,25 @@ export function LoginAuthCard({
   const turnstileRef = useRef<TurnstileWidgetHandle | null>(null);
 
   const lockTimeLeft =
-    errorType === "locked" && lockUntilMs > nowMs
-      ? Math.max(0, Math.ceil((lockUntilMs - nowMs) / 1000))
-      : errorType === "locked" && lockUntilMs === 0
-        ? retryAfterSec
-        : 0;
+    errorType !== "locked"
+      ? 0
+      : lockUntilMs > 0
+        ? lockCountdown.lockUntilMs === lockUntilMs
+          ? lockCountdown.remainingSec
+          : retryAfterSec
+        : retryAfterSec;
   const isLocked = errorType === "locked" && lockTimeLeft > 0;
 
   useEffect(() => {
-    if (errorType !== "locked" || lockUntilMs <= Date.now()) return;
+    if (errorType !== "locked" || lockUntilMs <= 0) return;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((lockUntilMs - Date.now()) / 1000));
+      setLockCountdown({ lockUntilMs, remainingSec: remaining });
+      return remaining;
+    };
+    if (tick() <= 0) return;
     const timer = window.setInterval(() => {
-      const current = Date.now();
-      setNowMs(current);
-      if (current >= lockUntilMs) {
+      if (tick() <= 0) {
         window.clearInterval(timer);
       }
     }, 1000);
@@ -107,7 +116,7 @@ export function LoginAuthCard({
     }
     if (turnstileSiteKey && !turnstileToken) {
       setTurnstileError(
-        isEn ? "Please complete the Turnstile verification first." : "请先完成人机验证。",
+        isEn ? "Please complete the Turnstile verification first." : "请先完成人机验证。"
       );
       return;
     }

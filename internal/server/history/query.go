@@ -158,12 +158,6 @@ func (m *metricSeries) valueAtFloat(ts int64) (float64, bool) {
 	}
 	return m.sparse[ts].avg()
 }
-func (m *metricSeries) valueAt(ts int64) *float64 {
-	if v, ok := m.valueAtFloat(ts); ok {
-		return &v
-	}
-	return nil
-}
 func (m *metricSeries) eachTime(visit func(int64)) {
 	if m == nil {
 		return
@@ -202,13 +196,6 @@ func fillSeriesColumn(s *metricSeries, times []int64, slab []float64, col []*flo
 			slab[j], col[j] = v, &slab[j]
 		}
 	}
-}
-func cloneHistorySeriesValues(series *metricSeries, times []int64) []*float64 {
-	values := make([]*float64, len(times))
-	if series != nil && len(times) > 0 {
-		fillSeriesColumn(series, times, make([]float64, len(times)), values)
-	}
-	return values
 }
 func materializeSeries(series []*metricSeries) ([]int64, [][]*float64) {
 	k, step, minBase, maxEnd := len(series), int64(0), int64(math.MaxInt64), int64(math.MinInt64)

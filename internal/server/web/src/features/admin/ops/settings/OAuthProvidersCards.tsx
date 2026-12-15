@@ -25,11 +25,19 @@ export function OAuthProvidersCards({
   onAuthChange,
 }: OAuthProvidersCardsProps) {
   const { locale, t } = useI18n();
+  const savedGithubClientID = (settings?.admin_auth?.github?.client_id || "").trim();
   const githubSecretSet = Boolean(
-    settings?.admin_auth?.github?.enabled && settings?.admin_auth?.github?.client_id,
+    settings?.admin_auth?.github?.enabled &&
+    savedGithubClientID &&
+    auth.githubClientID.trim() === savedGithubClientID
   );
+  const savedOidcClientID = (settings?.admin_auth?.oidc?.client_id || "").trim();
+  const savedOidcIssuer = (settings?.admin_auth?.oidc?.issuer_url || "").trim();
   const oidcSecretSet = Boolean(
-    settings?.admin_auth?.oidc?.enabled && settings?.admin_auth?.oidc?.client_id,
+    settings?.admin_auth?.oidc?.enabled &&
+    savedOidcClientID &&
+    auth.oidcClientID.trim() === savedOidcClientID &&
+    auth.oidcIssuerURL.trim() === savedOidcIssuer
   );
 
   return (
@@ -53,7 +61,7 @@ export function OAuthProvidersCards({
         description={bi(
           locale,
           "仅允许命中白名单的 GitHub 账号登录后台。",
-          "Restrict admin access to allowlisted GitHub accounts.",
+          "Restrict admin access to allowlisted GitHub accounts."
         )}
       >
         <OpsSwitchRow label={t("common.enabled")} htmlFor="settings-github-enabled">
@@ -196,7 +204,7 @@ export function OAuthProvidersCards({
         description={bi(
           locale,
           "接入 Google、Authelia、Zitadel、Keycloak 等标准 OIDC。",
-          "Connect Google, Authelia, Zitadel, Keycloak, or any standard OIDC issuer.",
+          "Connect Google, Authelia, Zitadel, Keycloak, or any standard OIDC issuer."
         )}
       >
         <OpsSwitchRow label={t("common.enabled")} htmlFor="settings-oidc-enabled">

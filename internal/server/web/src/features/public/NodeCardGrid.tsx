@@ -8,7 +8,6 @@ export interface NodeCardGridProps {
   nodes: NodeView[];
   nowSec: number;
   loading: boolean;
-  nodeCpuHistory?: Record<string, Array<number | null>>;
   onSelectNode: (node: NodeView) => void;
   emptyProps: FleetEmptyProps;
 }
@@ -71,12 +70,7 @@ export function NodeCardGrid({
       {nodes.map((node) => {
         const nodeId = resolveNodeId(node);
         return (
-          <NodeSpecimenCard
-            key={nodeId}
-            node={node}
-            nowSec={nowSec}
-            onSelect={onSelectNode}
-          />
+          <NodeSpecimenCard key={nodeId} node={node} nowSec={nowSec} onSelect={onSelectNode} />
         );
       })}
     </div>

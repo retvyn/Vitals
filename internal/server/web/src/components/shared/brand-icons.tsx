@@ -2,11 +2,11 @@ import { useId } from "react";
 import { Mail } from "lucide-react";
 import type { NotifyChannelType } from "@/lib/types";
 
-export interface BrandIconProps {
+interface BrandIconProps {
   className?: string;
 }
 
-export function TelegramIcon({ className }: BrandIconProps) {
+function TelegramIcon({ className }: BrandIconProps) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={className}>
       <path
@@ -17,7 +17,7 @@ export function TelegramIcon({ className }: BrandIconProps) {
   );
 }
 
-export function FeishuIcon({ className }: BrandIconProps) {
+function FeishuIcon({ className }: BrandIconProps) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={className}>
       <g transform="scale(1.5)">
@@ -38,7 +38,7 @@ export function FeishuIcon({ className }: BrandIconProps) {
   );
 }
 
-export function DingtalkIcon({ className }: BrandIconProps) {
+function DingtalkIcon({ className }: BrandIconProps) {
   const uid = useId();
   const clipId = `dt-clip-${uid}`;
   const maskId = `dt-mask-${uid}`;
@@ -63,7 +63,7 @@ export function DingtalkIcon({ className }: BrandIconProps) {
   );
 }
 
-export function WecomIcon({ className }: BrandIconProps) {
+function WecomIcon({ className }: BrandIconProps) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={className}>
       <g transform="translate(-0.236 -0.126) scale(0.7864)">
@@ -80,7 +80,7 @@ export function WecomIcon({ className }: BrandIconProps) {
   );
 }
 
-export function BarkIcon({ className }: BrandIconProps) {
+function BarkIcon({ className }: BrandIconProps) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={className}>
       <rect width="24" height="24" rx="5.5" fill="#FF453A" />
@@ -93,25 +93,13 @@ export function BarkIcon({ className }: BrandIconProps) {
   );
 }
 
-export function SlackIcon({ className }: BrandIconProps) {
+function SlackIcon({ className }: BrandIconProps) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={className}>
-      <path
-        fill="#E01E5A"
-        d="M6 15a2 2 0 1 1-2-2h2v2Zm1 0a2 2 0 1 1 4 0v5a2 2 0 1 1-4 0v-5Z"
-      />
-      <path
-        fill="#36C5F0"
-        d="M9 6a2 2 0 1 1 2-2v2H9Zm0 1a2 2 0 1 1 0 4H4a2 2 0 1 1 0-4h5Z"
-      />
-      <path
-        fill="#2EB67D"
-        d="M18 9a2 2 0 1 1 2 2h-2V9Zm-1 0a2 2 0 1 1-4 0V4a2 2 0 1 1 4 0v5Z"
-      />
-      <path
-        fill="#ECB22E"
-        d="M15 18a2 2 0 1 1-2 2v-2h2Zm0-1a2 2 0 1 1 0-4h5a2 2 0 1 1 0 4h-5Z"
-      />
+      <path fill="#E01E5A" d="M6 15a2 2 0 1 1-2-2h2v2Zm1 0a2 2 0 1 1 4 0v5a2 2 0 1 1-4 0v-5Z" />
+      <path fill="#36C5F0" d="M9 6a2 2 0 1 1 2-2v2H9Zm0 1a2 2 0 1 1 0 4H4a2 2 0 1 1 0-4h5Z" />
+      <path fill="#2EB67D" d="M18 9a2 2 0 1 1 2 2h-2V9Zm-1 0a2 2 0 1 1-4 0V4a2 2 0 1 1 4 0v5Z" />
+      <path fill="#ECB22E" d="M15 18a2 2 0 1 1-2 2v-2h2Zm0-1a2 2 0 1 1 0-4h5a2 2 0 1 1 0 4h-5Z" />
     </svg>
   );
 }

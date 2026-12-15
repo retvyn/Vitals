@@ -57,7 +57,9 @@ export function ChannelEditorSheet({
 }: ChannelEditorSheetProps) {
   const { locale, t } = useI18n();
   const [form, setForm] = useState<ChannelDraft>(() => copyChannelDraft(channel));
-  const [errors, setErrors] = useState<Record<string, string>>(() => ({ ...(initialErrors || {}) }));
+  const [errors, setErrors] = useState<Record<string, string>>(() => ({
+    ...(initialErrors || {}),
+  }));
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ChannelTestResult | null>(null);
 
@@ -68,7 +70,7 @@ export function ChannelEditorSheet({
     setForm((cur) =>
       field.secret
         ? { ...cur, secrets: { ...cur.secrets, [field.key]: val } }
-        : { ...cur, config: { ...cur.config, [field.key]: val } },
+        : { ...cur, config: { ...cur.config, [field.key]: val } }
     );
     setTestResult(null);
     setErrors((cur) => (cur[field.key] ? { ...cur, [field.key]: "" } : cur));
@@ -172,7 +174,9 @@ export function ChannelEditorSheet({
                 id="notify-channel-enabled"
                 checked={form.enabled}
                 disabled={testing}
-                onCheckedChange={(checked) => setForm((cur) => ({ ...cur, enabled: Boolean(checked) }))}
+                onCheckedChange={(checked) =>
+                  setForm((cur) => ({ ...cur, enabled: Boolean(checked) }))
+                }
               />
             </div>
 
@@ -185,7 +189,7 @@ export function ChannelEditorSheet({
                   {bi(
                     locale,
                     "默认阻止私网与环回地址（SSRF 防护）。",
-                    "Private and loopback targets are blocked by default.",
+                    "Private and loopback targets are blocked by default."
                   )}
                 </p>
               </div>
@@ -208,7 +212,7 @@ export function ChannelEditorSheet({
                 {bi(
                   locale,
                   "仅对受信任的内网 Webhook 或 SMTP 服务器开启。",
-                  "Only enable for trusted internal Webhook or SMTP servers.",
+                  "Only enable for trusted internal Webhook or SMTP servers."
                 )}
               </OpsNotice>
             ) : null}
@@ -248,7 +252,10 @@ export function ChannelEditorSheet({
                   ✓
                 </span>
               ) : (
-                <span aria-hidden="true" className="mt-[5px] size-1.5 shrink-0 rounded-full bg-destructive" />
+                <span
+                  aria-hidden="true"
+                  className="mt-[5px] size-1.5 shrink-0 rounded-full bg-destructive"
+                />
               )}
               <span className="min-w-0 break-all">
                 {testResult.ok
@@ -262,7 +269,13 @@ export function ChannelEditorSheet({
 
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
             {!isNew && onDelete ? (
-              <Button type="button" variant="destructive" size="sm" disabled={testing} onClick={onDelete}>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={testing}
+                onClick={onDelete}
+              >
                 <Trash2 className="size-3.5" />
                 <span>{t("common.delete")}</span>
               </Button>
@@ -270,11 +283,27 @@ export function ChannelEditorSheet({
               <span />
             )}
             <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={testing} onClick={onClose}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={testing}
+                onClick={onClose}
+              >
                 {t("common.cancel")}
               </Button>
-              <Button type="button" variant="secondary" size="sm" disabled={testing} onClick={() => void handleTest()}>
-                {testing ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={testing}
+                onClick={() => void handleTest()}
+              >
+                {testing ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Send className="size-3.5" />
+                )}
                 <span>{testing ? t("common.testing") : t("admin.alerts.testSend")}</span>
               </Button>
               <Button type="button" size="sm" disabled={testing} onClick={handleDone}>

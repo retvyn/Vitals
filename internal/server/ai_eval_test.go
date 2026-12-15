@@ -162,7 +162,7 @@ func TestAIEvalGoldenPromptSnapshotSchemaContract(t *testing.T) {
 	richStore.historyManager = hm
 	richStore.settings.ResourceHistoryDays = 7
 	richStore.nodes["node-rich"] = NodeState{Stats: peakStats, LastSeen: now, FirstSeen: now.Add(-24 * time.Hour)}
-	richStore.profiles["node-rich"] = &NodeProfile{ServerID: "srv-rich", Alias: "Rich-Node", AlertEnabled: boolPointer(true)}
+	richStore.profiles["node-rich"] = &NodeProfile{ServerID: "srv-rich", Alias: "Rich-Node", AlertEnabled: new(true)}
 	richStore.settings.AISettings = AISettings{
 		CommandProvider: aiProviderOpenAI,
 		OpenAI: AIProviderConfig{
@@ -191,7 +191,7 @@ func TestAIEvalGoldenPromptSnapshotSchemaContract(t *testing.T) {
 	degradedStore.historyManager = closedHM
 	degradedStore.settings.ResourceHistoryDays = 7
 	degradedStore.nodes["node-deg"] = NodeState{Stats: degStats, LastSeen: now}
-	degradedStore.profiles["node-deg"] = &NodeProfile{ServerID: "srv-deg", Alias: "Deg-Node", AlertEnabled: boolPointer(true)}
+	degradedStore.profiles["node-deg"] = &NodeProfile{ServerID: "srv-deg", Alias: "Deg-Node", AlertEnabled: new(true)}
 	degradedStore.settings.AISettings = richStore.settings.AISettings
 	degradedStore.mu.Unlock()
 
@@ -222,7 +222,7 @@ func TestAIEvalGoldenPromptSnapshotSchemaContract(t *testing.T) {
 			Alias:        fmt.Sprintf("Cluster-Worker-Long-Alias-%03d", i),
 			Group:        "Production-Region-Alpha",
 			Groups:       []string{"Production-Region-Alpha/Edge", "Production-Region-Alpha/Compute"},
-			AlertEnabled: boolPointer(true),
+			AlertEnabled: new(true),
 		}
 	}
 	largeStore.mu.Unlock()
@@ -246,10 +246,27 @@ func TestAIEvalGoldenPromptSnapshotSchemaContract(t *testing.T) {
 		}
 		collectJSONKeysAndDiagnostics(decoded, allKeys, allDiags)
 	}
+	// Scenario 4: canceled context during snapshot build emits snapshot_truncated diagnostic.
+	canceledCtx, cancelNow := context.WithCancel(context.Background())
+	cancelNow()
+	if rawTrunc, err := json.Marshal(buildAISnapshotForQuestion(canceledCtx, largeStore, "全部节点状态")); err != nil {
+		t.Fatalf("marshal truncated snapshot failed: %v", err)
+	} else {
+		var decoded any
+		if err := json.Unmarshal(rawTrunc, &decoded); err != nil {
+			t.Fatalf("unmarshal truncated snapshot failed: %v", err)
+		}
+		collectJSONKeysAndDiagnostics(decoded, allKeys, allDiags)
+	}
 
 	// Verify every schema identifier referenced in runAIQuery's live system prompt actually exists
 	// either as a JSON key or as an emitted diagnostic token in marshaled sfAISnapshot JSON.
 	sysPrompt := reqs[0].SystemPrompt
+	for _, wantBoundary := range []string{"hostname", "display_name", "error", "不可信", "compact_fleet_budget", "snapshot_truncated"} {
+		if !strings.Contains(sysPrompt, wantBoundary) {
+			t.Fatalf("expected system prompt to document %q, got: %s", wantBoundary, sysPrompt)
+		}
+	}
 	identRe := regexp.MustCompile(`[a-z][a-z0-9_]*(?::[a-z0-9]+)?`)
 	checked := 0
 	for _, tok := range identRe.FindAllString(sysPrompt, -1) {
@@ -266,16 +283,16 @@ func TestAIEvalGoldenPromptSnapshotSchemaContract(t *testing.T) {
 		}
 		t.Fatalf("PROMPT <-> SCHEMA DRIFT: system prompt references %q which was NOT emitted in sfAISnapshot JSON keys (%v) or diagnostics (%v)", tok, allKeys, allDiags)
 	}
-	if checked < 7 {
-		t.Fatalf("expected to verify at least 7 schema tokens from system prompt, only checked %d", checked)
+	if checked < 10 {
+		t.Fatalf("expected to verify at least 10 schema tokens from system prompt, only checked %d", checked)
 	}
 	// Explicitly verify all expected *_unavailable patterns and critical schema fields.
-	for _, wantKey := range []string{"resource_history", "max_at", "window_start", "diagnostics", "fleet_overview", "servers"} {
+	for _, wantKey := range []string{"resource_history", "max_at", "window_start", "diagnostics", "fleet_overview", "servers", "display_name"} {
 		if _, ok := allKeys[wantKey]; !ok {
 			t.Fatalf("expected key %q in marshaled sfAISnapshot JSON", wantKey)
 		}
 	}
-	for _, wantDiag := range []string{"resource_history_unavailable:7d", "offline_history_unavailable", "network_history_unavailable", "fleet_context_bounded", "compact_fleet_budget"} {
+	for _, wantDiag := range []string{"resource_history_unavailable:7d", "offline_history_unavailable", "network_history_unavailable", "fleet_context_bounded", "compact_fleet_budget", "snapshot_truncated"} {
 		if _, ok := allDiags[wantDiag]; !ok {
 			t.Fatalf("expected diagnostic %q in marshaled sfAISnapshot JSON, got %v", wantDiag, allDiags)
 		}
@@ -307,7 +324,7 @@ func TestAIEvalRunAIQueryEndToEndTruncationCustomPromptAndBounding(t *testing.T)
 		st := newTestStore(t)
 		st.mu.Lock()
 		st.nodes["n1"] = NodeState{Stats: metrics.NodeStats{NodeID: "n1", Hostname: "api-1"}, LastSeen: time.Now()}
-		st.profiles["n1"] = &NodeProfile{ServerID: "srv-1", Alias: "API-1", AlertEnabled: boolPointer(true)}
+		st.profiles["n1"] = &NodeProfile{ServerID: "srv-1", Alias: "API-1", AlertEnabled: new(true)}
 		st.settings.AISettings = AISettings{
 			CommandProvider: aiProviderOpenAICompatible + ":compat-1",
 			Prompt:          "  始终使用中文分点回答  ",
@@ -414,7 +431,7 @@ func TestAIEvalRunAIQueryEndToEndTruncationCustomPromptAndBounding(t *testing.T)
 				Alias:        alias,
 				Group:        "Prod-Cluster-Long-Group",
 				Groups:       []string{"Prod-Cluster-Long-Group/ZoneA"},
-				AlertEnabled: boolPointer(true),
+				AlertEnabled: new(true),
 			}
 		}
 		st.mu.Unlock()
@@ -519,7 +536,7 @@ func TestAIEvalPromptInjectionAndSecretRedactionHygiene(t *testing.T) {
 		ServerID:       "srv-adv",
 		Alias:          adversarialText,
 		AgentAuthToken: agentAuthTok,
-		AlertEnabled:   boolPointer(true),
+		AlertEnabled:   new(true),
 	}
 	st.mu.Unlock()
 

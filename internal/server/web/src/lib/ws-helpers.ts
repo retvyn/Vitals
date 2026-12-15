@@ -11,6 +11,7 @@ export interface SocketStatusDetail {
 export interface MonitorSocketConnection {
   close: () => void;
   reconnect: () => void;
+  syncSnapshot: (snapshot: Snapshot) => void;
 }
 
 export interface MonitorSocketOptions {
@@ -29,7 +30,9 @@ export function isKeepalivePayload(payload: unknown): boolean {
 }
 
 export function isSnapshotPayload(payload: unknown): payload is Snapshot {
-  return Boolean(payload && typeof payload === "object" && Array.isArray((payload as Snapshot).nodes));
+  return Boolean(
+    payload && typeof payload === "object" && Array.isArray((payload as Snapshot).nodes)
+  );
 }
 
 export function isNodeDeltaPayload(payload: unknown): payload is NodeDeltaPayload {
@@ -62,7 +65,7 @@ export function mergeNodeDelta(base: Snapshot | null, delta: NodeDeltaPayload): 
 
 export function sendSocketControl(
   target: WebSocket | null,
-  type: "ping" | "pause" | "resume",
+  type: "ping" | "pause" | "resume"
 ): boolean {
   if (!target || target.readyState !== WebSocket.OPEN) return false;
   try {
@@ -127,7 +130,8 @@ export function createLiveLockManager(lockName: string) {
   return {
     acquire() {
       if (controller) return;
-      if (typeof navigator === "undefined" || typeof navigator.locks?.request !== "function") return;
+      if (typeof navigator === "undefined" || typeof navigator.locks?.request !== "function")
+        return;
       try {
         const next = new AbortController();
         controller = next;
@@ -142,7 +146,7 @@ export function createLiveLockManager(lockName: string) {
                   return;
                 }
                 next.signal.addEventListener("abort", () => resolve(), { once: true });
-              }),
+              })
           )
           .catch(() => {});
       } catch {

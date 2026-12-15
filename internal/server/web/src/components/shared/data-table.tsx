@@ -41,8 +41,15 @@ import {
 } from "@/components/ui/table";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import {
+  buildPaginationResetToken,
+  clampPaginationState,
+  DEFAULT_DATA_TABLE_PAGE_SIZE,
+  normalizePageSize,
+  resolveDataTablePaginationOptions,
+} from "./data-table-pagination.ts";
 
-export interface DataTableProps<TData, TValue = unknown> {
+interface DataTableProps<TData, TValue = unknown> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
   loading?: boolean;
@@ -57,6 +64,7 @@ export interface DataTableProps<TData, TValue = unknown> {
   enableColumnVisibility?: boolean;
   enablePagination?: boolean;
   pageSize?: number;
+  paginationResetKey?: string | number;
   enableRowSelection?: boolean;
   onSelectedRowsChange?: (rows: TData[]) => void;
   onRowClick?: (row: TData) => void;
@@ -64,7 +72,7 @@ export interface DataTableProps<TData, TValue = unknown> {
   emptyTitle?: ReactNode;
   emptyDescription?: ReactNode;
   emptyAction?: ReactNode;
-  initialColumnVisibility?: VisibilityState;
+  tableMeta?: Record<string, unknown>;
   centerColumns?: boolean;
   className?: string;
 }
@@ -83,7 +91,8 @@ export function DataTable<TData, TValue = unknown>({
   enableSorting = true,
   enableColumnVisibility = false,
   enablePagination = true,
-  pageSize = 20,
+  pageSize = DEFAULT_DATA_TABLE_PAGE_SIZE,
+  paginationResetKey,
   enableRowSelection = false,
   onSelectedRowsChange,
   onRowClick,
@@ -91,24 +100,48 @@ export function DataTable<TData, TValue = unknown>({
   emptyTitle,
   emptyDescription,
   emptyAction,
-  initialColumnVisibility,
+  tableMeta,
   centerColumns = false,
   className,
 }: DataTableProps<TData, TValue>) {
   const { t } = useI18n();
+  const safePageSize = normalizePageSize(pageSize);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [internalFilter, setInternalFilter] = useState("");
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
-    initialColumnVisibility ?? {},
-  );
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize,
-  });
 
   const isControlledSearch = searchValue !== undefined;
   const globalFilter = isControlledSearch ? searchValue : internalFilter;
+  const filteringEnabled = showSearch || Boolean(globalFilter);
+
+  const resetToken = buildPaginationResetToken({
+    enablePagination,
+    pageSize: safePageSize,
+    globalFilter,
+    sorting,
+    paginationResetKey,
+  });
+
+  const [paginationState, setPaginationState] = useState<{
+    token: string;
+    pageIndex: number;
+    pageSize: number;
+  }>(() => ({
+    token: resetToken,
+    pageIndex: 0,
+    pageSize: safePageSize,
+  }));
+
+  const rawPagination: PaginationState =
+    paginationState.token === resetToken
+      ? { pageIndex: paginationState.pageIndex, pageSize: safePageSize }
+      : { pageIndex: 0, pageSize: safePageSize };
+
+  const pagination: PaginationState =
+    enablePagination && !loading && !globalFilter
+      ? clampPaginationState(rawPagination, data.length, safePageSize)
+      : rawPagination;
 
   const effectiveColumns = useMemo<ColumnDef<TData, TValue>[]>(() => {
     if (!enableRowSelection) return columns;
@@ -138,16 +171,19 @@ export function DataTable<TData, TValue = unknown>({
     return [selectCol, ...columns];
   }, [columns, enableRowSelection]);
 
+  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data,
     columns: effectiveColumns,
+    meta: tableMeta,
     getRowId,
+    ...resolveDataTablePaginationOptions(enablePagination),
     state: {
       sorting,
       globalFilter,
       columnVisibility,
       rowSelection,
-      ...(enablePagination ? { pagination } : {}),
+      pagination,
     },
     enableSorting,
     enableRowSelection,
@@ -162,23 +198,56 @@ export function DataTable<TData, TValue = unknown>({
     },
     onColumnVisibilityChange: setColumnVisibility,
     onRowSelectionChange: setRowSelection,
-    onPaginationChange: setPagination,
+    onPaginationChange: (updater) => {
+      setPaginationState((prev) => {
+        const current: PaginationState =
+          prev.token === resetToken
+            ? { pageIndex: prev.pageIndex, pageSize: safePageSize }
+            : { pageIndex: 0, pageSize: safePageSize };
+        const next = typeof updater === "function" ? updater(current) : updater;
+        return { token: resetToken, pageIndex: next.pageIndex, pageSize: next.pageSize };
+      });
+    },
     getCoreRowModel: getCoreRowModel(),
     ...(enableSorting ? { getSortedRowModel: getSortedRowModel() } : {}),
-    getFilteredRowModel: getFilteredRowModel(),
+    ...(filteringEnabled ? { getFilteredRowModel: getFilteredRowModel() } : {}),
     ...(enablePagination ? { getPaginationRowModel: getPaginationRowModel() } : {}),
   });
+
+  const totalFiltered = filteringEnabled ? table.getFilteredRowModel().rows.length : data.length;
+
+  useEffect(() => {
+    if (!enablePagination || loading || !globalFilter) return;
+    const clamped = clampPaginationState(pagination, totalFiltered, safePageSize);
+    if (clamped.pageIndex !== pagination.pageIndex || clamped.pageSize !== pagination.pageSize) {
+      setPaginationState({
+        token: resetToken,
+        pageIndex: clamped.pageIndex,
+        pageSize: clamped.pageSize,
+      });
+    }
+  }, [
+    enablePagination,
+    loading,
+    globalFilter,
+    pagination,
+    totalFiltered,
+    safePageSize,
+    resetToken,
+  ]);
+
+  const selectedRows = enableRowSelection ? table.getSelectedRowModel().rows : [];
+  const selectedCount = selectedRows.length;
+  const selectedIdsSignature = enableRowSelection ? selectedRows.map((r) => r.id).join("\0") : "";
 
   useEffect(() => {
     if (!enableRowSelection || !onSelectedRowsChange) return;
     onSelectedRowsChange(table.getSelectedRowModel().rows.map((r) => r.original));
-  }, [enableRowSelection, onSelectedRowsChange, rowSelection, table]);
+  }, [enableRowSelection, onSelectedRowsChange, rowSelection, selectedIdsSignature, table]);
 
   const rows = table.getRowModel().rows;
   const visibleColumnsCount = Math.max(1, table.getVisibleLeafColumns().length);
   const hideableColumns = table.getAllColumns().filter((col) => col.getCanHide());
-  const selectedCount = Object.keys(rowSelection).length;
-  const totalFiltered = table.getFilteredRowModel().rows.length;
   const hasToolbar =
     showSearch || Boolean(filterSlot) || enableColumnVisibility || Boolean(toolbarActions);
 
@@ -251,9 +320,18 @@ export function DataTable<TData, TValue = unknown>({
                   return (
                     <TableHead
                       key={header.id}
+                      aria-sort={
+                        canSort
+                          ? sortState === "asc"
+                            ? "ascending"
+                            : sortState === "desc"
+                              ? "descending"
+                              : "none"
+                          : undefined
+                      }
                       className={cn(
-                        "h-9 font-mono text-[11px] font-normal tracking-[0.071em] uppercase text-muted-foreground",
-                        centerColumns && "text-center",
+                        "h-9 font-mono text-[11px] font-normal tracking-[0.071em] text-muted-foreground uppercase",
+                        centerColumns && "text-center"
                       )}
                     >
                       {header.isPlaceholder ? null : canSort ? (
@@ -261,10 +339,10 @@ export function DataTable<TData, TValue = unknown>({
                           type="button"
                           onClick={header.column.getToggleSortingHandler()}
                           className={cn(
-                            "inline-flex items-center gap-1 rounded-[2px] py-0.5 font-mono text-[11px] font-normal tracking-[0.071em] uppercase text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                            "inline-flex items-center gap-1 rounded-[2px] py-0.5 font-mono text-[11px] font-normal tracking-[0.071em] text-muted-foreground uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                             centerColumns
                               ? "mx-auto justify-center px-1.5 text-center"
-                              : "-ml-1 px-1 text-left",
+                              : "-ml-1 px-1 text-left"
                           )}
                         >
                           {flexRender(header.column.columnDef.header, header.getContext())}
@@ -288,13 +366,18 @@ export function DataTable<TData, TValue = unknown>({
           <TableBody>
             {loading ? (
               Array.from({ length: skeletonRows }).map((_, rIdx) => (
-                <TableRow key={`skeleton-${rIdx}`} className="border-b border-border hover:bg-transparent">
+                <TableRow
+                  key={`skeleton-${rIdx}`}
+                  className="border-b border-border hover:bg-transparent"
+                >
                   {Array.from({ length: visibleColumnsCount }).map((__, cIdx) => (
                     <TableCell
                       key={`skeleton-${rIdx}-${cIdx}`}
                       className={centerColumns ? "text-center" : undefined}
                     >
-                      <Skeleton className={cn("h-4 w-full max-w-[160px]", centerColumns && "mx-auto")} />
+                      <Skeleton
+                        className={cn("h-4 w-full max-w-[160px]", centerColumns && "mx-auto")}
+                      />
                     </TableCell>
                   ))}
                 </TableRow>
@@ -304,10 +387,31 @@ export function DataTable<TData, TValue = unknown>({
                 <TableRow
                   key={row.id}
                   data-state={row.getIsSelected() ? "selected" : undefined}
+                  tabIndex={onRowClick ? 0 : undefined}
                   onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                  onKeyDown={
+                    onRowClick
+                      ? (event) => {
+                          if (event.key !== "Enter" && event.key !== " ") return;
+                          const target = event.target as HTMLElement | null;
+                          if (
+                            target &&
+                            target !== event.currentTarget &&
+                            target.closest(
+                              'a,button,input,select,textarea,[role="button"],[role="checkbox"]'
+                            )
+                          ) {
+                            return;
+                          }
+                          event.preventDefault();
+                          onRowClick(row.original);
+                        }
+                      : undefined
+                  }
                   className={cn(
                     "border-b border-border bg-background/30 transition-colors hover:bg-card",
-                    onRowClick && "cursor-pointer",
+                    onRowClick &&
+                      "cursor-pointer focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none focus-visible:ring-inset"
                   )}
                 >
                   {row.getVisibleCells().map((cell) => (

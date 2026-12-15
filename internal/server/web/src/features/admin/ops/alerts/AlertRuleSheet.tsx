@@ -65,7 +65,9 @@ export function AlertRuleSheet({
 }: AlertRuleSheetProps) {
   const { locale, t } = useI18n();
   const [form, setForm] = useState<AlertRuleDraft>(() => copyRuleDraft(rule));
-  const [errors, setErrors] = useState<Record<string, string>>(() => ({ ...(initialErrors || {}) }));
+  const [errors, setErrors] = useState<Record<string, string>>(() => ({
+    ...(initialErrors || {}),
+  }));
   const [previewing, setPreviewing] = useState(false);
   const [preview, setPreview] = useState<AlertRulePreviewItem[] | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
@@ -73,7 +75,7 @@ export function AlertRuleSheet({
   const isOffline = form.metric === OFFLINE_ALERT_RULE_ID;
   const missingChannelIds = useMemo(
     () => form.channelIds.filter((id) => !channels.some((c) => c.id === id)),
-    [channels, form.channelIds],
+    [channels, form.channelIds]
   );
 
   const patch = (next: Partial<AlertRuleDraft>) => {
@@ -124,7 +126,7 @@ export function AlertRuleSheet({
       nextErrors.channels = bi(
         locale,
         "存在已删除渠道，请先取消勾选。",
-        "Remove deleted channels before saving.",
+        "Remove deleted channels before saving."
       );
     }
     if (Object.keys(nextErrors).length > 0) {
@@ -154,12 +156,12 @@ export function AlertRuleSheet({
               ? bi(
                   locale,
                   "内置离线规则：由全局离线判定时间驱动，不可删除。",
-                  "Built-in offline rule driven by global offline timeout.",
+                  "Built-in offline rule driven by global offline timeout."
                 )
               : bi(
                   locale,
                   "配置监控指标、阈值窗口、节点范围与通知渠道。",
-                  "Configure metric condition, evaluation window, target scope, and channels.",
+                  "Configure metric condition, evaluation window, target scope, and channels."
                 )}
           </SheetDescription>
         </SheetHeader>
@@ -245,7 +247,11 @@ export function AlertRuleSheet({
               disabled={previewing}
               onClick={() => void handlePreview()}
             >
-              {previewing ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+              {previewing ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Play className="size-3.5" />
+              )}
               <span>{t("admin.alerts.preview")}</span>
             </Button>
             <Button type="button" size="sm" disabled={previewing} onClick={handleDone}>

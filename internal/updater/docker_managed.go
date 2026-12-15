@@ -29,14 +29,16 @@ import (
 )
 
 const (
-	dockerUpdateOptInEnvKey = "VITALS_ENABLE_DOCKER_UPDATE"
-	containerVersionEnvKey  = "VITALS_VERSION"
-	containerCommitEnvKey   = "VITALS_COMMIT"
-	dockerDefaultSocketPath = "/var/run/docker.sock"
-	dockerCleanupTimeout    = 30 * time.Second
+	dockerUpdateOptInEnvKey     = "VITALS_ENABLE_DOCKER_UPDATE"
+	containerVersionEnvKey      = "VITALS_VERSION"
+	containerCommitEnvKey       = "VITALS_COMMIT"
+	dockerDefaultSocketPath     = "/var/run/docker.sock"
+	dockerCleanupTimeout        = 30 * time.Second
+	dockerStaleCreatedHelperAge = 2 * time.Minute
 )
 
 var (
+	dockerNow                   = time.Now
 	mountInfoContainerIDPattern = regexp.MustCompile(`/containers/([a-f0-9]{64})/(?:hostname|hosts|resolv\.conf)\b`)
 	cgroupContainerIDPattern    = regexp.MustCompile(`(?:^|[/:_-])(?:docker|cri-containerd|containerd)[-/]([a-f0-9]{64}|[a-f0-9]{12})(?:\.scope)?(?:$|[/:_.-])`)
 	containerNameReplacer       = strings.NewReplacer("/", "-", ":", "-", "@", "-", ".", "-", "_", "-")
@@ -86,7 +88,7 @@ func CanDockerManagedUpdate() bool {
 	_, _, err := probeDockerManagedUpdate()
 	return err == nil
 }
-func CanCurrentDeployUpdate() bool { return CanSelfUpdate() || CanDockerManagedUpdate() }
+func CanCurrentDeployUpdate() bool { return canSelfUpdate() || CanDockerManagedUpdate() }
 func DetectUpdateMode() string {
 	if DetectDeployMode() == DeployModeDocker {
 		if CanDockerManagedUpdate() {
@@ -193,17 +195,48 @@ func NewDockerManagedUpdaterContext(ctx context.Context) (*DockerManagedUpdater,
 	img := strings.TrimSpace(inspect.Config.Image)
 	return &DockerManagedUpdater{socketPath: socketPath, socketSource: strings.TrimSpace(inspect.Mounts[idx].Source), containerID: inspect.ID, containerName: strings.TrimPrefix(inspect.Name, "/"), currentImage: img, helperImage: img, helperEntrypoint: entrypoint, cli: cli}, nil
 }
+func isStaleDockerUpdateHelper(existing container.InspectResponse, now time.Time) bool {
+	if existing.State == nil {
+		return false
+	}
+	switch existing.State.Status {
+	case container.StateExited, container.StateDead:
+		return true
+	case container.StateCreated:
+		if created, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(existing.Created)); err == nil {
+			return now.Sub(created) >= dockerStaleCreatedHelperAge
+		}
+		return false
+	default:
+		return false
+	}
+}
+
 func (u *DockerManagedUpdater) LaunchSelfContainerUpdate(ctx context.Context, targetImage, currentNodeID string) error {
-	if u == nil || u.cli == nil || strings.TrimSpace(targetImage) == "" {
+	targetImage = strings.TrimSpace(targetImage)
+	if u == nil || u.cli == nil || targetImage == "" {
 		return fmt.Errorf("docker updater 未初始化或缺少目标镜像")
 	}
-	targetImage = strings.TrimSpace(targetImage)
+	helperName, cfg, hostCfg := u.buildDockerUpdateHelperSpec(targetImage, currentNodeID)
+	if existing, err := u.cli.ContainerInspect(ctx, helperName); err == nil {
+		if isStaleDockerUpdateHelper(existing, dockerNow()) {
+			if rmErr := u.cli.ContainerRemove(ctx, helperName, container.RemoveOptions{Force: true}); rmErr != nil && !cerrdefs.IsNotFound(rmErr) {
+				return fmt.Errorf("清理旧 Docker 更新 helper 失败: %w", rmErr)
+			}
+		} else {
+			return ErrUpdateInProgress
+		}
+	} else if !cerrdefs.IsNotFound(err) {
+		return fmt.Errorf("检查 Docker 更新 helper 状态失败: %w", err)
+	}
 	if err := pullDockerImage(ctx, u.cli, targetImage); err != nil {
 		return err
 	}
-	helperName, cfg, hostCfg := u.buildDockerUpdateHelperSpec(targetImage, currentNodeID, time.Now())
 	resp, err := u.cli.ContainerCreate(ctx, cfg, hostCfg, nil, nil, helperName)
 	if err != nil {
+		if cerrdefs.IsConflict(err) {
+			return ErrUpdateInProgress
+		}
 		return fmt.Errorf("创建 Docker 更新 helper 失败: %w", err)
 	}
 	if err := u.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
@@ -216,8 +249,8 @@ func (u *DockerManagedUpdater) LaunchSelfContainerUpdate(ctx context.Context, ta
 	}
 	return nil
 }
-func (u *DockerManagedUpdater) buildDockerUpdateHelperSpec(targetImage, currentNodeID string, now time.Time) (string, *container.Config, *container.HostConfig) {
-	return fmt.Sprintf("vitals-update-helper-%s-%d", sanitizeContainerName(u.containerName), now.Unix()), &container.Config{
+func (u *DockerManagedUpdater) buildDockerUpdateHelperSpec(targetImage, currentNodeID string) (string, *container.Config, *container.HostConfig) {
+	return "vitals-update-helper-" + sanitizeContainerName(u.containerName), &container.Config{
 		Image: cmp.Or(strings.TrimSpace(targetImage), strings.TrimSpace(u.helperImage)), Entrypoint: slices.Clone(u.helperEntrypoint), Cmd: []string{"docker-recreate-helper"}, User: "0",
 		Env: []string{
 			dockerUpdateOptInEnvKey + "=1", "VITALS_DOCKER_SOCKET=" + dockerDefaultSocketPath,
@@ -251,6 +284,10 @@ func RunDockerRecreateHelper(ctx context.Context) (err error) {
 	targetImageID, err := ensureDockerTargetImageReady(ctx, cli, targetImage)
 	if err != nil {
 		return err
+	}
+	if normalizeDockerImageID(inspect.Image) == targetImageID && inspect.State != nil && inspect.State.Running {
+		log.Printf("目标容器 %s 已运行目标镜像 %s，跳过重复重建", inspect.ID, targetImageID)
+		return nil
 	}
 	originalName := strings.TrimPrefix(inspect.Name, "/")
 	cfg, hostCfg, netCfg, extraNetworks := buildReplacementSpec(inspect, targetImage, strings.TrimSpace(os.Getenv("VITALS_DOCKER_HELPER_NODE_ID")))
@@ -293,7 +330,7 @@ func RunDockerRecreateHelper(ctx context.Context) (err error) {
 	run("", nil, func() error {
 		if ci, err := cli.ContainerInspect(ctx, created.ID); err != nil {
 			return fmt.Errorf("读取替换容器镜像信息失败: %w", err)
-		} else if actual := strings.TrimSpace(ci.Image); actual != targetImageID {
+		} else if actual := normalizeDockerImageID(ci.Image); actual != targetImageID {
 			return fmt.Errorf("镜像 ID 不匹配: got %s, want %s", actual, targetImageID)
 		}
 		return connectNetworks(false)
@@ -491,6 +528,11 @@ func buildReplacementSpec(inspect container.InspectResponse, targetImage, curren
 		cfg.ExposedPorts = nil
 	}
 	netCfg, extra := buildReplacementNetworking(inspect)
+	if netCfg != nil && len(netCfg.EndpointsConfig) == 1 {
+		for primary := range netCfg.EndpointsConfig {
+			hc.NetworkMode = container.NetworkMode(primary)
+		}
+	}
 	return &cfg, &hc, netCfg, extra
 }
 func buildReplacementNetworking(inspect container.InspectResponse) (*network.NetworkingConfig, map[string]*network.EndpointSettings) {
@@ -499,14 +541,21 @@ func buildReplacementNetworking(inspect container.InspectResponse) (*network.Net
 		return nil, nil
 	}
 	nets, primary, shortID := inspect.NetworkSettings.Networks, "", shortContainerID(inspect.ID)
+	names := slices.Sorted(maps.Keys(nets))
 	if _, ok := nets[mode]; ok {
 		primary = mode
 	} else if _, ok := nets["bridge"]; mode == "default" && ok {
 		primary = "bridge"
-	} else if len(nets) == 1 {
-		for name := range nets {
-			primary = name
+	} else if mode != "" {
+		for _, name := range names {
+			if ep := nets[name]; ep != nil && ep.NetworkID != "" && (ep.NetworkID == mode || (len(mode) >= 12 && strings.HasPrefix(ep.NetworkID, mode))) {
+				primary = name
+				break
+			}
 		}
+	}
+	if primary == "" && len(names) > 0 {
+		primary = names[0]
 	}
 	var netCfg *network.NetworkingConfig
 	var extra map[string]*network.EndpointSettings
@@ -573,7 +622,8 @@ func normalizeDockerImageID(v string) string {
 	return ""
 }
 func shortContainerID(id string) string {
-	return strings.TrimSpace(id)[:min(len(strings.TrimSpace(id)), 12)]
+	id = strings.TrimSpace(id)
+	return id[:min(len(id), 12)]
 }
 func sanitizeContainerName(v string) string {
 	return containerNameReplacer.Replace(cmp.Or(strings.TrimSpace(strings.TrimPrefix(v, "/")), "vitals"))

@@ -119,7 +119,7 @@ export function ModelPicker({
             {bi(
               locale,
               `已加载 ${models.length} 个模型，可下拉选择或手动输入。`,
-              `${models.length} models loaded. Pick one or type manually.`,
+              `${models.length} models loaded. Pick one or type manually.`
             )}
           </span>
         </p>
@@ -128,7 +128,7 @@ export function ModelPicker({
           {bi(
             locale,
             "可拉取模型列表或直接输入模型 ID。",
-            "Fetch available models or enter a model ID manually.",
+            "Fetch available models or enter a model ID manually."
           )}
         </p>
       )}

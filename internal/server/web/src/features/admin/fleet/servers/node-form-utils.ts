@@ -1,6 +1,7 @@
 import {
   DEFAULT_TCP_INTERVAL,
   MAX_TCP_INTERVAL,
+  normalizeHiddenDisks,
   normalizeSelectionValues,
   parseDateTimeLocalValue,
   resolveNodeSelectionValues,
@@ -22,8 +23,12 @@ export {
   filterAndSortNodes,
   formatRegionStamp,
   formatShortOsName,
+  isAgentUpdateInProgress,
   isNodeUpdateAvailable,
+  isStaleAgentUpdateFailure,
+  isVersionCurrentOrNewer,
   isVersionOlder,
+  normalizeCheckedUpdateInfo,
   normalizeRegionInput,
   resolveAgentUpdateBadgeMeta,
   type GroupCatalogEntry,
@@ -56,6 +61,7 @@ export interface NodeFormState {
   groups: string[];
   hideFromCR: boolean;
   hideFromAll: boolean;
+  hiddenDisks: string[];
   alertEnabled: boolean;
   virtualization: string;
   diskType: string;
@@ -97,7 +103,11 @@ export function trafficBytesToUnitInput(bytes: number): { value: string; unit: T
 }
 
 export function isTCPProbe(test?: Partial<TestCatalogItem>): boolean {
-  return String(test?.type || "icmp").trim().toLowerCase() === "tcp";
+  return (
+    String(test?.type || "icmp")
+      .trim()
+      .toLowerCase() === "tcp"
+  );
 }
 
 export function defaultProbeInterval(item?: TestCatalogItem): number {
@@ -108,7 +118,10 @@ export function defaultProbeInterval(item?: TestCatalogItem): number {
   return Math.min(Math.trunc(raw), MAX_TCP_INTERVAL);
 }
 
-export function buildTestSelectionIntervalValue(item?: TestCatalogItem, intervalSec?: number): string {
+export function buildTestSelectionIntervalValue(
+  item?: TestCatalogItem,
+  intervalSec?: number
+): string {
   const raw = Math.trunc(Number(intervalSec) || 0);
   if (Number.isFinite(raw) && raw > 0) return String(Math.min(raw, MAX_TCP_INTERVAL));
   const fallback = defaultProbeInterval(item);
@@ -125,7 +138,7 @@ export function buildNodeFormState(node: NodeView, catalog: TestCatalogItem[]): 
     if (!sel?.test_id) continue;
     testSelections[sel.test_id] = buildTestSelectionIntervalValue(
       meta.get(sel.test_id),
-      sel.interval_sec,
+      sel.interval_sec
     );
   }
   const quotaInput = trafficBytesToUnitInput(Number(node.traffic_limit_bytes || 0));
@@ -138,6 +151,7 @@ export function buildNodeFormState(node: NodeView, catalog: TestCatalogItem[]): 
     groups: resolveNodeSelectionValues(node),
     hideFromCR: node.hidden_from_cr === true,
     hideFromAll: node.hidden_from_all === true,
+    hiddenDisks: normalizeHiddenDisks(node.hidden_disks),
     alertEnabled: node.alert_enabled !== false,
     virtualization: node.virtualization || "",
     diskType: node.disk_type || "",
@@ -160,6 +174,7 @@ export function serializeNodeFormState(form: NodeFormState): string {
   return JSON.stringify({
     ...form,
     groups: normalizeSelectionValues(form.groups),
+    hiddenDisks: normalizeHiddenDisks(form.hiddenDisks),
     testSelections: Object.entries(form.testSelections).sort(([a], [b]) => a.localeCompare(b)),
   });
 }
@@ -168,7 +183,7 @@ export function buildNodeProfilePayload(
   form: NodeFormState,
   catalog: TestCatalogItem[],
   catalogLoaded: boolean,
-  locale: Locale,
+  locale: Locale
 ): NodeProfilePayload {
   const isEn = locale === "en-US";
   const expireAt = parseDateTimeLocalValue(form.expireAt);
@@ -180,7 +195,7 @@ export function buildNodeProfilePayload(
     throw new Error(
       isEn
         ? "Invalid region code. Enter a 2-letter ISO code (e.g. SG, JP, HK)."
-        : "地区代码无效：请输入两位字母代码（如 SG / JP / HK）。",
+        : "地区代码无效：请输入两位字母代码（如 SG / JP / HK）。"
     );
   }
 
@@ -192,13 +207,13 @@ export function buildNodeProfilePayload(
       throw new Error(
         isEn
           ? "Traffic quota must be a non-negative number with at most 2 decimals."
-          : "流量配额需为非负数字，最多保留两位小数。",
+          : "流量配额需为非负数字，最多保留两位小数。"
       );
     }
     const parsed = Number(limitRaw);
     if (!Number.isFinite(parsed) || parsed < 0) {
       throw new Error(
-        isEn ? "Traffic quota must be a non-negative number." : "流量配额需为大于或等于 0 的数字。",
+        isEn ? "Traffic quota must be a non-negative number." : "流量配额需为大于或等于 0 的数字。"
       );
     }
     trafficLimitBytes = Math.round(parsed * TRAFFIC_UNIT_BYTES[form.trafficLimitUnit]);
@@ -215,7 +230,7 @@ export function buildNodeProfilePayload(
     throw new Error(
       isEn
         ? `Default probe interval must be between 0 and ${MAX_TCP_INTERVAL} seconds.`
-        : `默认探测间隔需在 0 - ${MAX_TCP_INTERVAL} 秒之间。`,
+        : `默认探测间隔需在 0 - ${MAX_TCP_INTERVAL} 秒之间。`
     );
   }
 
@@ -230,6 +245,7 @@ export function buildNodeProfilePayload(
     groups: normalizeSelectionValues(form.groups),
     hide_from_cr: form.hideFromCR,
     hide_from_all: form.hideFromAll,
+    hidden_disks: normalizeHiddenDisks(form.hiddenDisks),
     alert_enabled: form.alertEnabled,
     virtualization: form.virtualization.trim(),
     disk_type: form.diskType.trim(),

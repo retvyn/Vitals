@@ -75,6 +75,13 @@ func TestResolveServerListenAddrs(t *testing.T) {
 			splitPort: true,
 			wantErr:   true,
 		},
+		{
+			name:         "binary explicit public listen equal to admin listen rejected",
+			isDocker:     false,
+			listen:       "25012",
+			publicListen: ":25012",
+			wantErr:      true,
+		},
 	}
 
 	for _, tc := range tests {

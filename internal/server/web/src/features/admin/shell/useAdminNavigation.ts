@@ -25,24 +25,25 @@ export interface UseAdminNavigationOptions {
   onConfirmLogout: () => Promise<void> | void;
 }
 
-export function useAdminNavigation({
-  authenticated,
-  onConfirmLogout,
-}: UseAdminNavigationOptions) {
+export function useAdminNavigation({ authenticated, onConfirmLogout }: UseAdminNavigationOptions) {
   const [currentPage, setCurrentPage] = useState<AdminPage>(() => readInitialAdminPage());
   const [currentSection, setCurrentSection] = useState<string | null>(() =>
-    readInitialAdminSection(readInitialAdminPage()),
+    readInitialAdminSection(readInitialAdminPage())
   );
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingDirtyAction | null>(null);
   const [unsavedDialogOpen, setUnsavedDialogOpen] = useState(false);
 
   const historyIndexRef = useRef<number>(
-    typeof window === "undefined" ? 0 : (readHistoryIndex(window.history.state) ?? 0),
+    typeof window === "undefined" ? 0 : (readHistoryIndex(window.history.state) ?? 0)
   );
   const bypassPopStateGuardRef = useRef(false);
 
+  const initialMountSyncedRef = useRef(false);
+
   useEffect(() => {
+    if (initialMountSyncedRef.current) return;
+    initialMountSyncedRef.current = true;
     syncAdminURL(currentPage, currentSection, true, historyIndexRef.current);
   }, [currentPage, currentSection]);
 
@@ -145,7 +146,7 @@ export function useAdminNavigation({
       }
       proceedToPage(page, section);
     },
-    [currentPage, currentSection, hasUnsavedChanges, proceedToPage],
+    [currentPage, currentSection, hasUnsavedChanges, proceedToPage]
   );
 
   const requestLogout = useCallback(() => {

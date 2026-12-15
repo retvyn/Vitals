@@ -20,11 +20,7 @@ import { useI18n } from "@/lib/i18n";
 import type { AIProviderConfig, SettingsView } from "@/lib/types";
 import { FieldError, OpsNotice, SheetFieldLabel, bi } from "../ops-shared";
 import { ModelPicker } from "./ModelPicker";
-import {
-  AIConnectivityPanel,
-  AIProviderStatusBadge,
-  type AIConnectivityState,
-} from "./OpenAICard";
+import { AIConnectivityPanel, AIProviderStatusBadge, type AIConnectivityState } from "./OpenAICard";
 import {
   providerEndpointEditNeedsSave,
   toProviderRequestKey,
@@ -41,12 +37,12 @@ export interface AIProviderSheetProps {
   onTestProvider: (
     provider: string,
     config: AIProviderConfig | null,
-    signal?: AbortSignal,
+    signal?: AbortSignal
   ) => Promise<void>;
   onFetchModels: (
     provider: string,
     config: AIProviderConfig | null,
-    signal?: AbortSignal,
+    signal?: AbortSignal
   ) => Promise<string[]>;
   onDone: (draft: AIProviderDraft) => void;
   onDelete?: () => void;
@@ -109,8 +105,8 @@ export function AIProviderSheet({
         bi(
           locale,
           "修改 Base URL 或内网开关后需先保存，或填写新 API Key 后再拉取模型。",
-          "Save endpoint changes first, or provide an API key to fetch models with the draft URL.",
-        ),
+          "Save endpoint changes first, or provide an API key to fetch models with the draft URL."
+        )
       );
       return;
     }
@@ -122,7 +118,7 @@ export function AIProviderSheet({
       const models = await onFetchModels(
         providerKey,
         toProviderTestConfig(form),
-        controller.signal,
+        controller.signal
       );
       if (controller.signal.aborted) return;
       setForm((cur) => ({
@@ -131,12 +127,15 @@ export function AIProviderSheet({
         model: cur.model.trim() || models[0] || "",
       }));
       toast.success(
-        bi(locale, `已获取 ${models.length} 个模型`, `Fetched ${models.length} model(s)`),
+        bi(locale, `已获取 ${models.length} 个模型`, `Fetched ${models.length} model(s)`)
       );
     } catch (error) {
-      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
+      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError"))
+        return;
       if (!(error instanceof AdminApiError && error.status === 401)) {
-        toast.error(getErrorMessage(error, bi(locale, "获取模型列表失败", "Failed to fetch models")));
+        toast.error(
+          getErrorMessage(error, bi(locale, "获取模型列表失败", "Failed to fetch models"))
+        );
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
@@ -151,8 +150,8 @@ export function AIProviderSheet({
         bi(
           locale,
           "端点或模型有未保存修改，请先保存，或填写新 API Key 后再测试。",
-          "Save endpoint/model edits first, or enter an API key to test the draft directly.",
-        ),
+          "Save endpoint/model edits first, or enter an API key to test the draft directly."
+        )
       );
       return;
     }
@@ -169,10 +168,11 @@ export function AIProviderSheet({
       setForm((cur) => ({ ...cur, status: "verified" }));
       setTestState({ phase: "ok", latencyMs });
       toast.success(
-        bi(locale, `${form.name || "服务商"} 连通性验证通过`, `${form.name || "Provider"} verified`),
+        bi(locale, `${form.name || "服务商"} 连通性验证通过`, `${form.name || "Provider"} verified`)
       );
     } catch (error) {
-      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
+      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError"))
+        return;
       const msg = getErrorMessage(error, bi(locale, "连通性测试失败", "Connectivity test failed"));
       setTestState({ phase: "error", detail: msg });
       if (!(error instanceof AdminApiError && error.status === 401)) {
@@ -202,14 +202,16 @@ export function AIProviderSheet({
       >
         <SheetHeader className="border-b border-border px-6 py-5">
           <SheetTitle className="flex flex-wrap items-center gap-2 font-heading text-[18px] leading-[1.3] font-medium tracking-[-0.02em]">
-            <span>{isNew ? t("admin.ai.addProvider") : form.name || t("admin.ai.compatSection")}</span>
+            <span>
+              {isNew ? t("admin.ai.addProvider") : form.name || t("admin.ai.compatSection")}
+            </span>
             <AIProviderStatusBadge status={form.status} locale={locale} />
           </SheetTitle>
           <SheetDescription className="text-[13px] leading-[1.54]">
             {bi(
               locale,
               "配置 OpenAI Chat Completions 兼容端点（如 DeepSeek、OpenRouter、vLLM、Ollama）。",
-              "Configure an OpenAI Chat Completions compatible endpoint (e.g. DeepSeek, OpenRouter, vLLM, Ollama).",
+              "Configure an OpenAI Chat Completions compatible endpoint (e.g. DeepSeek, OpenRouter, vLLM, Ollama)."
             )}
           </SheetDescription>
         </SheetHeader>
@@ -224,7 +226,11 @@ export function AIProviderSheet({
               value={form.name}
               disabled={busy}
               aria-invalid={Boolean(nameError) || undefined}
-              placeholder={bi(locale, "例如：DeepSeek / 内网 vLLM", "e.g. DeepSeek / Internal vLLM")}
+              placeholder={bi(
+                locale,
+                "例如：DeepSeek / 内网 vLLM",
+                "e.g. DeepSeek / Internal vLLM"
+              )}
               onChange={(e) => {
                 setForm((cur) => ({ ...cur, name: e.target.value }));
                 setNameError("");
@@ -273,7 +279,7 @@ export function AIProviderSheet({
                   {bi(
                     locale,
                     "默认阻止私网与环回地址（SSRF 防护）。",
-                    "Private and loopback addresses are blocked by default.",
+                    "Private and loopback addresses are blocked by default."
                   )}
                 </p>
               </div>
@@ -292,7 +298,7 @@ export function AIProviderSheet({
                 {bi(
                   locale,
                   "请确保 Base URL 仅指向受信任的内部模型服务。",
-                  "Only point Base URL to trusted internal services.",
+                  "Only point Base URL to trusted internal services."
                 )}
               </OpsNotice>
             ) : null}

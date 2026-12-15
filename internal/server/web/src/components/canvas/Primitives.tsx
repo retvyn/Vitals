@@ -1,8 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { useMotionValueEvent, useReducedMotion, useSpring } from "motion/react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export interface TriangleMarkProps {
+interface TriangleMarkProps {
   size?: number;
   className?: string;
   label?: string;
@@ -38,9 +37,7 @@ export function TriangleMark({ size = 18, className, label }: TriangleMarkProps)
   );
 }
 
-export const BrandMark = TriangleMark;
-
-export interface CrosshairMarkProps {
+interface CrosshairMarkProps {
   size?: number;
   className?: string;
 }
@@ -60,7 +57,7 @@ export function CrosshairMark({ size = 9, className }: CrosshairMarkProps) {
       shapeRendering="crispEdges"
       className={cn(
         "pointer-events-none inline-block shrink-0 text-[#c9c9c9] dark:text-[#333333]",
-        className,
+        className
       )}
     >
       <line x1="4.5" y1="0" x2="4.5" y2="9" stroke="currentColor" strokeWidth="1" />
@@ -69,61 +66,14 @@ export function CrosshairMark({ size = 9, className }: CrosshairMarkProps) {
   );
 }
 
-export interface AnimatedNumberProps {
-  value: number;
-  format?: (value: number) => string;
-  stiffness?: number;
-  damping?: number;
-  mass?: number;
-  className?: string;
-}
-
-const defaultNumberFormat = (n: number) => Math.round(n).toLocaleString();
-
-/**
- * Spring-damped kinetic tabular number display with reduced-motion fallback.
- */
-export function AnimatedNumber({
-  value,
-  format = defaultNumberFormat,
-  stiffness = 140,
-  damping = 24,
-  mass = 0.6,
-  className,
-}: AnimatedNumberProps) {
-  const safeValue = Number.isFinite(value) ? value : 0;
-  const prefersReducedMotion = useReducedMotion();
-  const spring = useSpring(safeValue, { stiffness, damping, mass });
-  const [display, setDisplay] = useState<string>(() => format(safeValue));
-
-  useEffect(() => {
-    if (prefersReducedMotion) {
-      spring.jump(safeValue);
-      return;
-    }
-    spring.set(safeValue);
-  }, [safeValue, prefersReducedMotion, spring]);
-
-  useMotionValueEvent(spring, "change", (latest) => {
-    if (prefersReducedMotion) return;
-    setDisplay(format(latest));
-  });
-
-  return (
-    <span className={cn("tabular-nums", className)}>
-      {prefersReducedMotion ? format(safeValue) : display}
-    </span>
-  );
-}
-
-export type CliLineKind = "cmd" | "ok" | "meta";
+type CliLineKind = "cmd" | "ok" | "meta";
 
 export interface CliLine {
   kind: CliLineKind;
   text: string;
 }
 
-export interface CliOutputPanelProps {
+interface CliOutputPanelProps {
   lines: ReadonlyArray<CliLine>;
   title?: ReactNode;
   caption?: ReactNode;
@@ -134,17 +84,12 @@ export interface CliOutputPanelProps {
  * Authentic DESIGN.md CLI output panel (#ffffff surface, 1px #ebebeb ring,
  * 6px radius, ▲ commands in #171717, ✓ confirmations in #297a3a, Geist Mono 12px).
  */
-export function CliOutputPanel({
-  lines,
-  title,
-  caption,
-  className,
-}: CliOutputPanelProps) {
+export function CliOutputPanel({ lines, title, caption, className }: CliOutputPanelProps) {
   return (
     <div
       className={cn(
         "overflow-hidden rounded-[6px] bg-card text-foreground shadow-[var(--geist-shadow-subtle-2)]",
-        className,
+        className
       )}
     >
       {title || caption ? (
@@ -163,29 +108,23 @@ export function CliOutputPanel({
             {line.kind === "cmd" ? (
               <span
                 aria-hidden="true"
-                className="mt-[1px] shrink-0 select-none text-[10px] text-foreground"
+                className="mt-[1px] shrink-0 text-[10px] text-foreground select-none"
               >
                 ▲
               </span>
             ) : line.kind === "ok" ? (
-              <span
-                aria-hidden="true"
-                className="shrink-0 select-none text-[var(--ink-terminal)]"
-              >
+              <span aria-hidden="true" className="shrink-0 text-[var(--ink-terminal)] select-none">
                 ✓
               </span>
             ) : (
-              <span
-                aria-hidden="true"
-                className="shrink-0 select-none text-muted-foreground"
-              >
+              <span aria-hidden="true" className="shrink-0 text-muted-foreground select-none">
                 ·
               </span>
             )}
             <span
               className={cn(
                 "min-w-0 break-all",
-                line.kind === "meta" ? "text-muted-foreground" : "text-foreground",
+                line.kind === "meta" ? "text-muted-foreground" : "text-foreground"
               )}
             >
               {line.text}

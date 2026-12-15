@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, type Ref } from "react";
 import { Label } from "@/components/ui/label";
 import { getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -15,7 +15,7 @@ declare global {
           callback?: (token: string) => void;
           "expired-callback"?: () => void;
           "error-callback"?: () => void;
-        },
+        }
       ) => string | number;
       reset: (widgetID?: string | number) => void;
       remove?: (widgetID?: string | number) => void;
@@ -42,7 +42,7 @@ function loadTurnstileScript(): Promise<void> {
           existing.remove();
           reject(new Error("Turnstile script failed to load"));
         },
-        { once: true },
+        { once: true }
       );
       return;
     }
@@ -89,25 +89,20 @@ export function TurnstileWidget({
   const { resolvedTheme } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIDRef = useRef<string | number | null>(null);
-  const tokenCbRef = useRef(onTokenChange);
-  const errorCbRef = useRef(onErrorChange);
-
-  useEffect(() => {
-    tokenCbRef.current = onTokenChange;
-    errorCbRef.current = onErrorChange;
-  }, [onErrorChange, onTokenChange]);
+  const handleTokenChange = useEffectEvent(onTokenChange);
+  const handleErrorChange = useEffectEvent(onErrorChange);
 
   useImperativeHandle(
     ref,
     () => ({
       reset: () => {
-        tokenCbRef.current("");
+        onTokenChange("");
         if (widgetIDRef.current != null) {
           window.turnstile?.reset(widgetIDRef.current);
         }
       },
     }),
-    [],
+    [onTokenChange]
   );
 
   useEffect(() => {
@@ -123,30 +118,30 @@ export function TurnstileWidget({
           sitekey: siteKey,
           theme: resolvedTheme,
           callback: (token) => {
-            tokenCbRef.current(token);
-            errorCbRef.current("");
+            handleTokenChange(token);
+            handleErrorChange("");
           },
           "expired-callback": () => {
-            tokenCbRef.current("");
-            errorCbRef.current(
+            handleTokenChange("");
+            handleErrorChange(
               locale === "en-US"
                 ? "Verification expired. Please complete Turnstile again."
-                : "人机验证已过期，请重新完成验证。",
+                : "人机验证已过期，请重新完成验证。"
             );
           },
           "error-callback": () => {
-            tokenCbRef.current("");
-            errorCbRef.current(
+            handleTokenChange("");
+            handleErrorChange(
               locale === "en-US"
                 ? "Turnstile verification failed to load. Please retry."
-                : "人机验证加载失败，请稍后重试。",
+                : "人机验证加载失败，请稍后重试。"
             );
           },
         });
       } catch (err) {
         if (!cancelled) {
-          tokenCbRef.current("");
-          errorCbRef.current(getErrorMessage(err, "Turnstile load error"));
+          handleTokenChange("");
+          handleErrorChange(getErrorMessage(err, "Turnstile load error"));
         }
       }
     };

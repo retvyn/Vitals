@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/retvyn/Vitals/main/scripts/one-clic
 **Windows（管理员 PowerShell）**
 
 ```powershell
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+if ([Net.ServicePointManager]::SecurityProtocol -ne 0) { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 }
 & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/retvyn/Vitals/main/scripts/one-click.ps1'))) `
   install-server
 ```
@@ -80,7 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/retvyn/Vitals/main/scripts/one-clic
 **Windows（管理员 PowerShell）**
 
 ```powershell
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+if ([Net.ServicePointManager]::SecurityProtocol -ne 0) { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 }
 & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing 'https://raw.githubusercontent.com/retvyn/Vitals/main/scripts/one-click.ps1'))) `
   install-agent `
   -ServerUrl 'http://YOUR_SERVER:25012' `

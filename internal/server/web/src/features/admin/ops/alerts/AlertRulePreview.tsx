@@ -80,12 +80,12 @@ export function AlertRulePreview({ metric, results, containerRef }: AlertRulePre
                     <TableCell className="py-2 font-mono text-xs text-foreground">
                       {item.name || item.node_id}
                     </TableCell>
-                    <TableCell className="py-2 font-mono text-xs tabular-nums text-muted-foreground">
+                    <TableCell className="py-2 font-mono text-xs text-muted-foreground tabular-nums">
                       {formatRulePreviewValue(metric, item.value, locale)}
                     </TableCell>
                     <TableCell className="py-2 text-right">
                       {item.state === "fail" ? (
-                        <span className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-[#171717] px-2 font-mono text-[11px] leading-none text-white dark:bg-[#ededed] dark:text-[#0a0a0a]">
+                        <span className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-primary px-2 font-mono text-[11px] leading-none text-primary-foreground">
                           <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
                           <span>{bi(locale, "告警", "Fail")}</span>
                         </span>

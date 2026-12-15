@@ -55,7 +55,11 @@ export function ChannelFieldControl({
     return (
       <div className="space-y-1.5">
         <SheetFieldLabel htmlFor={fieldId}>{field.label}</SheetFieldLabel>
-        <Select value={selectVal} disabled={disabled} onValueChange={(next) => onChange(field, next)}>
+        <Select
+          value={selectVal}
+          disabled={disabled}
+          onValueChange={(next) => onChange(field, next)}
+        >
           <SelectTrigger id={fieldId} className="w-full font-mono text-xs">
             <SelectValue />
           </SelectTrigger>

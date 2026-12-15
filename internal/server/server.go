@@ -64,39 +64,49 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+type NotifyChannelType string
+
+type AgentUpdateState string
+
 const (
-	maxJSONBodySize, maxPublicRequestBodySize                                         = 4 * 1024 * 1024, 16 * 1024 * 1024
-	wsMaxClientMessageBytes, wsSendQueueSize                                          = 4 * 1024, 8
-	wsWriteWait, wsPongWait, wsPingPeriod                                             = 10 * time.Second, 60 * time.Second, 20 * time.Second
-	wsAppHeartbeatInterval, agentIngestWindow                                         = 15 * time.Second, time.Second
-	agentUpdateStatePending, agentUpdateStateUpdating                                 = "pending", "updating"
-	agentUpdateStateRestarting, agentUpdateStateSucceeded                             = "restarting", "succeeded"
-	agentUpdateStateFailed                                                            = "failed"
-	defaultAgentIngestLimit, maxNetworkTestsPerNode                                   = 2, 128
-	maxLoginUsernameLen, maxAgentRateEntries                                          = 256, 8192
-	nodeStatusOnline, nodeStatusOffline                                               = "online", "offline"
-	nodeStatusWaitingRegistration                                                     = "waiting_registration"
-	publicVariantBalanced, adminVariant                                               = "balanced", "admin"
-	adminSessionCookieName                                                            = "vitals_admin_session"
-	publicWSGlobalLimit, publicWSPerIPLimit                                           = 512, 8
-	defaultTestIntervalSec, defaultDiskCheckIntervalSec, disabledDiskCheckIntervalSec = 5, 604800, -1
-	agentUpdateDispatchTimeout, publicHistoryQueryTimeout                             = time.Hour, 30 * time.Second
-	adminLogLevelAll, defaultAdminLogLimit, maxAdminLogLimit                          = "all", 300, 1000
-	systemUpdateRefreshWindow, systemUpdateCheckTimeout                               = 60 * time.Second, 15 * time.Second
-	adminTokenLength, configExportVersion, maxTestCatalogItems                        = 12, 1, 512
-	defaultSiteTitle, defaultHomeTitle, defaultHomeSub                                = "Vitals", "Vitals", "主机监控"
-	defaultLocale, testHistoryFileName                                                = "zh-CN", "test_history.json"
-	defaultAlertOfflineSec, maxDurationSettingSec                                     = 300, 30 * 24 * 3600
-	defaultLoginFailLimit, defaultLoginFailWindow                                     = 5, 15 * 60
-	defaultLoginLockSec                                                               = 15 * 60
-	legacyFeishuChannelID, legacyTelegramChannelID                                    = "feishu", "telegram"
-	notifyChannelTypeTelegram, notifyChannelTypeFeishu                                = "telegram", "feishu"
-	notifyChannelTypeBark, notifyChannelTypeSlack                                     = "bark", "slack"
-	notifyChannelTypeDingtalk, notifyChannelTypeWecom                                 = "dingtalk", "wecom"
-	notifyChannelTypeEmail, defaultTelegramAPIEndpoint                                = "email", "https://api.telegram.org"
-	agentUpdateQueueNotFound                                                          = agentUpdateQueueStatus("not_found")
-	agentUpdateQueueActive                                                            = agentUpdateQueueStatus("active")
-	agentUpdateQueueQueued                                                            = agentUpdateQueueStatus("queued")
+	maxJSONBodySize, maxPublicRequestBodySize                                                           = 4 * 1024 * 1024, 16 * 1024 * 1024
+	wsMaxClientMessageBytes, wsSendQueueSize                                                            = 4 * 1024, 8
+	wsWriteWait, wsPongWait, wsPingPeriod                                                               = 10 * time.Second, 60 * time.Second, 20 * time.Second
+	wsAppHeartbeatInterval, agentIngestWindow                                                           = 15 * time.Second, time.Second
+	agentUpdateStatePending                                                           AgentUpdateState  = "pending"
+	agentUpdateStateUpdating                                                          AgentUpdateState  = "updating"
+	agentUpdateStateRestarting                                                        AgentUpdateState  = "restarting"
+	agentUpdateStateSucceeded                                                         AgentUpdateState  = "succeeded"
+	agentUpdateStateFailed                                                            AgentUpdateState  = "failed"
+	defaultAgentIngestLimit, maxNetworkTestsPerNode                                                     = 2, 128
+	maxLoginUsernameLen, maxAgentRateEntries                                                            = 256, 8192
+	nodeStatusOnline, nodeStatusOffline                                                                 = "online", "offline"
+	nodeStatusWaitingRegistration                                                                       = "waiting_registration"
+	publicVariantBalanced, adminVariant                                                                 = "balanced", "admin"
+	adminSessionCookieName                                                                              = "vitals_admin_session"
+	publicWSGlobalLimit, publicWSPerIPLimit                                                             = 512, 8
+	defaultTestIntervalSec, defaultDiskCheckIntervalSec, disabledDiskCheckIntervalSec                   = 5, 604800, -1
+	agentUpdateDispatchTimeout, publicHistoryQueryTimeout                                               = time.Hour, 30 * time.Second
+	adminLogLevelAll, defaultAdminLogLimit, maxAdminLogLimit                                            = "all", 300, 1000
+	systemUpdateRefreshWindow, systemUpdateCheckTimeout                                                 = 60 * time.Second, 15 * time.Second
+	adminTokenLength, configExportVersion, maxTestCatalogItems                                          = 12, 1, 512
+	defaultSiteTitle, defaultHomeTitle, defaultHomeSub                                                  = "Vitals", "Vitals", "主机监控"
+	defaultLocale, testHistoryFileName                                                                  = "zh-CN", "test_history.json"
+	defaultAlertOfflineSec, maxDurationSettingSec                                                       = 300, 30 * 24 * 3600
+	defaultLoginFailLimit, defaultLoginFailWindow                                                       = 5, 15 * 60
+	defaultLoginLockSec                                                                                 = 15 * 60
+	legacyFeishuChannelID, legacyTelegramChannelID                                                      = "feishu", "telegram"
+	notifyChannelTypeTelegram                                                         NotifyChannelType = "telegram"
+	notifyChannelTypeFeishu                                                           NotifyChannelType = "feishu"
+	notifyChannelTypeBark                                                             NotifyChannelType = "bark"
+	notifyChannelTypeSlack                                                            NotifyChannelType = "slack"
+	notifyChannelTypeDingtalk                                                         NotifyChannelType = "dingtalk"
+	notifyChannelTypeWecom                                                            NotifyChannelType = "wecom"
+	notifyChannelTypeEmail                                                            NotifyChannelType = "email"
+	defaultTelegramAPIEndpoint                                                                          = "https://api.telegram.org"
+	agentUpdateQueueNotFound                                                                            = agentUpdateQueueStatus("not_found")
+	agentUpdateQueueActive                                                                              = agentUpdateQueueStatus("active")
+	agentUpdateQueueQueued                                                                              = agentUpdateQueueStatus("queued")
 )
 
 //go:embed web/dist/index.html web/dist/favicon.svg web/dist/admin/index.html web/dist/assets/*
@@ -117,7 +127,7 @@ var (
 	ErrDataDirLocked                      = errors.New("数据目录正被其他进程使用（服务可能正在运行）")
 	defaultCallbackResolver               = callbackResolver(net.DefaultResolver)
 	defaultCallbackDialer                 = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
-	scMapHashSeed, scTrim                 = maphash.MakeSeed(), strings.TrimSpace
+	scMapHashSeed                         = maphash.MakeSeed()
 	scSecHeaders                          = [][2]string{
 		{"Content-Security-Policy", "default-src 'self'; img-src 'self' data: https: http:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' ws: wss: https://challenges.cloudflare.com"},
 		{"Cross-Origin-Opener-Policy", "same-origin"}, {"Cross-Origin-Resource-Policy", "same-origin"},
@@ -137,7 +147,7 @@ var (
 	scAdminLogLevels       = map[string]string{"debug": "debug", "info": "info", "information": "info", "warning": "warning", "warn": "warning", "error": "error", "err": "error", "silent": "silent"}
 	scAgentGRPCCodes       = map[int]codes.Code{http.StatusBadRequest: codes.InvalidArgument, http.StatusUnauthorized: codes.Unauthenticated, http.StatusNotFound: codes.NotFound, http.StatusConflict: codes.FailedPrecondition, http.StatusTooManyRequests: codes.ResourceExhausted}
 	secureRandomReader     = rand.Reader
-	scNotifyTypes          = map[string]struct{}{
+	scNotifyTypes          = map[NotifyChannelType]struct{}{
 		notifyChannelTypeTelegram: {}, notifyChannelTypeFeishu: {}, notifyChannelTypeBark: {},
 		notifyChannelTypeSlack: {}, notifyChannelTypeDingtalk: {}, notifyChannelTypeWecom: {}, notifyChannelTypeEmail: {},
 	}
@@ -220,7 +230,37 @@ type Store struct {
 	persistSaveHook                     func(string, PersistedData) error
 	expiryConfigGen, probesOverviewGen  atomic.Uint64
 	invariantViolations                 atomic.Uint64
+	persistRetryNeeded                  atomic.Bool
+	telegramOffsets                     map[string]telegramOffsetEntry
+	agentUpdateDedup                    map[agentUpdateDedupKey]agentUpdateDedupEntry
+	agentUpdateDedupLoaded              bool
+	pendingDedupClearAll                bool
+	dedupClearGen                       uint64
+	pendingDedupDeletes                 map[string]struct{}
+	consumedOAuthStates                 map[[32]byte]int64
 	scSnap                              scSnapshotCache
+}
+
+const (
+	maxConsumedOAuthStates          = 4096
+	agentUpdateAutoReconcileMessage = "节点已上报目标版本，服务端已自动完成更新任务收口"
+)
+
+type telegramOffsetEntry struct {
+	lastUpdateID int64
+	persistedID  int64
+	updatedAt    int64
+}
+type agentUpdateDedupKey struct {
+	NodeID   string
+	UpdateID string
+}
+type agentUpdateDedupEntry struct {
+	State     AgentUpdateState
+	Version   string
+	Message   string
+	UpdatedAt int64
+	dirty     bool
 }
 type nodeMutationLock struct {
 	mu   sync.RWMutex
@@ -245,18 +285,19 @@ type NodeProfile struct {
 	Virtualization           string                  `json:"virtualization,omitempty"`
 	DiskType                 string                  `json:"disk_type,omitempty"`
 	DiskCheckIntervalSec     int                     `json:"disk_check_interval_sec,omitempty"`
+	HiddenDisks              []string                `json:"hidden_disks,omitempty"`
 	NetSpeedMbps             int                     `json:"net_speed_mbps,omitempty"`
 	ExpireAt                 int64                   `json:"expire_at,omitempty"`
 	AutoRenew                bool                    `json:"auto_renew,omitempty"`
 	RenewIntervalSec         int64                   `json:"renew_interval_sec,omitempty"`
 	TrafficLimitBytes        uint64                  `json:"traffic_limit_bytes,omitempty"`
-	TrafficLimitType         string                  `json:"traffic_limit_type,omitempty"`
+	TrafficLimitType         TrafficLimitType        `json:"traffic_limit_type,omitempty"`
 	TrafficResetDay          int                     `json:"traffic_reset_day,omitempty"`
 	TrafficCounter           *TrafficCounter         `json:"traffic_counter,omitempty"`
 	TestIntervalSec          int                     `json:"test_interval_sec"`
 	TestSelections           []TestSelection         `json:"test_selections,omitempty"`
 	AgentUpdate              *AgentUpdateInstruction `json:"agent_update,omitempty"`
-	AgentUpdateState         string                  `json:"agent_update_state,omitempty"`
+	AgentUpdateState         AgentUpdateState        `json:"agent_update_state,omitempty"`
 	AgentUpdateTargetVersion string                  `json:"agent_update_target_version,omitempty"`
 	AgentUpdateMessage       string                  `json:"agent_update_message,omitempty"`
 	AgentUpdateLeaseUntil    int64                   `json:"agent_update_lease_until,omitempty"`
@@ -298,12 +339,13 @@ type NodeView struct {
 	Virtualization           string            `json:"virtualization,omitempty"`
 	DiskType                 string            `json:"disk_type,omitempty"`
 	DiskCheckIntervalSec     int               `json:"disk_check_interval_sec,omitempty"`
+	HiddenDisks              []string          `json:"hidden_disks,omitempty"`
 	NetSpeedMbps             int               `json:"net_speed_mbps,omitempty"`
 	ExpireAt                 int64             `json:"expire_at,omitempty"`
 	AutoRenew                bool              `json:"auto_renew,omitempty"`
 	RenewIntervalSec         int64             `json:"renew_interval_sec,omitempty"`
 	TrafficLimitBytes        uint64            `json:"traffic_limit_bytes,omitempty"`
-	TrafficLimitType         string            `json:"traffic_limit_type,omitempty"`
+	TrafficLimitType         TrafficLimitType  `json:"traffic_limit_type,omitempty"`
 	TrafficResetDay          int               `json:"traffic_reset_day,omitempty"`
 	TrafficUsedBytes         uint64            `json:"traffic_used_bytes,omitempty"`
 	TrafficCycleStart        int64             `json:"traffic_cycle_start,omitempty"`
@@ -312,7 +354,7 @@ type NodeView struct {
 	TestSelections           []TestSelection   `json:"test_selections,omitempty"`
 	AgentUpdateSupported     bool              `json:"agent_update_supported"`
 	AgentUpdateMode          string            `json:"agent_update_mode,omitempty"`
-	AgentUpdateState         string            `json:"agent_update_state,omitempty"`
+	AgentUpdateState         AgentUpdateState  `json:"agent_update_state,omitempty"`
 	AgentUpdateTargetVersion string            `json:"agent_update_target_version,omitempty"`
 	AgentUpdateMessage       string            `json:"agent_update_message,omitempty"`
 }
@@ -377,10 +419,11 @@ type agentRateWindow struct {
 	until time.Time
 }
 type tickRunner struct {
-	scLastPublicHash, scLastAdminHash, lastExpiryConfigGen uint64
-	scHasPublicHash, scHasAdminHash                        bool
-	lastPublicBroadcastAt, lastAdminBroadcastAt            time.Time
-	lastRateSweep, lastExpiryScan, lastTrafficEval         time.Time
+	scLastPublicHash, scLastAdminHash, lastExpiryConfigGen           uint64
+	scHasPublicHash, scHasAdminHash                                  bool
+	lastPublicBroadcastAt, lastAdminBroadcastAt                      time.Time
+	lastRateSweep, lastExpiryScan, lastTrafficEval, lastPersistRetry time.Time
+	alertDeliveryBusy, ruleDeliveryBusy                              atomic.Bool
 }
 type gzipResponseWriter struct {
 	http.ResponseWriter
@@ -411,26 +454,27 @@ type wsControlMessage struct {
 	TS   int64  `json:"ts"`
 }
 type NodeProfileUpdate struct {
-	Alias                *string          `json:"alias"`
-	Group                *string          `json:"group"`
-	Tags                 *[]string        `json:"tags"`
-	Groups               *[]string        `json:"groups"`
-	Region               *string          `json:"region"`
-	Virtualization       *string          `json:"virtualization"`
-	DiskType             *string          `json:"disk_type"`
-	DiskCheckIntervalSec *int             `json:"disk_check_interval_sec"`
-	NetSpeedMbps         *int             `json:"net_speed_mbps"`
-	ExpireAt             *int64           `json:"expire_at"`
-	AutoRenew            *bool            `json:"auto_renew"`
-	HideFromCR           *bool            `json:"hide_from_cr"`
-	HideFromAll          *bool            `json:"hide_from_all"`
-	RenewIntervalSec     *int64           `json:"renew_interval_sec"`
-	TrafficLimitBytes    *uint64          `json:"traffic_limit_bytes"`
-	TrafficLimitType     *string          `json:"traffic_limit_type"`
-	TrafficResetDay      *int             `json:"traffic_reset_day"`
-	TestIntervalSec      *int             `json:"test_interval_sec"`
-	TestSelections       *[]TestSelection `json:"test_selections"`
-	AlertEnabled         *bool            `json:"alert_enabled"`
+	Alias                *string           `json:"alias"`
+	Group                *string           `json:"group"`
+	Tags                 *[]string         `json:"tags"`
+	Groups               *[]string         `json:"groups"`
+	Region               *string           `json:"region"`
+	Virtualization       *string           `json:"virtualization"`
+	DiskType             *string           `json:"disk_type"`
+	DiskCheckIntervalSec *int              `json:"disk_check_interval_sec"`
+	HiddenDisks          *[]string         `json:"hidden_disks"`
+	NetSpeedMbps         *int              `json:"net_speed_mbps"`
+	ExpireAt             *int64            `json:"expire_at"`
+	AutoRenew            *bool             `json:"auto_renew"`
+	HideFromCR           *bool             `json:"hide_from_cr"`
+	HideFromAll          *bool             `json:"hide_from_all"`
+	RenewIntervalSec     *int64            `json:"renew_interval_sec"`
+	TrafficLimitBytes    *uint64           `json:"traffic_limit_bytes"`
+	TrafficLimitType     *TrafficLimitType `json:"traffic_limit_type"`
+	TrafficResetDay      *int              `json:"traffic_reset_day"`
+	TestIntervalSec      *int              `json:"test_interval_sec"`
+	TestSelections       *[]TestSelection  `json:"test_selections"`
+	AlertEnabled         *bool             `json:"alert_enabled"`
 }
 type telegramBotConfig struct {
 	Token, APIEndpoint string
@@ -442,10 +486,10 @@ type historyCleanupError struct {
 	err error
 }
 type AgentUpdateReport struct {
-	State   string `json:"state"`
-	ID      string `json:"update_id,omitempty"`
-	Version string `json:"version,omitempty"`
-	Message string `json:"message,omitempty"`
+	State   AgentUpdateState `json:"state"`
+	ID      string           `json:"update_id,omitempty"`
+	Version string           `json:"version,omitempty"`
+	Message string           `json:"message,omitempty"`
 }
 type agentUpdateQueueStatus string
 type scGroupMoveRule struct{ fromGroup, toGroup, toTag string }
@@ -626,7 +670,7 @@ type systemUpdateManager struct {
 	lastInfo                                             updater.ReleaseInfo
 	lastCheckError, message                              string
 	lastAttemptAt, lastCheckedAt, lastStartedAt, lastEnd time.Time
-	starting, updating, refreshing                       bool
+	starting, updating, restartPending, refreshing       bool
 	refreshDone                                          chan struct{}
 	refreshRes                                           *scRefreshRes
 }
@@ -824,26 +868,26 @@ type AlertedState struct {
 	RecoveryPending bool            `json:"recovery_pending,omitempty"`
 }
 type AlertRule struct {
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	Enabled       bool       `json:"enabled"`
-	Metric        string     `json:"metric"`
-	Op            string     `json:"op"`
-	Threshold     float64    `json:"threshold"`
-	DurationSec   int64      `json:"duration_sec"`
-	Ratio         float64    `json:"ratio"`
-	Scope         AlertScope `json:"scope"`
-	ChannelIDs    []string   `json:"channel_ids,omitempty"`
-	NotifyRecover bool       `json:"notify_recover"`
-	Repeat        string     `json:"repeat"`
-	ProbeName     string     `json:"probe_name,omitempty"`
-	LeadDays      []int      `json:"lead_days,omitempty"`
+	ID            string      `json:"id"`
+	Name          string      `json:"name"`
+	Enabled       bool        `json:"enabled"`
+	Metric        AlertMetric `json:"metric"`
+	Op            string      `json:"op"`
+	Threshold     float64     `json:"threshold"`
+	DurationSec   int64       `json:"duration_sec"`
+	Ratio         float64     `json:"ratio"`
+	Scope         AlertScope  `json:"scope"`
+	ChannelIDs    []string    `json:"channel_ids,omitempty"`
+	NotifyRecover bool        `json:"notify_recover"`
+	Repeat        string      `json:"repeat"`
+	ProbeName     string      `json:"probe_name,omitempty"`
+	LeadDays      []int       `json:"lead_days,omitempty"`
 }
 type AlertScope struct {
-	Mode    string   `json:"mode"`
-	Nodes   []string `json:"nodes,omitempty"`
-	Groups  []string `json:"groups,omitempty"`
-	Exclude []string `json:"exclude,omitempty"`
+	Mode    AlertScopeMode `json:"mode"`
+	Nodes   []string       `json:"nodes,omitempty"`
+	Groups  []string       `json:"groups,omitempty"`
+	Exclude []string       `json:"exclude,omitempty"`
 }
 type RuleAlertState struct {
 	State               string          `json:"state"`
@@ -873,7 +917,7 @@ type TrafficCounter struct {
 }
 type NotifyChannel struct {
 	ID           string             `json:"id,omitempty"`
-	Type         string             `json:"type,omitempty"`
+	Type         NotifyChannelType  `json:"type,omitempty"`
 	Name         string             `json:"name,omitempty"`
 	Enabled      bool               `json:"enabled,omitempty"`
 	Config       map[string]string  `json:"config,omitempty"`
@@ -903,27 +947,28 @@ type ConfigTransferData struct {
 	Profiles   map[string]*ConfigTransferProfile `json:"profiles,omitempty"`
 }
 type ConfigTransferProfile struct {
-	ServerID             string          `json:"server_id,omitempty"`
-	AlertEnabled         *bool           `json:"alert_enabled,omitempty"`
-	Alias                string          `json:"alias,omitempty"`
-	Group                string          `json:"group,omitempty"`
-	Tags                 []string        `json:"tags,omitempty"`
-	Groups               []string        `json:"groups,omitempty"`
-	Region               string          `json:"region,omitempty"`
-	HideFromCR           bool            `json:"hide_from_cr,omitempty"`
-	HideFromAll          bool            `json:"hide_from_all,omitempty"`
-	Virtualization       string          `json:"virtualization,omitempty"`
-	DiskType             string          `json:"disk_type,omitempty"`
-	DiskCheckIntervalSec int             `json:"disk_check_interval_sec,omitempty"`
-	NetSpeedMbps         int             `json:"net_speed_mbps,omitempty"`
-	ExpireAt             int64           `json:"expire_at,omitempty"`
-	AutoRenew            bool            `json:"auto_renew,omitempty"`
-	RenewIntervalSec     int64           `json:"renew_interval_sec,omitempty"`
-	TrafficLimitBytes    uint64          `json:"traffic_limit_bytes,omitempty"`
-	TrafficLimitType     string          `json:"traffic_limit_type,omitempty"`
-	TrafficResetDay      int             `json:"traffic_reset_day,omitempty"`
-	TestIntervalSec      int             `json:"test_interval_sec"`
-	TestSelections       []TestSelection `json:"test_selections,omitempty"`
+	ServerID             string           `json:"server_id,omitempty"`
+	AlertEnabled         *bool            `json:"alert_enabled,omitempty"`
+	Alias                string           `json:"alias,omitempty"`
+	Group                string           `json:"group,omitempty"`
+	Tags                 []string         `json:"tags,omitempty"`
+	Groups               []string         `json:"groups,omitempty"`
+	Region               string           `json:"region,omitempty"`
+	HideFromCR           bool             `json:"hide_from_cr,omitempty"`
+	HideFromAll          bool             `json:"hide_from_all,omitempty"`
+	Virtualization       string           `json:"virtualization,omitempty"`
+	DiskType             string           `json:"disk_type,omitempty"`
+	DiskCheckIntervalSec int              `json:"disk_check_interval_sec,omitempty"`
+	HiddenDisks          []string         `json:"hidden_disks,omitempty"`
+	NetSpeedMbps         int              `json:"net_speed_mbps,omitempty"`
+	ExpireAt             int64            `json:"expire_at,omitempty"`
+	AutoRenew            bool             `json:"auto_renew,omitempty"`
+	RenewIntervalSec     int64            `json:"renew_interval_sec,omitempty"`
+	TrafficLimitBytes    uint64           `json:"traffic_limit_bytes,omitempty"`
+	TrafficLimitType     TrafficLimitType `json:"traffic_limit_type,omitempty"`
+	TrafficResetDay      int              `json:"traffic_reset_day,omitempty"`
+	TestIntervalSec      int              `json:"test_interval_sec"`
+	TestSelections       []TestSelection  `json:"test_selections,omitempty"`
 }
 type ResetResult struct{ AdminUser, AdminPass, AdminPath string }
 type TestCatalogItem struct {
@@ -945,7 +990,7 @@ type GroupMove struct {
 }
 
 func scStrErr(b []byte, e error) (string, error) { return string(b), e }
-func scLow(s string) string                      { return strings.ToLower(scTrim(s)) }
+func scLow(s string) string                      { return strings.ToLower(strings.TrimSpace(s)) }
 func scFirst[A, B any](a A, _ B) A               { return a }
 func scSecond[A, B any](_ A, b B) B              { return b }
 func scHas[K comparable, V any](m map[K]V, k K) bool {
@@ -994,8 +1039,6 @@ func scRLock[T any](mu *sync.RWMutex, fn func() T) T {
 	defer mu.RUnlock()
 	return fn()
 }
-func scPtr[T any](v T) *T      { return &v }
-func boolPointer(v bool) *bool { return &v }
 func scSet[T any](dst, src *T) bool {
 	if src == nil {
 		return false
@@ -1116,10 +1159,19 @@ func rotateLogFile(path string, backups int) error {
 	if path == "" || backups <= 0 {
 		return nil
 	}
-	ign := func(e error) error { return scIf(errors.Is(e, os.ErrNotExist), nil, e) }
+	ign := func(e error) error {
+		if errors.Is(e, os.ErrNotExist) {
+			return nil
+		}
+		return e
+	}
 	err := ign(os.Remove(fmt.Sprintf("%s.%d", path, backups)))
 	for i := backups; i >= 1 && err == nil; i-- {
-		err = ign(os.Rename(scIf(i > 1, fmt.Sprintf("%s.%d", path, i-1), path), fmt.Sprintf("%s.%d", path, i)))
+		src := path
+		if i > 1 {
+			src = fmt.Sprintf("%s.%d", path, i-1)
+		}
+		err = ign(os.Rename(src, fmt.Sprintf("%s.%d", path, i)))
 	}
 	return err
 }
@@ -1127,8 +1179,10 @@ func wrapDataPathError(act, p string, err error) error {
 	if err == nil {
 		return nil
 	}
-	suf := scIf(os.IsPermission(err) || errors.Is(err, os.ErrPermission), "（请检查 "+p+" 的所有者与读写权限）", "")
-	return fmt.Errorf("%s: %w%s", act, err, suf)
+	if os.IsPermission(err) || errors.Is(err, os.ErrPermission) {
+		return fmt.Errorf("%s: %w（请检查 %s 的所有者与读写权限）", act, err, p)
+	}
+	return fmt.Errorf("%s: %w", act, err)
 }
 func normalizeDiskCheckIntervalSec(s int) int {
 	return scIf(s == disabledDiskCheckIntervalSec || s == 86400 || s == 2592000, s, defaultDiskCheckIntervalSec)
@@ -1166,9 +1220,198 @@ func verifyEmbeddedWebAssets() error {
 	}
 	return nil
 }
+
+const maxHiddenDisks = 128
+
+func normalizeHiddenDisks(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, min(len(raw), maxHiddenDisks))
+	out := make([]string, 0, min(len(raw), maxHiddenDisks))
+	for _, v := range raw {
+		cleaned := cleanAgentText(v, 128)
+		if cleaned == "" {
+			continue
+		}
+		if _, dup := seen[cleaned]; dup {
+			continue
+		}
+		seen[cleaned] = struct{}{}
+		out = append(out, cleaned)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.Sort(out)
+	if len(out) > maxHiddenDisks {
+		out = out[:maxHiddenDisks]
+	}
+	return out
+}
+
+func isASCIILetter(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func canonicalDiskMatchKey(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	// Windows drive letter or drive-qualified path (e.g. "Z:", "z:\", "C:\mount\", "c:/mount/").
+	if len(s) >= 2 && s[1] == ':' && isASCIILetter(s[0]) {
+		s = strings.ReplaceAll(s, "\\", "/")
+		drive := strings.ToLower(s[:2])
+		rest := s[2:]
+		if rest == "" {
+			return drive
+		}
+		cleaned := path.Clean("/" + rest)
+		if cleaned == "/" {
+			return drive
+		}
+		return drive + strings.ToLower(cleaned)
+	}
+	// Unix absolute path (e.g. "/mnt/nas/", "/mnt//nas", "/").
+	if strings.HasPrefix(s, "/") {
+		return path.Clean(s)
+	}
+	// Windows UNC path (e.g. "\\nas\share\").
+	if strings.HasPrefix(s, "\\\\") {
+		norm := strings.TrimLeft(strings.ReplaceAll(s, "\\", "/"), "/")
+		if norm == "" {
+			return "/"
+		}
+		return "//" + strings.ToLower(path.Clean(norm))
+	}
+	return s
+}
+
+func isPublicDiskHidden(name string, hidden []string) bool {
+	if len(hidden) == 0 {
+		return false
+	}
+	if slices.Contains(hidden, "*") {
+		return true
+	}
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return false
+	}
+	canon := canonicalDiskMatchKey(trimmed)
+	for _, h := range hidden {
+		ht := strings.TrimSpace(h)
+		if ht == "" {
+			continue
+		}
+		if trimmed == ht || (canon != "" && canon == canonicalDiskMatchKey(ht)) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSensitivePublicDiskModel(model, origName, origType string) bool {
+	m := strings.TrimSpace(model)
+	if m == "" {
+		return false
+	}
+	t := strings.TrimSpace(origType)
+	isRemote := strings.ContainsAny(origName, `/\:`) ||
+		strings.EqualFold(t, "Network") ||
+		strings.EqualFold(t, "Cloud") ||
+		strings.EqualFold(t, "FUSE") ||
+		t == "云盘"
+	if isRemote && strings.ContainsAny(m, `/\:`) {
+		return true
+	}
+	return strings.Contains(m, "://") ||
+		strings.Contains(m, `\\`) ||
+		strings.Contains(m, "//") ||
+		strings.Contains(m, ":/") ||
+		strings.HasPrefix(m, "/")
+}
+
+func publicDiskDeviceNeedsSanitize(d metrics.DiskDevice) bool {
+	return publicDiskTypeLabel(d.Type) != d.Type ||
+		strings.ContainsAny(d.Name, `/\:`) ||
+		isSensitivePublicDiskModel(d.Model, d.Name, d.Type)
+}
+
+func sanitizePublicDiskDevice(d metrics.DiskDevice, visIdx int, deep bool) metrics.DiskDevice {
+	origName, origType := d.Name, d.Type
+	if deep {
+		d.PowerOnHours = scClonePtr(d.PowerOnHours)
+		d.ReadBytes = scClonePtr(d.ReadBytes)
+		d.WriteBytes = scClonePtr(d.WriteBytes)
+	}
+	if isSensitivePublicDiskModel(d.Model, origName, origType) {
+		d.Model = ""
+	}
+	d.Type = publicDiskTypeLabel(origType)
+	if strings.ContainsAny(origName, `/\:`) {
+		if strings.TrimSpace(d.Model) != "" {
+			d.Name = ""
+		} else {
+			d.Name = fmt.Sprintf("Disk %d", visIdx+1)
+		}
+	}
+	return d
+}
+
+func publicDiskTypeRank(t string) (string, int) {
+	label := publicDiskTypeLabel(t)
+	if media := metrics.NormalizeDiskMediaType(label); media != "" {
+		switch media {
+		case "NVMe":
+			return "NVMe", 3
+		case "SSD":
+			return "SSD", 2
+		case "HDD":
+			return "HDD", 1
+		}
+	}
+	return strings.TrimSpace(label), 0
+}
+
+func computePublicDiskTypeFromDetails(details []metrics.DiskDevice) string {
+	bestMedia, bestRank := "", 0
+	fallback := ""
+	for _, d := range details {
+		label, rank := publicDiskTypeRank(d.Type)
+		if rank > bestRank {
+			bestMedia, bestRank = label, rank
+		} else if rank == 0 && fallback == "" && label != "" {
+			fallback = label
+		}
+	}
+	if bestMedia != "" {
+		return bestMedia
+	}
+	return fallback
+}
+
+func buildAnonymizedPublicDisk(total, used, free uint64) []metrics.DiskPartition {
+	if total == 0 {
+		return nil
+	}
+	pct := 100.0
+	if used < total {
+		pct = min(max(float64(used)/float64(total)*100, 0), 100)
+	}
+	return []metrics.DiskPartition{{
+		Total:       total,
+		Used:        used,
+		Free:        free,
+		UsedPercent: pct,
+	}}
+}
+
 func publicNodeView(view NodeView) NodeView { return scPublicNodeView(view, false) }
 func scPublicNodeView(v NodeView, shallow bool) NodeView {
-	v.ServerID, v.AlertEnabled, v.AgentUpdateSupported, v.ScopedTestIDs, v.DiskCheckIntervalSec = "", false, false, nil, 0
+	hidden := v.HiddenDisks
+	v.ServerID, v.AlertEnabled, v.AgentUpdateSupported, v.ScopedTestIDs, v.DiskCheckIntervalSec, v.HiddenDisks = "", false, false, nil, 0, nil
 	v.AgentUpdateMode, v.AgentUpdateState, v.AgentUpdateTargetVersion, v.AgentUpdateMessage = "", "", "", ""
 	if v.TrafficLimitBytes > 0 {
 		v.TrafficLimitType, v.TrafficResetDay = normalizeTrafficLimitType(v.TrafficLimitType), normalizeTrafficResetDay(v.TrafficResetDay)
@@ -1178,10 +1421,127 @@ func scPublicNodeView(v NodeView, shallow bool) NodeView {
 	v.Stats.PublicIPv4, v.Stats.PublicIPv6, v.Stats.DeployMode, v.Stats.AgentVersion = "", "", "", ""
 	v.Stats.AgentUpdateDisabled, v.Stats.AgentUpdateInsecure, v.Stats.AgentRemoteUpdate = false, false, false
 	v.DiskType, v.Stats.DiskType = publicDiskTypeLabel(v.DiskType), publicDiskTypeLabel(v.Stats.DiskType)
-	if !shallow || slices.ContainsFunc(v.Stats.DiskDetails, func(d metrics.DiskDevice) bool { return publicDiskTypeLabel(d.Type) != d.Type }) {
-		v.Stats.DiskDetails = scCloneSliceFn(v.Stats.DiskDetails, func(d *metrics.DiskDevice) {
-			d.PowerOnHours, d.ReadBytes, d.WriteBytes, d.Type = scClonePtr(d.PowerOnHours), scClonePtr(d.ReadBytes), scClonePtr(d.WriteBytes), publicDiskTypeLabel(d.Type)
-		})
+
+	origDetails := v.Stats.DiskDetails
+	origParts := v.Stats.Disk
+	hideAll := slices.Contains(hidden, "*")
+	if hideAll {
+		// Case A (wildcard "*"): hide all storage telemetry.
+		v.Stats.DiskDetails = nil
+		v.Stats.Disk = nil
+		v.Stats.DiskIO = metrics.DiskIO{}
+		if strings.TrimSpace(v.DiskType) == "" {
+			v.Stats.DiskType = ""
+		}
+	} else {
+		hiddenDetailCount := 0
+		needDetailCopy := !shallow
+		for _, d := range origDetails {
+			if isPublicDiskHidden(d.Name, hidden) {
+				hiddenDetailCount++
+				needDetailCopy = true
+			} else if !needDetailCopy && publicDiskDeviceNeedsSanitize(d) {
+				needDetailCopy = true
+			}
+		}
+		visibleCount := len(origDetails) - hiddenDetailCount
+		switch {
+		case len(origDetails) > 0 && visibleCount == 0:
+			// Case A (all DiskDetails hidden): hide all storage telemetry.
+			v.Stats.DiskDetails = nil
+			v.Stats.Disk = nil
+			v.Stats.DiskIO = metrics.DiskIO{}
+			if strings.TrimSpace(v.DiskType) == "" {
+				v.Stats.DiskType = ""
+			}
+		case len(origDetails) > 0 && hiddenDetailCount > 0:
+			// Case B (partial hiding on multi-disk node): keep sanitized visible DiskDetails and
+			// recompute anonymized aggregate Disk, DiskIO, and DiskType from visibleDetails.
+			visibleDetails := make([]metrics.DiskDevice, 0, visibleCount)
+			var visTotal, visUsed, visFree uint64
+			var hidUsed, hidFree uint64
+			var ioRead, ioWrite uint64
+			var ioReadPS, ioWritePS float64
+			for _, d := range origDetails {
+				if isPublicDiskHidden(d.Name, hidden) {
+					hidUsed = addUint64Saturating(hidUsed, d.Used)
+					hidFree = addUint64Saturating(hidFree, d.Free)
+					continue
+				}
+				sd := sanitizePublicDiskDevice(d, len(visibleDetails), !shallow)
+				visibleDetails = append(visibleDetails, sd)
+				visTotal = addUint64Saturating(visTotal, sd.Total)
+				visUsed = addUint64Saturating(visUsed, sd.Used)
+				visFree = addUint64Saturating(visFree, sd.Free)
+				if sd.ReadBytes != nil {
+					ioRead = addUint64Saturating(ioRead, *sd.ReadBytes)
+				}
+				if sd.WriteBytes != nil {
+					ioWrite = addUint64Saturating(ioWrite, *sd.WriteBytes)
+				}
+				if sd.ReadBytesPerSec > 0 && !math.IsNaN(sd.ReadBytesPerSec) && !math.IsInf(sd.ReadBytesPerSec, 0) {
+					ioReadPS += sd.ReadBytesPerSec
+				}
+				if sd.WriteBytesPerSec > 0 && !math.IsNaN(sd.WriteBytesPerSec) && !math.IsInf(sd.WriteBytesPerSec, 0) {
+					ioWritePS += sd.WriteBytesPerSec
+				}
+			}
+			v.Stats.DiskDetails = visibleDetails
+			aggTotal, aggUsed, aggFree := visTotal, visUsed, visFree
+			if visTotal > 0 && visUsed == 0 && visFree == 0 && hidUsed == 0 && hidFree == 0 {
+				var origPartUsed uint64
+				for _, part := range origParts {
+					if isPublicDiskHidden(part.Device, hidden) || isPublicDiskHidden(part.Mountpoint, hidden) {
+						continue
+					}
+					origPartUsed = addUint64Saturating(origPartUsed, part.Used)
+				}
+				if origPartUsed > 0 {
+					aggUsed = min(origPartUsed, visTotal)
+					aggFree = aggTotal - aggUsed
+				}
+			}
+			v.Stats.Disk = buildAnonymizedPublicDisk(aggTotal, aggUsed, aggFree)
+			v.Stats.DiskIO = metrics.DiskIO{
+				ReadBytes:        ioRead,
+				WriteBytes:       ioWrite,
+				ReadBytesPerSec:  ioReadPS,
+				WriteBytesPerSec: ioWritePS,
+			}
+			if strings.TrimSpace(v.DiskType) == "" {
+				v.Stats.DiskType = computePublicDiskTypeFromDetails(visibleDetails)
+			}
+		default:
+			// Case C (len(origDetails) == 0 or 0 DiskDetails hidden): sanitize DiskDetails and
+			// collapse non-hidden Disk partitions into at most one anonymized aggregate partition.
+			if len(origDetails) == 0 {
+				v.Stats.DiskDetails = nil
+			} else if needDetailCopy {
+				visibleDetails := make([]metrics.DiskDevice, 0, len(origDetails))
+				for _, d := range origDetails {
+					visibleDetails = append(visibleDetails, sanitizePublicDiskDevice(d, len(visibleDetails), !shallow))
+				}
+				v.Stats.DiskDetails = visibleDetails
+			}
+			var aggTotal, aggUsed, aggFree uint64
+			keptParts := 0
+			for _, part := range origParts {
+				if isPublicDiskHidden(part.Device, hidden) || isPublicDiskHidden(part.Mountpoint, hidden) {
+					continue
+				}
+				keptParts++
+				aggTotal = addUint64Saturating(aggTotal, part.Total)
+				aggUsed = addUint64Saturating(aggUsed, part.Used)
+				aggFree = addUint64Saturating(aggFree, part.Free)
+			}
+			v.Stats.Disk = buildAnonymizedPublicDisk(aggTotal, aggUsed, aggFree)
+			if len(origDetails) == 0 && len(origParts) > 0 && keptParts == 0 {
+				v.Stats.DiskIO = metrics.DiskIO{}
+				if strings.TrimSpace(v.DiskType) == "" {
+					v.Stats.DiskType = ""
+				}
+			}
+		}
 	}
 	if len(v.Stats.NetworkTests) > 0 {
 		v.Stats.NetworkTests = scCloneSliceFn(v.Stats.NetworkTests, func(nt *metrics.NetworkTestResult) {
@@ -1192,17 +1552,21 @@ func scPublicNodeView(v NodeView, shallow bool) NodeView {
 	scWhen(metrics.IsPhysicalHostMarker(v.Virtualization), func() { v.Virtualization, v.Stats.Virtualization = "", "" })
 	return v
 }
-func (s *Store) bumpExpiryConfigGen() { scWhen(s != nil, func() { s.expiryConfigGen.Add(1) }) }
-func (s *Store) ProbesOverviewGen() uint64 {
-	return scG(s, func(x *Store) uint64 { return x.probesOverviewGen.Load() })
-}
-func (s *Store) bumpProbesOverviewGen() { scWhen(s != nil, func() { s.probesOverviewGen.Add(1) }) }
-func scG[T any](s *Store, f func(*Store) T) T {
-	var zero T
-	if s == nil {
-		return zero
+func (s *Store) bumpExpiryConfigGen() {
+	if s != nil {
+		s.expiryConfigGen.Add(1)
 	}
-	return f(s)
+}
+func (s *Store) ProbesOverviewGen() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.probesOverviewGen.Load()
+}
+func (s *Store) bumpProbesOverviewGen() {
+	if s != nil {
+		s.probesOverviewGen.Add(1)
+	}
 }
 func restartServerSelfWithRollback() error {
 	err := serverRestartSelf()
@@ -1266,7 +1630,7 @@ func runServer(ctx context.Context, cfg Config, restartRequested *atomic.Bool) e
 		settings = scDo(&err, func() (Settings, error) { return mergeSettings(persisted.Settings, settings) })
 	})
 	persisted = applyPersistedDataDefaults(persisted)
-	persisted.Settings, persisted.PendingHistoryDeletes, cfg.JWTSecret = settings, slices.Clone(persisted.PendingHistoryDeletes), scDefaultedTrim(settings.AuthToken, scTrim(cfg.JWTSecret))
+	persisted.Settings, persisted.PendingHistoryDeletes, cfg.JWTSecret = settings, slices.Clone(persisted.PendingHistoryDeletes), scDefaultedTrim(settings.AuthToken, strings.TrimSpace(cfg.JWTSecret))
 	scDoE(&err, func() error { return ensureServerIDsForProfiles(persisted.Profiles, persisted.Nodes) })
 	scDoE(&err, func() error {
 		return wrapDataPathError("写入持久化数据失败", dataPath, savePersistedData(dataPath, persisted))
@@ -1281,7 +1645,7 @@ func runServer(ctx context.Context, cfg Config, restartRequested *atomic.Bool) e
 		scWhen(historyManagerCloseHook != nil, func() { historyManagerCloseHook() })
 		scLogErr("关闭历史存储失败: %v", hm.Close())
 	}()
-	commit, version := scTrim(cfg.Commit), cmp.Or(scTrim(cfg.Version), "dev")
+	commit, version := strings.TrimSpace(cfg.Commit), cmp.Or(strings.TrimSpace(cfg.Version), "dev")
 	store := &Store{
 		nodes: persisted.Nodes, profiles: persisted.Profiles, settings: settings, buildVersion: version, buildCommit: scIf(commit == "none", "", commit[:min(len(commit), 7)]),
 		dataPath: dataPath, persistInterval: 10 * time.Second, alerted: persisted.Alerted, offlineSessions: persisted.OfflineSessions,
@@ -1303,7 +1667,7 @@ func runServer(ctx context.Context, cfg Config, restartRequested *atomic.Bool) e
 			store.stateDB = sdb
 		}
 	}
-	hub, statusMon, splitMode, trusted := &Hub{clients: map[*websocket.Conn]*hubClient{}}, newSystemStatusMonitor(), scTrim(cfg.PublicAddr) != "" && cfg.PublicAddr != cfg.Addr, cfg.TrustedProxyHeaders
+	hub, statusMon, splitMode, trusted := &Hub{clients: map[*websocket.Conn]*hubClient{}}, newSystemStatusMonitor(), strings.TrimSpace(cfg.PublicAddr) != "" && strings.TrimSpace(cfg.PublicAddr) != strings.TrimSpace(cfg.Addr), cfg.TrustedProxyHeaders
 	agentAPI, sysUpd := newAgentAPI(store, hub), &systemUpdateManager{client: updater.NewClient(updater.DefaultRepo, updater.KindServer, version)}
 	webRoot := scDo(&err, func() (fs.FS, error) { return fs.Sub(webFS, "web") })
 	if err != nil {
@@ -1410,7 +1774,7 @@ func runServer(ctx context.Context, cfg Config, restartRequested *atomic.Bool) e
 	} else {
 		log.Printf("监听: %s", cfg.Addr)
 	}
-	if bootPass := scTrim(settings.BootstrapAdminPass); bootPass != "" {
+	if bootPass := strings.TrimSpace(settings.BootstrapAdminPass); bootPass != "" {
 		printBootstrapCredentialsBanner(os.Stdout, settings.AdminPath, settings.AdminUser, bootPass)
 		log.Print("初始管理员凭据已输出至标准输出（首次登录或修改密码后不再显示）")
 		if !loaded {
@@ -1477,11 +1841,22 @@ func (t *tickRunner) runOnce(store *Store, hub *Hub, now time.Time) {
 	push(aAct > 0, res.adminHash, &t.scLastAdminHash, &t.scHasAdminHash, &t.lastAdminBroadcastAt, res.adminBuf, adminVariant, res.tokenSalt)
 	push(pAct > 0, res.publicHash, &t.scLastPublicHash, &t.scHasPublicHash, &t.lastPublicBroadcastAt, res.publicBuf, publicVariantBalanced, "")
 	store.scPersistIf(res.needReconcile && store.reconcileProfiles(now))
+	if store.HasPendingPersist() {
+		retryEvery := max(store.persistInterval, time.Second)
+		if t.lastPersistRetry.IsZero() || now.Sub(t.lastPersistRetry) >= retryEvery {
+			t.lastPersistRetry = now
+			if err := store.RetryPendingPersist(); err != nil {
+				log.Printf("重试待落盘数据失败: %v", err)
+			}
+		}
+	} else {
+		t.lastPersistRetry = time.Time{}
+	}
 	if !res.graceElapsed {
 		return
 	}
 	scWhen(res.needOffline, func() { store.ReconcileOfflineTracker(now) })
-	if res.needAlerts {
+	if res.needAlerts && t.alertDeliveryBusy.CompareAndSwap(false, true) {
 		targets, offEv, recEv, skipEv := store.CollectAlertEvents(now)
 		title, fresh := normalizeSiteTitle(targets.SiteTitle), [2]int{}
 		logList := func(evs []AlertEvent, idx int, kind, tsLbl, extra string) {
@@ -1498,8 +1873,9 @@ func (t *tickRunner) runOnce(store *Store, hub *Hub, now time.Time) {
 		scWhen(len(targets.Channels) == 0 && fresh[0]+fresh[1] > 0, func() {
 			reportLogger.Printf("[%s] 告警未发送：没有可用的通知渠道（离线 %d 个节点，恢复 %d 个节点）", title, fresh[0], fresh[1])
 		})
-		scWhen(len(offEv) > 0 || len(recEv) > 0, func() {
+		if len(offEv) > 0 || len(recEv) > 0 {
 			scGoRecovered(&store.alertDeliveryWG, "告警投递", func() {
+				defer t.alertDeliveryBusy.Store(false)
 				if len(targets.Channels) == 0 {
 					store.RecordAlertDelivery(offEv, nil, true)
 					store.RecordAlertDelivery(recEv, nil, false)
@@ -1514,22 +1890,29 @@ func (t *tickRunner) runOnce(store *Store, hub *Hub, now time.Time) {
 					}
 				})
 			})
-		})
+		} else {
+			t.alertDeliveryBusy.Store(false)
+		}
 	}
-	if !res.needRules {
+	if !res.needRules || !t.ruleDeliveryBusy.CompareAndSwap(false, true) {
 		return
 	}
 	if gen := store.expiryConfigGen.Load(); gen != t.lastExpiryConfigGen {
-		t.lastExpiryScan, t.lastExpiryConfigGen = time.Time{}, gen
+		t.lastExpiryScan, t.lastTrafficEval, t.lastExpiryConfigGen = time.Time{}, time.Time{}, gen
 	}
 	cad := RuleEvalCadence{ExpiryScan: t.expiryScanDue(now), TrafficScan: t.trafficEvalDue(now)}
 	batches := store.CollectRuleEvents(now, cad)
 	scSetIf(cad.ExpiryScan, &t.lastExpiryScan, now)
 	scSetIf(cad.TrafficScan, &t.lastTrafficEval, now)
-	scWhen(len(batches) > 0, func() {
+	if len(batches) > 0 {
 		logRuleNoticeEvents(batches)
-		scGoRecovered(&store.alertDeliveryWG, "规则告警投递", func() { deliverRuleBatches(store, batches) })
-	})
+		scGoRecovered(&store.alertDeliveryWG, "规则告警投递", func() {
+			defer t.ruleDeliveryBusy.Store(false)
+			deliverRuleBatches(store, batches)
+		})
+	} else {
+		t.ruleDeliveryBusy.Store(false)
+	}
 }
 func withGzip(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1564,7 +1947,7 @@ func acceptsGzip(r *http.Request) bool {
 		var part string
 		part, ae, _ = strings.Cut(ae, ",")
 		enc, params, has := strings.Cut(part, ";")
-		if !strings.EqualFold(scTrim(enc), "gzip") {
+		if !strings.EqualFold(strings.TrimSpace(enc), "gzip") {
 			continue
 		}
 		if !has {
@@ -1575,8 +1958,8 @@ func acceptsGzip(r *http.Request) bool {
 			var p string
 			p, params, _ = strings.Cut(params, ";")
 			k, v, ok := strings.Cut(p, "=")
-			if ok && strings.EqualFold(scTrim(k), "q") {
-				if q, err := strconv.ParseFloat(scTrim(v), 64); err == nil && q <= 0 {
+			if ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				if q, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && q <= 0 {
 					rejected = true
 					break
 				}
@@ -1592,7 +1975,9 @@ func (g *gzipResponseWriter) Unwrap() http.ResponseWriter { return g.ResponseWri
 func (g *gzipResponseWriter) WriteHeader(s int) {
 	if !g.decided {
 		g.status = s
-		scWhen(s < 200 || s == http.StatusNoContent || s == http.StatusNotModified || g.Header().Get("Content-Length") != "", func() { g.decide(false) })
+		if s < 200 || s == http.StatusNoContent || s == http.StatusNotModified || g.Header().Get("Content-Length") != "" {
+			g.decide(false)
+		}
 	}
 }
 func (g *gzipResponseWriter) decide(finishing bool) {
@@ -1610,7 +1995,8 @@ func (g *gzipResponseWriter) decide(finishing bool) {
 		}
 		if !small {
 			ct, _, _ := strings.Cut(h.Get("Content-Type"), ";")
-			if slices.Contains([]string{"text/html", "text/css", "text/javascript", "application/javascript", "application/json", "image/svg+xml"}, scLow(ct)) {
+			switch scLow(ct) {
+			case "text/html", "text/css", "text/javascript", "application/javascript", "application/json", "image/svg+xml":
 				g.gz, g.on = gzipWriterPool.Get().(*gzip.Writer), true
 				g.gz.Reset(g.ResponseWriter)
 				h["Content-Encoding"] = scGzipContentEncoding
@@ -1628,14 +2014,27 @@ func (g *gzipResponseWriter) decide(finishing bool) {
 }
 func (g *gzipResponseWriter) Write(p []byte) (int, error) {
 	if g.decided {
-		return scIf[io.Writer](g.on, g.gz, g.ResponseWriter).Write(p)
+		if g.on {
+			return g.gz.Write(p)
+		}
+		return g.ResponseWriter.Write(p)
 	}
 	g.buf = append(g.buf, p...)
-	scWhen(len(g.buf) >= 4096, func() { g.decide(false) })
+	if len(g.buf) >= 4096 {
+		g.decide(false)
+	}
 	return len(p), nil
 }
 func isBcryptHash(v string) bool {
-	return slices.Contains([]string{"$2a$", "$2b$", "$2y$"}, v[:min(len(v), 4)])
+	if len(v) < 4 {
+		return false
+	}
+	switch v[:4] {
+	case "$2a$", "$2b$", "$2y$":
+		return true
+	default:
+		return false
+	}
 }
 func hashPassword(p string) (string, error) {
 	h, err := bcrypt.GenerateFromPassword([]byte(p), bcrypt.DefaultCost)
@@ -1657,15 +2056,160 @@ func (s *Store) clearNodeDiskDetailsLocked(nodeID string) {
 		s.persistDirtyGen++
 	}
 }
+func samePtr[T comparable](a, b *T) bool {
+	if (a == nil) != (b == nil) {
+		return false
+	}
+	return a == nil || *a == *b
+}
+
+func sameDiskDevice(a, b metrics.DiskDevice) bool {
+	return a.Name == b.Name &&
+		a.Model == b.Model &&
+		a.Type == b.Type &&
+		a.System == b.System &&
+		a.Total == b.Total &&
+		a.Used == b.Used &&
+		a.Free == b.Free &&
+		a.UsedPercent == b.UsedPercent &&
+		samePtr(a.PowerOnHours, b.PowerOnHours) &&
+		samePtr(a.ReadBytes, b.ReadBytes) &&
+		samePtr(a.WriteBytes, b.WriteBytes) &&
+		a.ReadBytesPerSec == b.ReadBytesPerSec &&
+		a.WriteBytesPerSec == b.WriteBytesPerSec
+}
+
+func sameGPUInfo(prev, inc metrics.GPUInfo, incStatic bool) bool {
+	if prev.Index != inc.Index ||
+		prev.UtilizationPercent != inc.UtilizationPercent ||
+		!samePtr(prev.Engine3DPercent, inc.Engine3DPercent) ||
+		!samePtr(prev.EngineCopyPercent, inc.EngineCopyPercent) ||
+		!samePtr(prev.EngineVideoEncodePercent, inc.EngineVideoEncodePercent) ||
+		!samePtr(prev.EngineVideoDecodePercent, inc.EngineVideoDecodePercent) ||
+		prev.MemoryTotal != inc.MemoryTotal ||
+		prev.MemoryUsed != inc.MemoryUsed ||
+		prev.MemoryFree != inc.MemoryFree ||
+		prev.MemoryUsedPercent != inc.MemoryUsedPercent ||
+		prev.SharedMemoryUsed != inc.SharedMemoryUsed ||
+		prev.TemperatureC != inc.TemperatureC ||
+		prev.PowerW != inc.PowerW {
+		return false
+	}
+	if incStatic {
+		return prev.ID == inc.ID &&
+			prev.Name == inc.Name &&
+			prev.Vendor == inc.Vendor &&
+			prev.DriverVersion == inc.DriverVersion &&
+			prev.DriverDate == inc.DriverDate &&
+			prev.DirectXVersion == inc.DirectXVersion &&
+			prev.SharedMemoryTotal == inc.SharedMemoryTotal
+	}
+	return (inc.ID == "" || prev.ID == inc.ID) &&
+		(inc.Name == "" || prev.Name == inc.Name) &&
+		(inc.Vendor == "" || prev.Vendor == inc.Vendor) &&
+		(inc.DriverVersion == "" || prev.DriverVersion == inc.DriverVersion) &&
+		(inc.DriverDate == "" || prev.DriverDate == inc.DriverDate) &&
+		(inc.DirectXVersion == "" || prev.DirectXVersion == inc.DirectXVersion) &&
+		(inc.SharedMemoryTotal == 0 || prev.SharedMemoryTotal == inc.SharedMemoryTotal)
+}
+
+func sameNetworkTestResult(a, b metrics.NetworkTestResult) bool {
+	return a.Name == b.Name &&
+		a.Type == b.Type &&
+		a.Host == b.Host &&
+		a.Port == b.Port &&
+		a.Status == b.Status &&
+		a.Error == b.Error &&
+		a.CheckedAt == b.CheckedAt &&
+		a.PacketLoss == b.PacketLoss &&
+		samePtr(a.LatencyMs, b.LatencyMs)
+}
+
+func isDuplicateNodeStatsPacket(prev, inc metrics.NodeStats) bool {
+	if prev.NodeID == "" || inc.Timestamp <= 0 || prev.Timestamp != inc.Timestamp {
+		return false
+	}
+	if prev.NodeName != inc.NodeName ||
+		prev.Hostname != inc.Hostname ||
+		prev.PublicIPv4 != inc.PublicIPv4 ||
+		prev.PublicIPv6 != inc.PublicIPv6 ||
+		prev.DeployMode != inc.DeployMode ||
+		prev.AgentVersion != inc.AgentVersion ||
+		prev.AgentUpdateDisabled != inc.AgentUpdateDisabled ||
+		prev.AgentUpdateInsecure != inc.AgentUpdateInsecure ||
+		prev.AgentRemoteUpdate != inc.AgentRemoteUpdate ||
+		prev.UptimeSec != inc.UptimeSec ||
+		prev.NetSpeedMbps != inc.NetSpeedMbps ||
+		prev.CPU.UsagePercent != inc.CPU.UsagePercent ||
+		prev.CPU.Load1 != inc.CPU.Load1 ||
+		prev.CPU.Load5 != inc.CPU.Load5 ||
+		prev.CPU.Load15 != inc.CPU.Load15 ||
+		prev.Memory != inc.Memory ||
+		prev.DiskIO != inc.DiskIO ||
+		prev.Network != inc.Network ||
+		prev.ProcessCount != inc.ProcessCount ||
+		prev.TCPConns != inc.TCPConns ||
+		prev.UDPConns != inc.UDPConns {
+		return false
+	}
+	if inc.StaticInfo {
+		if !prev.StaticInfo ||
+			prev.StaticUpdatedAt != inc.StaticUpdatedAt ||
+			prev.OS != inc.OS ||
+			prev.Arch != inc.Arch ||
+			prev.Virtualization != inc.Virtualization ||
+			prev.CPU.Model != inc.CPU.Model ||
+			prev.CPU.Cores != inc.CPU.Cores ||
+			(strings.TrimSpace(inc.DiskType) != "" && prev.DiskType != inc.DiskType) {
+			return false
+		}
+	} else {
+		if (strings.TrimSpace(inc.Virtualization) != "" && prev.Virtualization != inc.Virtualization) ||
+			(strings.TrimSpace(inc.DiskType) != "" && prev.DiskType != inc.DiskType) {
+			return false
+		}
+	}
+	if !slices.Equal(prev.Disk, inc.Disk) {
+		return false
+	}
+	if inc.DiskDetailsCollected {
+		if !prev.DiskDetailsCollected || inc.DiskDetailsUpdatedAt != prev.DiskDetailsUpdatedAt {
+			return false
+		}
+		if len(inc.DiskDetails) > 0 && !slices.EqualFunc(prev.DiskDetails, inc.DiskDetails, sameDiskDevice) {
+			return false
+		}
+	}
+	if inc.GPUCollected || len(inc.GPU) > 0 {
+		if !prev.GPUCollected && inc.GPUCollected {
+			return false
+		}
+		if len(prev.GPU) != len(inc.GPU) {
+			return false
+		}
+		for i := range inc.GPU {
+			if !sameGPUInfo(prev.GPU[i], inc.GPU[i], inc.StaticInfo) {
+				return false
+			}
+		}
+	}
+	if (inc.NetworkTestsChanged || len(inc.NetworkTests) > 0) &&
+		!slices.EqualFunc(prev.NetworkTests, inc.NetworkTests, sameNetworkTestResult) {
+		return false
+	}
+	return true
+}
+
 func (s *Store) updateNodeStats(stats metrics.NodeStats) (bool, *offlineRecoveryCandidate, error) {
 	var persist, updateReconciled bool
 	var recovery *offlineRecoveryCandidate
+	var reconciledUpdateID, reconciledVersion, reconciledMessage string
 	now := time.Now()
 	s.mu.Lock()
 	prev, existed := s.nodes[stats.NodeID]
 	var newServerID string
 	diskDetailsDisabled := false
-	if p := s.profiles[stats.NodeID]; p == nil || scTrim(p.ServerID) == "" {
+	if p := s.profiles[stats.NodeID]; p == nil || strings.TrimSpace(p.ServerID) == "" {
 		if p != nil && normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec) == disabledDiskCheckIntervalSec {
 			diskDetailsDisabled = true
 		}
@@ -1681,32 +2225,58 @@ func (s *Store) updateNodeStats(stats metrics.NodeStats) (bool, *offlineRecovery
 	if diskDetailsDisabled {
 		stats.DiskDetails, stats.DiskDetailsCollected, stats.DiskDetailsUpdatedAt = nil, false, 0
 	}
-	accept := scTrim(prev.Stats.NodeID) == "" || prev.Stats.Timestamp <= 0 || stats.Timestamp <= 0 || stats.Timestamp >= prev.Stats.Timestamp || prev.Stats.Timestamp-stats.Timestamp > 30 || (!prev.LastSeen.IsZero() && now.Sub(prev.LastSeen) >= 15*time.Second)
+	if existed && newServerID == "" && !prev.LastSeen.IsZero() && now.Sub(prev.LastSeen) < 15*time.Second && isDuplicateNodeStatsPacket(prev.Stats, stats) {
+		if sess, ok := s.offlineSessions[stats.NodeID]; ok && sess.StartedAt > 0 {
+			recovery = &offlineRecoveryCandidate{stats.NodeID, sess.StartedAt, now.UTC()}
+		}
+		s.mu.Unlock()
+		return false, recovery, nil
+	}
+	elapsedSec := uint64(max(int64(now.Sub(prev.LastSeen).Seconds()), 0))
+	stalePreReboot := existed &&
+		prev.Stats.Timestamp > 0 && stats.Timestamp > 0 &&
+		stats.Timestamp < prev.Stats.Timestamp &&
+		prev.Stats.UptimeSec > 0 &&
+		stats.UptimeSec > prev.Stats.UptimeSec &&
+		stats.UptimeSec-prev.Stats.UptimeSec > elapsedSec+60
+	accept := !stalePreReboot && (strings.TrimSpace(prev.Stats.NodeID) == "" || prev.Stats.Timestamp <= 0 || stats.Timestamp <= 0 || stats.Timestamp >= prev.Stats.Timestamp || prev.Stats.Timestamp-stats.Timestamp > 30 || (!prev.LastSeen.IsZero() && now.Sub(prev.LastSeen) >= 15*time.Second))
 	storedStats, mergedStats := prev.Stats, metrics.NodeStats{}
 	if accept {
 		mergedStats = mergeNodeStatsStaticInfo(prev.Stats, stats)
 		storedStats = mergedStats
 		storedStats.Disk = slices.Clone(mergedStats.Disk)
-		scWhen(mergedStats.StaticInfo && mergedStats.GPUCollected && len(mergedStats.GPU) > 0, func() { storedStats.GPU = cloneGPUInfos(mergedStats.GPU) })
+		if mergedStats.StaticInfo && mergedStats.GPUCollected && len(mergedStats.GPU) > 0 {
+			storedStats.GPU = cloneGPUInfos(mergedStats.GPU)
+		}
 		if !mergedStats.NetworkTestsChanged && len(mergedStats.NetworkTests) == 0 && len(prev.Stats.NetworkTests) > 0 {
 			storedStats.NetworkTests = prev.Stats.NetworkTests
 		} else {
 			storedStats.NetworkTests = scCloneSliceFn(mergedStats.NetworkTests, func(x *metrics.NetworkTestResult) { x.LatencyMs = scClonePtr(x.LatencyMs) })
 		}
-	} else if stats.DiskDetailsCollected && len(stats.DiskDetails) > 0 && stats.DiskDetailsUpdatedAt >= storedStats.DiskDetailsUpdatedAt {
-		storedStats.DiskDetails, storedStats.DiskDetailsCollected, storedStats.DiskDetailsUpdatedAt, storedStats.DiskType = cloneDiskDevices(stats.DiskDetails), true, stats.DiskDetailsUpdatedAt, cmp.Or(scTrim(storedStats.DiskType), stats.DiskType)
+	} else if !stalePreReboot && stats.DiskDetailsCollected && len(stats.DiskDetails) > 0 && stats.DiskDetailsUpdatedAt >= storedStats.DiskDetailsUpdatedAt {
+		storedStats.DiskDetails, storedStats.DiskDetailsCollected, storedStats.DiskDetailsUpdatedAt, storedStats.DiskType = cloneDiskDevices(stats.DiskDetails), true, stats.DiskDetailsUpdatedAt, cmp.Or(strings.TrimSpace(storedStats.DiskType), stats.DiskType)
 	}
 	if diskDetailsDisabled {
 		storedStats.DiskDetails, storedStats.DiskDetailsCollected, storedStats.DiskDetailsUpdatedAt = nil, false, 0
 	}
-	s.nodes[stats.NodeID] = NodeState{storedStats, now, scIf(prev.FirstSeen.IsZero(), now, prev.FirstSeen)}
-	scWhen(!existed, s.bumpProbesOverviewGen)
+	firstSeen := prev.FirstSeen
+	if firstSeen.IsZero() {
+		firstSeen = now
+	}
+	s.nodes[stats.NodeID] = NodeState{storedStats, now, firstSeen}
+	if !existed {
+		s.bumpProbesOverviewGen()
+	}
 	p := s.profiles[stats.NodeID]
 	if p == nil || p.AlertEnabled == nil || p.DiskCheckIntervalSec != normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec) || (len(p.Groups) == 0 && (p.Group != "" || len(p.Tags) > 0)) || (len(p.Groups) > 0 && p.Group == "" && len(p.Tags) == 0) {
 		p = s.ensureProfileLocked(stats.NodeID)
 	}
-	scWhen(newServerID != "", func() { p.ServerID, persist = newServerID, true })
-	scWhen(p.TestIntervalSec == 0, func() { p.TestIntervalSec, persist = defaultTestIntervalSec, true })
+	if newServerID != "" {
+		p.ServerID, persist = newServerID, true
+	}
+	if p.TestIntervalSec == 0 {
+		p.TestIntervalSec, persist = defaultTestIntervalSec, true
+	}
 	if n := normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec); p.DiskCheckIntervalSec != n {
 		p.DiskCheckIntervalSec, persist = n, true
 	}
@@ -1719,13 +2289,37 @@ func (s *Store) updateNodeStats(stats metrics.NodeStats) (bool, *offlineRecovery
 		persist = persist || reset
 	}
 	reconciledUpd := false
+	curAgentVer := strings.TrimSpace(storedStats.AgentVersion)
 	if p.AgentUpdate != nil {
-		cur, target := scTrim(storedStats.AgentVersion), scDefaultedTrim(p.AgentUpdateTargetVersion, scTrim(p.AgentUpdate.Version))
-		if cur != "" && target != "" && updater.VersionsEqual(cur, target) {
-			p.AgentUpdate, p.AgentUpdateState, p.AgentUpdateTargetVersion, p.AgentUpdateMessage, p.AgentUpdateLeaseUntil, p.AgentUpdateReportedAt, reconciledUpd = nil, agentUpdateStateSucceeded, target, "节点已上报目标版本，服务端已自动完成更新任务收口", 0, now.Unix(), true
+		target := scDefaultedTrim(p.AgentUpdateTargetVersion, strings.TrimSpace(p.AgentUpdate.Version))
+		if curAgentVer != "" && target != "" && updater.VersionCurrentOrNewer(curAgentVer, target) {
+			reconciledUpdateID = strings.TrimSpace(p.AgentUpdate.ID)
+			reconciledVersion = curAgentVer
+			reconciledMessage = agentUpdateAutoReconcileMessage
+			p.AgentUpdate, p.AgentUpdateState, p.AgentUpdateTargetVersion, p.AgentUpdateMessage, p.AgentUpdateLeaseUntil, p.AgentUpdateReportedAt, reconciledUpd = nil, agentUpdateStateSucceeded, curAgentVer, agentUpdateAutoReconcileMessage, 0, now.Unix(), true
+		}
+	} else if curAgentVer != "" {
+		switch AgentUpdateState(scLow(string(p.AgentUpdateState))) {
+		case agentUpdateStateFailed:
+			target := cmp.Or(strings.TrimSpace(p.AgentUpdateTargetVersion), strings.TrimSpace(s.buildVersion))
+			if target != "" && updater.VersionCurrentOrNewer(curAgentVer, target) {
+				if updater.HasVersionUpdate(curAgentVer, s.buildVersion) {
+					p.AgentUpdateState, p.AgentUpdateTargetVersion, p.AgentUpdateMessage, p.AgentUpdateLeaseUntil, p.AgentUpdateReportedAt = "", "", "", 0, 0
+				} else {
+					p.AgentUpdateState, p.AgentUpdateTargetVersion, p.AgentUpdateMessage, p.AgentUpdateLeaseUntil, p.AgentUpdateReportedAt = agentUpdateStateSucceeded, curAgentVer, agentUpdateAutoReconcileMessage, 0, now.Unix()
+				}
+				reconciledUpd = true
+			}
+		case agentUpdateStateSucceeded:
+			if (strings.TrimSpace(p.AgentUpdateTargetVersion) != "" && updater.HasVersionUpdate(p.AgentUpdateTargetVersion, curAgentVer)) || updater.HasVersionUpdate(curAgentVer, s.buildVersion) {
+				p.AgentUpdateState, p.AgentUpdateTargetVersion, p.AgentUpdateMessage, p.AgentUpdateLeaseUntil, p.AgentUpdateReportedAt, reconciledUpd = "", "", "", 0, 0, true
+			}
+		default:
 		}
 	}
-	scWhen(reconciledUpd || expireStaleAgentUpdateLocked(p, now), func() { persist, updateReconciled = true, true })
+	if reconciledUpd || expireStaleAgentUpdateLocked(p, now) {
+		persist, updateReconciled = true, true
+	}
 	p.UpdatedAt = now.Unix()
 	if sess, ok := s.offlineSessions[stats.NodeID]; ok && sess.StartedAt > 0 {
 		recovery = &offlineRecoveryCandidate{stats.NodeID, sess.StartedAt, now.UTC()}
@@ -1733,29 +2327,32 @@ func (s *Store) updateNodeStats(stats metrics.NodeStats) (bool, *offlineRecovery
 	s.persistDirtyGen++
 	periodic, hm := !persist && s.shouldPersistLocked(now), s.historyManager
 	s.mu.Unlock()
+	if reconciledUpdateID != "" {
+		s.recordAgentUpdateDedup(stats.NodeID, reconciledUpdateID, agentUpdateStateSucceeded, reconciledVersion, reconciledMessage, now.Unix())
+	}
 	if persist {
 		s.persistLogged()
 	} else if periodic {
 		s.schedulePeriodicPersist()
 	}
 	if accept && hm != nil {
-		scWhen(len(storedStats.NetworkTests) > 0 && mergedStats.NetworkTestsChanged, func() {
+		if len(storedStats.NetworkTests) > 0 && mergedStats.NetworkTestsChanged {
 			scLogErr("写入 network TSDB 失败: %v", hm.AppendNetworkBatch(mergedStats.NodeID, mergedStats.NetworkTests, now))
-		})
+		}
 		scLogErr("写入资源 TSDB 失败: %v", hm.ObserveResource(mergedStats.NodeID, mergedStats, now))
 	}
 	return updateReconciled, recovery, nil
 }
 func mergeNodeStatsStaticInfo(cur, inc metrics.NodeStats) metrics.NodeStats {
-	if scTrim(cur.NodeID) == "" {
+	if strings.TrimSpace(cur.NodeID) == "" {
 		inc.DiskDetails = cloneDiskDevices(inc.DiskDetails)
 		return inc
 	}
 	if !inc.StaticInfo {
 		inc.OS, inc.Arch, inc.StaticInfo, inc.StaticUpdatedAt, inc.CPU.Model, inc.CPU.Cores = cur.OS, cur.Arch, cur.StaticInfo, cur.StaticUpdatedAt, cur.CPU.Model, cur.CPU.Cores
-		inc.Virtualization, inc.DiskType, inc.GPU = scIf(scTrim(inc.Virtualization) == "", cur.Virtualization, inc.Virtualization), scIf(scTrim(inc.DiskType) == "", cur.DiskType, inc.DiskType), mergeGPUStaticInfo(cur.GPU, inc.GPU, inc.GPUCollected)
+		inc.Virtualization, inc.DiskType, inc.GPU = scIf(strings.TrimSpace(inc.Virtualization) == "", cur.Virtualization, inc.Virtualization), scIf(strings.TrimSpace(inc.DiskType) == "", cur.DiskType, inc.DiskType), mergeGPUStaticInfo(cur.GPU, inc.GPU, inc.GPUCollected)
 	} else {
-		scSetIf(scTrim(inc.DiskType) == "" && scTrim(cur.DiskType) != "", &inc.DiskType, cur.DiskType)
+		scSetIf(strings.TrimSpace(inc.DiskType) == "" && strings.TrimSpace(cur.DiskType) != "", &inc.DiskType, cur.DiskType)
 		scWhen(!inc.GPUCollected && len(inc.GPU) == 0 && len(cur.GPU) > 0, func() { inc.GPU = cloneGPUInfos(cur.GPU) })
 	}
 	if !inc.DiskDetailsCollected && (len(cur.DiskDetails) > 0 || cur.DiskDetailsCollected) {
@@ -1769,15 +2366,20 @@ func mergeNodeStatsStaticInfo(cur, inc metrics.NodeStats) metrics.NodeStats {
 }
 func mergeGPUStaticInfo(cur, inc []metrics.GPUInfo, collected bool) []metrics.GPUInfo {
 	if len(inc) == 0 {
-		return scIf(collected, []metrics.GPUInfo(nil), cloneGPUInfos(cur))
+		if collected {
+			return nil
+		}
+		return cloneGPUInfos(cur)
 	}
 	byID, byIdx := scIndexStr(cur, func(g metrics.GPUInfo) string { return g.ID }), scIndexBy(cur, func(g metrics.GPUInfo) int { return g.Index })
 	return scCloneSliceFn(inc, func(g *metrics.GPUInfo) {
-		prev, ok := byID[scTrim(g.ID)]
-		scWhen(!ok, func() { prev, ok = byIdx[g.Index] })
-		scWhen(ok, func() {
+		prev, ok := byID[strings.TrimSpace(g.ID)]
+		if !ok {
+			prev, ok = byIdx[g.Index]
+		}
+		if ok {
 			g.ID, g.Name, g.Vendor, g.DriverVersion, g.DriverDate, g.DirectXVersion, g.SharedMemoryTotal = cmp.Or(g.ID, prev.ID), cmp.Or(g.Name, prev.Name), cmp.Or(g.Vendor, prev.Vendor), cmp.Or(g.DriverVersion, prev.DriverVersion), cmp.Or(g.DriverDate, prev.DriverDate), cmp.Or(g.DirectXVersion, prev.DirectXVersion), cmp.Or(g.SharedMemoryTotal, prev.SharedMemoryTotal)
-		})
+		}
 		g.Engine3DPercent, g.EngineCopyPercent, g.EngineVideoEncodePercent, g.EngineVideoDecodePercent = scClonePtr(g.Engine3DPercent), scClonePtr(g.EngineCopyPercent), scClonePtr(g.EngineVideoEncodePercent), scClonePtr(g.EngineVideoDecodePercent)
 	})
 }
@@ -1820,7 +2422,7 @@ func (s *Store) ReconcileOfflineTracker(now time.Time) {
 	}
 }
 func (s *Store) completeOfflineRecovery(c offlineRecoveryCandidate) {
-	if c.NodeID = scTrim(c.NodeID); c.NodeID == "" || c.StartedAt <= 0 {
+	if c.NodeID = strings.TrimSpace(c.NodeID); c.NodeID == "" || c.StartedAt <= 0 {
 		return
 	}
 	defer s.lockAgentNodeMutation(c.NodeID)()
@@ -1880,10 +2482,22 @@ func (s *Store) CollectAlertEvents(now time.Time) (AlertTargets, []AlertEvent, [
 			if !was || (state.RecoveryPending && !state.NextRetryAt.IsZero() && now.Before(state.NextRetryAt) && state.NextRetryAt.Sub(now) <= 5*time.Minute) {
 				continue
 			}
+			if !rule.NotifyRecover {
+				delete(s.alerted, id)
+				persist = true
+				continue
+			}
 			disp := resolveAlertDisplay(p, node.Stats, id)
-			offSec := scIf(!state.OfflineSince.IsZero(), int64(now.Sub(state.OfflineSince).Seconds()), 0)
-			ev := AlertEvent{NodeID: id, Display: disp, OS: node.Stats.OS, LastSeen: node.LastSeen.Unix(), OfflineSec: offSec, OfflineSince: state.OfflineSince.UnixNano(), RetryCount: state.RetryCount, Delivered: scIf(state.RecoveryPending, scCloneMap(state.Delivered), nil), Retry: state.RecoveryPending}
-			if !state.RecoveryPending && state.RetryCount > 0 && len(state.Delivered) == 0 {
+			var offSec int64
+			if !state.OfflineSince.IsZero() {
+				offSec = int64(now.Sub(state.OfflineSince).Seconds())
+			}
+			var deliv map[string]bool
+			if state.RecoveryPending {
+				deliv = scCloneMap(state.Delivered)
+			}
+			ev := AlertEvent{NodeID: id, Display: disp, OS: node.Stats.OS, LastSeen: node.LastSeen.Unix(), OfflineSec: offSec, OfflineSince: state.OfflineSince.UnixNano(), RetryCount: state.RetryCount, Delivered: deliv, Retry: state.RecoveryPending}
+			if !state.RecoveryPending && len(state.Delivered) == 0 {
 				skipEv = append(skipEv, ev)
 			} else {
 				recEv = append(recEv, ev)
@@ -1897,7 +2511,10 @@ func (s *Store) CollectAlertEvents(now time.Time) (AlertTargets, []AlertEvent, [
 				continue
 			}
 			disp := resolveAlertDisplay(p, node.Stats, id)
-			offSec := scIf(!state.OfflineSince.IsZero(), int64(now.Sub(state.OfflineSince).Seconds()), 0)
+			var offSec int64
+			if !state.OfflineSince.IsZero() {
+				offSec = int64(now.Sub(state.OfflineSince).Seconds())
+			}
 			newInc := state.OfflineSince.Before(node.LastSeen)
 			scWhen(newInc, func() { state, offSec = AlertedState{OfflineSince: node.LastSeen}, int64(offFor.Seconds()) })
 			offEv = append(offEv, AlertEvent{NodeID: id, Display: disp, OS: node.Stats.OS, LastSeen: node.LastSeen.Unix(), OfflineSec: offSec, OfflineSince: state.OfflineSince.UnixNano(), Delivered: scCloneMap(state.Delivered), Retry: !newInc})
@@ -1969,7 +2586,12 @@ func (s *Store) RecordAlertDelivery(events []AlertEvent, results map[string]bool
 				continue
 			}
 			if !ok {
-				offSince := scIf(ev.OfflineSince > 0, time.Unix(0, ev.OfflineSince), now.Add(-time.Duration(ev.OfflineSec)*time.Second))
+				var offSince time.Time
+				if ev.OfflineSince > 0 {
+					offSince = time.Unix(0, ev.OfflineSince)
+				} else {
+					offSince = now.Add(-time.Duration(ev.OfflineSec) * time.Second)
+				}
 				state = AlertedState{OfflineSince: offSince, RetryCount: ev.RetryCount + 1, Delivered: deliv, RecoveryPending: true}
 			} else {
 				if !state.RecoveryPending || (ev.OfflineSince > 0 && !state.OfflineSince.IsZero() && state.OfflineSince.UnixNano() != ev.OfflineSince) {
@@ -1987,28 +2609,46 @@ func (s *Store) RecordAlertDelivery(events []AlertEvent, results map[string]bool
 }
 func resolveAlertDisplay(p *NodeProfile, stats metrics.NodeStats, id string) string {
 	alias := ""
-	scWhen(p != nil, func() { alias = scTrim(p.Alias) })
-	return cmp.Or(alias, scTrim(stats.NodeName), id)
+	scWhen(p != nil, func() { alias = strings.TrimSpace(p.Alias) })
+	return cmp.Or(alias, strings.TrimSpace(stats.NodeName), id)
 }
-func scUnix(s int64, l string) string { return scIf(s > 0, time.Unix(s, 0).Local().Format(l), "") }
+func scUnix(s int64, l string) string {
+	if s <= 0 {
+		return ""
+	}
+	return time.Unix(s, 0).Local().Format(l)
+}
 func scBuildEventNotice(siteTitle string, events []AlertEvent, heading, durLbl, tsLbl, fallback, bDur, bTs string) string {
 	site := normalizeSiteTitle(siteTitle)
 	if len(events) == 1 {
 		ev := events[0]
 		lines := []string{fmt.Sprintf("【%s】%s · %s", site, heading, formatAlertValue(ev.Display, "未命名节点"))}
-		scAppendIf(ev.OfflineSec > 0, &lines, fmt.Sprintf("%s：%s", durLbl, formatAlertDuration(ev.OfflineSec)))
-		ts := scUnix(ev.LastSeen, time.DateTime)
-		scAppendIf(ts != "", &lines, fmt.Sprintf("%s：%s", tsLbl, ts))
-		scAppendIf(len(lines) == 1, &lines, fallback)
+		if ev.OfflineSec > 0 {
+			lines = append(lines, fmt.Sprintf("%s：%s", durLbl, formatAlertDuration(ev.OfflineSec)))
+		}
+		if ts := scUnix(ev.LastSeen, time.DateTime); ts != "" {
+			lines = append(lines, fmt.Sprintf("%s：%s", tsLbl, ts))
+		}
+		if len(lines) == 1 {
+			lines = append(lines, fallback)
+		}
 		return strings.Join(lines, "\n")
 	}
-	lines := []string{fmt.Sprintf("【%s】%s（%d 台）", site, heading, len(events))}
+	lines := make([]string, 0, len(events)+1)
+	lines = append(lines, fmt.Sprintf("【%s】%s（%d 台）", site, heading, len(events)))
 	for _, ev := range events {
 		label, parts := formatAlertValue(ev.Display, "未命名节点"), []string(nil)
-		scAppendIf(ev.OfflineSec > 0, &parts, fmt.Sprintf("%s %s", bDur, formatAlertDuration(ev.OfflineSec)))
-		ts := scUnix(ev.LastSeen, "15:04:05")
-		scAppendIf(ts != "", &parts, fmt.Sprintf("%s %s", bTs, ts))
-		lines = append(lines, scIf(len(parts) > 0, fmt.Sprintf("• %s · %s", label, strings.Join(parts, "，")), "• "+label))
+		if ev.OfflineSec > 0 {
+			parts = append(parts, fmt.Sprintf("%s %s", bDur, formatAlertDuration(ev.OfflineSec)))
+		}
+		if ts := scUnix(ev.LastSeen, "15:04:05"); ts != "" {
+			parts = append(parts, fmt.Sprintf("%s %s", bTs, ts))
+		}
+		if len(parts) > 0 {
+			lines = append(lines, fmt.Sprintf("• %s · %s", label, strings.Join(parts, "，")))
+		} else {
+			lines = append(lines, "• "+label)
+		}
 	}
 	return strings.Join(lines, "\n")
 }
@@ -2072,13 +2712,21 @@ func cloneSettings(s Settings) Settings {
 	s.NotifyChannels = scCloneSliceFn(s.NotifyChannels, func(ch *NotifyChannel) { *ch = cloneNotifyChannel(*ch) })
 	return s
 }
-func isAgentUpdateTerminalState(state string) bool {
-	return slices.Contains([]string{agentUpdateStateSucceeded, agentUpdateStateFailed}, strings.ToLower(strings.TrimSpace(state)))
+func isAgentUpdateTerminalState(state AgentUpdateState) bool {
+	switch AgentUpdateState(strings.ToLower(strings.TrimSpace(string(state)))) {
+	case agentUpdateStateSucceeded, agentUpdateStateFailed:
+		return true
+	default:
+		return false
+	}
 }
-func normalizeAgentUpdateReportState(state string) (string, bool) {
-	s := scLow(state)
-	ok := slices.Contains([]string{agentUpdateStateUpdating, agentUpdateStateRestarting, agentUpdateStateSucceeded, agentUpdateStateFailed}, s)
-	return scIf(ok, s, ""), ok
+func normalizeAgentUpdateReportState(state AgentUpdateState) (AgentUpdateState, bool) {
+	switch s := AgentUpdateState(scLow(string(state))); s {
+	case agentUpdateStateUpdating, agentUpdateStateRestarting, agentUpdateStateSucceeded, agentUpdateStateFailed:
+		return s, true
+	default:
+		return "", false
+	}
 }
 func expireStaleAgentUpdateLocked(p *NodeProfile, now time.Time) bool {
 	if p == nil || p.AgentUpdate == nil || isAgentUpdateTerminalState(p.AgentUpdateState) || p.AgentUpdate.RequestedAt <= 0 || now.Unix()-p.AgentUpdate.RequestedAt < int64(agentUpdateDispatchTimeout/time.Second) || (p.AgentUpdateReportedAt > 0 && now.Unix()-p.AgentUpdateReportedAt < 600) {
@@ -2088,7 +2736,7 @@ func expireStaleAgentUpdateLocked(p *NodeProfile, now time.Time) bool {
 	return true
 }
 func resolveAgentUpdateMode(stats metrics.NodeStats) string {
-	if strings.EqualFold(scTrim(stats.DeployMode), string(updater.DeployModeDocker)) {
+	if strings.EqualFold(strings.TrimSpace(stats.DeployMode), string(updater.DeployModeDocker)) {
 		return string(updater.DeployModeDocker)
 	}
 	return scIf(strings.Contains(scLow(stats.OS), "windows"), "windows", "binary")
@@ -2147,15 +2795,28 @@ func normalizeHistoryEntry(e *TestHistoryEntry) {
 	if e == nil {
 		return
 	}
-	scSetIf(e.Times == nil, &e.Times, []int64{})
+	if e.Times == nil {
+		e.Times = []int64{}
+	}
 	n := len(e.Times)
 	fix := func(s []*float64) []*float64 {
-		return scIf(len(s) > n, s[max(len(s)-n, 0):], append(slices.Grow(s, max(n-len(s), 0)), make([]*float64, max(n-len(s), 0))...))
+		if len(s) > n {
+			return s[len(s)-n:]
+		}
+		if len(s) < n {
+			pad := n - len(s)
+			s = slices.Grow(s, pad)
+			return append(s, make([]*float64, pad)...)
+		}
+		if s == nil {
+			return []*float64{}
+		}
+		return s
 	}
 	e.Latency, e.Loss = fix(e.Latency), fix(e.Loss)
 }
 func (s *Store) HasNode(id string) bool {
-	if id = scTrim(id); id == "" {
+	if id = strings.TrimSpace(id); id == "" {
 		return false
 	}
 	return scRLock(&s.mu, func() bool {
@@ -2169,7 +2830,7 @@ func (s *Store) HasNode(id string) bool {
 	})
 }
 func (s *Store) QueryPublicNodeHistory(ctx context.Context, id string, from, to time.Time) (map[string]*TestHistoryEntry, error) {
-	if id = scTrim(id); id == "" || s == nil || s.historyManager == nil || s.historyManager.NetworkStore() == nil {
+	if id = strings.TrimSpace(id); id == "" || s == nil || s.historyManager == nil || s.historyManager.NetworkStore() == nil {
 		return map[string]*TestHistoryEntry{}, nil
 	}
 	entries, err := s.historyManager.NetworkStore().QueryPublicRange(ctx, id, from, to)
@@ -2192,7 +2853,7 @@ func (s *Store) RedactPublicNodeHistory(nodeID string, raw map[string]*TestHisto
 	byLowerName := map[string]string{}
 	scRLock(&s.mu, func() struct{} {
 		for _, it := range s.settings.TestCatalog {
-			name := scTrim(it.Name)
+			name := strings.TrimSpace(it.Name)
 			if name == "" {
 				continue
 			}
@@ -2201,9 +2862,9 @@ func (s *Store) RedactPublicNodeHistory(nodeID string, raw map[string]*TestHisto
 				exactBySeriesKey[sk] = name
 			}
 		}
-		if node, ok := s.nodes[scTrim(nodeID)]; ok {
+		if node, ok := s.nodes[strings.TrimSpace(nodeID)]; ok {
 			for _, nt := range node.Stats.NetworkTests {
-				name := scTrim(nt.Name)
+				name := strings.TrimSpace(nt.Name)
 				if name == "" {
 					continue
 				}
@@ -2226,7 +2887,7 @@ func (s *Store) RedactPublicNodeHistory(nodeID string, raw map[string]*TestHisto
 			if parsed, err := history.ParseNetworkSeriesKey(k); err == nil {
 				if orig := byLowerName[scLow(parsed.Name)]; orig != "" {
 					label = orig
-				} else if n := scTrim(parsed.Name); n != "" && scLow(n) != scLow(parsed.Host) {
+				} else if n := strings.TrimSpace(parsed.Name); n != "" && scLow(n) != scLow(parsed.Host) {
 					label = n
 				} else {
 					label = "Probe"
@@ -2290,12 +2951,6 @@ func mergePublicTestHistoryEntries(a, b *TestHistoryEntry) *TestHistoryEntry {
 		AvgIntervalSec: avgIv,
 	}
 }
-func (s *Store) QueryNodeProbeOverviewStats(ctx context.Context, id string, from, to time.Time) (map[string]*history.NetworkOverviewStats, error) {
-	if id = scTrim(id); id == "" || s == nil || s.historyManager == nil || s.historyManager.NetworkStore() == nil {
-		return map[string]*history.NetworkOverviewStats{}, nil
-	}
-	return s.historyManager.NetworkStore().QueryOverviewStats(ctx, id, from, to)
-}
 func (s *Store) ReconcileResourceHistoryRetention() {
 	hm := scRLock(&s.mu, func() *history.Manager { return s.historyManager })
 	scWhen(hm != nil && hm.ResourceStore() != nil, func() {
@@ -2312,10 +2967,14 @@ func (s *Store) AdminSnapshot() []NodeView {
 }
 func (s *Store) publicSnapshotLocked() []NodeView {
 	gn, tk, tm := groupSelectionSets(s.settings)
-	return scFilterMap(s.snapshotLocked(false), func(v NodeView) (NodeView, bool) {
-		ok := nodePublicVisibleSetsLocked(gn, tk, tm, v.HiddenFromCR, v.HiddenFromAll, v.Groups)
-		return scIf(ok, publicNodeView(v), NodeView{}), ok
-	})
+	all := s.snapshotLocked(false)
+	out := make([]NodeView, 0, len(all))
+	for _, v := range all {
+		if nodePublicVisibleSetsLocked(gn, tk, tm, v.HiddenFromCR, v.HiddenFromAll, v.Groups) {
+			out = append(out, publicNodeView(v))
+		}
+	}
+	return out
 }
 func nodePublicVisibleSetsLocked(gn, tk map[string]struct{}, tm, hideCR, hideAll bool, groups []string) bool {
 	return !hideCR || !hideAll || len(filterGroupSelections(groups, gn, tk, tm)) > 0
@@ -2397,33 +3056,35 @@ func scAssembleNodeView(stats metrics.NodeStats, lastSeen, firstSeen int64, stat
 		tlType, trDay = normalizeTrafficLimitType(tlType), normalizeTrafficResetDay(trDay)
 		tUsed, tStart = effectiveTrafficView(p, now)
 	}
-	upSup, upMode, upState, upTarget, upMsg := false, "", strings.TrimSpace(p.AgentUpdateState), strings.TrimSpace(p.AgentUpdateTargetVersion), strings.TrimSpace(p.AgentUpdateMessage)
+	upSup, upMode, upState, upTarget, upMsg := false, "", AgentUpdateState(strings.TrimSpace(string(p.AgentUpdateState))), strings.TrimSpace(p.AgentUpdateTargetVersion), strings.TrimSpace(p.AgentUpdateMessage)
 	if withUpdate {
 		if upSup, upMode = resolveAgentUpdateSupported(stats), resolveAgentUpdateMode(stats); !upSup {
 			upMsg = resolveAgentUpdateUnsupportedReason(stats)
 		}
 	}
-	sels := p.TestSelections
-	scWhen(deep, func() { tags, groups, sels = slices.Clone(tags), slices.Clone(groups), slices.Clone(sels) })
+	sels, hiddenDisks := p.TestSelections, p.HiddenDisks
+	scWhen(deep, func() {
+		tags, groups, sels, hiddenDisks = slices.Clone(tags), slices.Clone(groups), slices.Clone(sels), slices.Clone(hiddenDisks)
+	})
 	return NodeView{
 		Stats: stats, LastSeen: lastSeen, FirstSeen: firstSeen, Status: status, ServerID: p.ServerID, AlertEnabled: isAlertEnabled(p),
 		HiddenFromCR: p.HideFromCR, HiddenFromAll: p.HideFromAll, Alias: alias, Group: group, Tags: tags, Groups: groups, Region: p.Region,
-		Virtualization: p.Virtualization, DiskType: p.DiskType, DiskCheckIntervalSec: normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec),
+		Virtualization: p.Virtualization, DiskType: p.DiskType, DiskCheckIntervalSec: normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec), HiddenDisks: hiddenDisks,
 		NetSpeedMbps: p.NetSpeedMbps, ExpireAt: p.ExpireAt, AutoRenew: p.AutoRenew, RenewIntervalSec: p.RenewIntervalSec,
 		TrafficLimitBytes: p.TrafficLimitBytes, TrafficLimitType: tlType, TrafficResetDay: trDay, TrafficUsedBytes: tUsed, TrafficCycleStart: tStart,
 		TestIntervalSec: p.TestIntervalSec, TestSelections: sels, AgentUpdateSupported: upSup, AgentUpdateMode: upMode, AgentUpdateState: upState, AgentUpdateTargetVersion: upTarget, AgentUpdateMessage: upMsg,
 	}
 }
 func profileOnlyNodeView(id string, p *NodeProfile) (NodeView, bool) {
-	if id = scTrim(id); id == "" || p == nil {
+	if id = strings.TrimSpace(id); id == "" || p == nil {
 		return NodeView{}, false
 	}
-	alias, groups := scTrim(p.Alias), normalizeGroupSelections(p.Groups)
+	alias, groups := strings.TrimSpace(p.Alias), normalizeGroupSelections(p.Groups)
 	group, tags := resolveProfileGroupTagsSelections(p, groups)
 	return scAssembleNodeView(metrics.NodeStats{NodeID: id, NodeName: cmp.Or(alias, id), Hostname: id, Timestamp: p.UpdatedAt}, 0, 0, nodeStatusWaitingRegistration, p, alias, group, tags, groups, time.Time{}, true, false), true
 }
 func (s *Store) nodeViewLocked(id string, now time.Time) (NodeView, bool) {
-	id = scTrim(id)
+	id = strings.TrimSpace(id)
 	node, ok := s.nodes[id]
 	if id == "" || !ok {
 		return NodeView{}, false
@@ -2445,14 +3106,38 @@ func (s *Store) settingsGroupsLocked() []string {
 	}
 	return slices.Clone(s.settings.Groups)
 }
-func (s *Store) BuildVersion() string  { return scG(s, func(x *Store) string { return x.buildVersion }) }
-func (s *Store) BuildCommit() string   { return scG(s, func(x *Store) string { return x.buildCommit }) }
-func (s *Store) StartedAt() time.Time  { return scG(s, func(x *Store) time.Time { return x.startedAt }) }
-func (s *Store) StateFilePath() string { return scG(s, func(x *Store) string { return x.dataPath }) }
+func (s *Store) BuildVersion() string {
+	if s == nil {
+		return ""
+	}
+	return s.buildVersion
+}
+func (s *Store) BuildCommit() string {
+	if s == nil {
+		return ""
+	}
+	return s.buildCommit
+}
+func (s *Store) StartedAt() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	return s.startedAt
+}
+func (s *Store) StateFilePath() string {
+	if s == nil {
+		return ""
+	}
+	return s.dataPath
+}
 func (s *Store) AdminNodeIDs() []string {
-	return scG(s, func(x *Store) []string {
-		return scRLock(&x.mu, func() []string { return slices.Sorted(maps.Keys(x.nodes)) })
-	})
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	ids := slices.Sorted(maps.Keys(s.nodes))
+	s.mu.RUnlock()
+	return ids
 }
 func (c *hubClient) writeMsg(msg hubMessage, ping bool) error {
 	if c == nil || c.conn == nil {
@@ -2592,7 +3277,7 @@ func (h *Hub) scAddBufWithOnClose(conn *websocket.Conn, variant, salt string, ex
 		buf.retain()
 		initial = buf.data
 	}
-	c := &hubClient{conn: conn, variant: variant, adminTokenSalt: scTrim(salt), adminExpiresAt: exp, lastSnapSeq: initSeq, send: make(chan hubMessage, wsSendQueueSize), done: make(chan struct{}), onClose: onClose}
+	c := &hubClient{conn: conn, variant: variant, adminTokenSalt: strings.TrimSpace(salt), adminExpiresAt: exp, lastSnapSeq: initSeq, send: make(chan hubMessage, wsSendQueueSize), done: make(chan struct{}), onClose: onClose}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
@@ -2652,7 +3337,9 @@ func (h *Hub) scBroadcastBufSeq(payload []byte, buf *scSharedBuf, seq uint64, va
 	if h == nil {
 		return
 	}
-	scWhen(buf != nil, func() { payload = buf.data })
+	if buf != nil {
+		payload = buf.data
+	}
 	var stack [16]*hubClient
 	clients := stack[:0]
 	h.mu.RLock()
@@ -2660,13 +3347,15 @@ func (h *Hub) scBroadcastBufSeq(payload []byte, buf *scSharedBuf, seq uint64, va
 		clients = make([]*hubClient, 0, n)
 	}
 	for _, c := range h.clients {
-		scAppendIf(c != nil && (variant == "" || c.variant == variant), &clients, c)
+		if c != nil && (variant == "" || c.variant == variant) {
+			clients = append(clients, c)
+		}
 	}
 	h.mu.RUnlock()
 	if len(clients) == 0 {
 		return
 	}
-	curSalt := scTrim(salt)
+	curSalt := strings.TrimSpace(salt)
 	now := time.Now()
 	var activeStack [16]*hubClient
 	active := activeStack[:0]
@@ -2753,7 +3442,7 @@ func (h *Hub) EvictStaleAdminClients(salt string, now time.Time) {
 		return
 	}
 	scWhen(now.IsZero(), func() { now = time.Now() })
-	curSalt := scTrim(salt)
+	curSalt := strings.TrimSpace(salt)
 	var stack [16]*hubClient
 	admins := stack[:0]
 	h.mu.RLock()
@@ -2859,7 +3548,7 @@ func isSameOriginPolicy(r *http.Request, trusted, requireEvidence bool) bool {
 	if sfs == "cross-site" || sfs == "same-site" {
 		return false
 	}
-	raw := scDefaultedTrim(r.Header.Get("Origin"), scTrim(r.Header.Get("Referer")))
+	raw := scDefaultedTrim(r.Header.Get("Origin"), strings.TrimSpace(r.Header.Get("Referer")))
 	if raw == "" {
 		return !requireEvidence || sfs == "same-origin"
 	}
@@ -2867,15 +3556,23 @@ func isSameOriginPolicy(r *http.Request, trusted, requireEvidence bool) bool {
 	if err != nil || p.Host == "" || p.User != nil {
 		return false
 	}
-	expectedScheme := scIf(requestIsSecure(r, trusted), "https", "http")
+	expectedScheme := "http"
+	if requestIsSecure(r, trusted) {
+		expectedScheme = "https"
+	}
 	if scLow(p.Scheme) != expectedScheme {
 		return false
 	}
 	normHost := func(host string) string {
-		if h, port, err := net.SplitHostPort(scTrim(host)); err == nil {
+		if h, port, err := net.SplitHostPort(strings.TrimSpace(host)); err == nil {
 			hl := strings.ToLower(strings.Trim(h, "[]"))
-			hl = scIf(strings.Contains(hl, ":"), "["+hl+"]", hl)
-			return scIf((expectedScheme == "http" && port == "80") || (expectedScheme == "https" && port == "443"), hl, hl+":"+port)
+			if strings.Contains(hl, ":") {
+				hl = "[" + hl + "]"
+			}
+			if (expectedScheme == "http" && port == "80") || (expectedScheme == "https" && port == "443") {
+				return hl
+			}
+			return hl + ":" + port
 		}
 		return scLow(host)
 	}
@@ -2890,7 +3587,12 @@ func stripForwardedPrefixPath(next http.Handler, trusted bool) http.Handler {
 			return
 		}
 		req, u := r.Clone(r.Context()), *r.URL
-		u.Path, u.RawPath = scIf(r.URL.Path == prefix, "/", strings.TrimPrefix(r.URL.Path, prefix)), ""
+		if r.URL.Path == prefix {
+			u.Path = "/"
+		} else {
+			u.Path = strings.TrimPrefix(r.URL.Path, prefix)
+		}
+		u.RawPath = ""
 		if r.URL.RawPath != "" && r.URL.Path != prefix {
 			escPrefix := (&url.URL{Path: prefix}).EscapedPath()
 			if escPath := r.URL.EscapedPath(); strings.HasPrefix(escPath, escPrefix+"/") {
@@ -2905,7 +3607,7 @@ func trustedForwardedHeader(r *http.Request, trusted bool, name string) string {
 	if !trusted || r == nil {
 		return ""
 	}
-	return scTrim(r.Header.Get(name))
+	return strings.TrimSpace(r.Header.Get(name))
 }
 func forwardedPrefix(r *http.Request, trusted bool) string {
 	bad := func(v string) bool {
@@ -2920,17 +3622,28 @@ func forwardedPrefix(r *http.Request, trusted bool) string {
 		return ""
 	}
 	var clean []string
-	for _, p := range strings.Split(dec, "/") {
+	for p := range strings.SplitSeq(dec, "/") {
 		if p == "." || p == ".." {
 			return ""
 		}
-		scWhen(p != "", func() { clean = append(clean, p) })
+		if p != "" {
+			clean = append(clean, p)
+		}
 	}
-	return scIf(len(clean) == 0, "", "/"+strings.Join(clean, "/"))
+	if len(clean) == 0 {
+		return ""
+	}
+	return "/" + strings.Join(clean, "/")
 }
 func forwardedPrefixedPath(r *http.Request, p string, trusted bool) string {
 	prefix := forwardedPrefix(r, trusted)
-	return scIf(prefix == "", p, prefix+scIf(strings.HasPrefix(p, "/"), p, "/"+p))
+	if prefix == "" {
+		return p
+	}
+	if strings.HasPrefix(p, "/") {
+		return prefix + p
+	}
+	return prefix + "/" + p
 }
 func (s *Store) AdminPath() string     { return s.Credentials().AdminPath }
 func (s *Store) Credentials() Settings { return scRLock(&s.mu, func() Settings { return s.settings }) }
@@ -2968,9 +3681,12 @@ func clientIPFromRequest(r *http.Request, trusted bool) string {
 			return ip
 		}
 	}
-	t := scTrim(r.RemoteAddr)
+	t := strings.TrimSpace(r.RemoteAddr)
 	h, _, err := net.SplitHostPort(t)
-	h = scTrim(scIf(err != nil, strings.Trim(t, "[]"), h))
+	if err != nil {
+		h = strings.Trim(t, "[]")
+	}
+	h = strings.TrimSpace(h)
 	if ip := net.ParseIP(h); ip != nil {
 		return ip.String()
 	}
@@ -2979,8 +3695,8 @@ func clientIPFromRequest(r *http.Request, trusted bool) string {
 func forwardedForClientIP(values []string) string {
 	last := ""
 	for _, v := range values {
-		for _, p := range strings.Split(v, ",") {
-			last = cmp.Or(scTrim(p), last)
+		for p := range strings.SplitSeq(v, ",") {
+			last = cmp.Or(strings.TrimSpace(p), last)
 		}
 	}
 	if h, _, err := net.SplitHostPort(last); err == nil {
@@ -3152,7 +3868,7 @@ func (s *Store) scAcquireLoginAttempt(key string, now time.Time) (bool, time.Dur
 	}
 }
 func (s *Store) allowAgentRate(key string, window time.Duration, limit int, now time.Time, useIngestMap bool) bool {
-	if key = scTrim(key); key == "" || window <= 0 || limit <= 0 {
+	if key = strings.TrimSpace(key); key == "" || window <= 0 || limit <= 0 {
 		return false
 	}
 	scWhen(now.IsZero(), func() { now = time.Now() })
@@ -3184,12 +3900,390 @@ func (s *Store) allowAgentRateLocked(key string, window time.Duration, limit int
 	return true
 }
 func (s *Store) sweepExpiredAgentRateWindows(now time.Time) {
-	scWhen(now.IsZero(), func() { now = time.Now() })
-	scLock(&s.mu, func() {
-		for _, m := range []map[string]agentRateWindow{s.agentIngestRate, s.agentRegisterRate} {
-			maps.DeleteFunc(m, func(_ string, w agentRateWindow) bool { return !w.until.IsZero() && !now.Before(w.until) })
+	if now.IsZero() {
+		now = time.Now()
+	}
+	nowU := now.Unix()
+	s.mu.Lock()
+	for _, m := range []map[string]agentRateWindow{s.agentIngestRate, s.agentRegisterRate} {
+		maps.DeleteFunc(m, func(_ string, w agentRateWindow) bool { return !w.until.IsZero() && !now.Before(w.until) })
+	}
+	if len(s.consumedOAuthStates) > 0 {
+		maps.DeleteFunc(s.consumedOAuthStates, func(_ [32]byte, exp int64) bool { return exp <= nowU })
+	}
+	s.mu.Unlock()
+}
+
+func (s *Store) sqliteSideTableEnabled() bool {
+	return s != nil && s.dataPath != "" && !strings.EqualFold(filepath.Ext(s.dataPath), ".json") && s.persistSaveHook == nil
+}
+
+func (s *Store) telegramBotOffset(botKey string) int64 {
+	if s == nil || botKey == "" {
+		return 0
+	}
+	s.mu.RLock()
+	if entry, ok := s.telegramOffsets[botKey]; ok {
+		s.mu.RUnlock()
+		return entry.lastUpdateID
+	}
+	s.mu.RUnlock()
+	if !s.sqliteSideTableEnabled() {
+		return 0
+	}
+	s.persistMu.Lock()
+	v, err := loadSQLiteTelegramBotOffset(s.dataPath, s.stateDB, botKey)
+	s.persistMu.Unlock()
+	if err != nil {
+		log.Printf("读取 Telegram 轮询位点失败: %v", err)
+		return 0
+	}
+	if v <= 0 {
+		return 0
+	}
+	nowU := time.Now().Unix()
+	s.mu.Lock()
+	if s.telegramOffsets == nil {
+		s.telegramOffsets = make(map[string]telegramOffsetEntry)
+	}
+	if cur, ok := s.telegramOffsets[botKey]; !ok || v > cur.lastUpdateID {
+		s.telegramOffsets[botKey] = telegramOffsetEntry{lastUpdateID: v, persistedID: max(cur.persistedID, v), updatedAt: nowU}
+		evictOldestTelegramOffsetLocked(s.telegramOffsets)
+	} else if v > cur.persistedID {
+		cur.persistedID = v
+		s.telegramOffsets[botKey] = cur
+	}
+	v = s.telegramOffsets[botKey].lastUpdateID
+	s.mu.Unlock()
+	return v
+}
+
+func evictOldestTelegramOffsetLocked(m map[string]telegramOffsetEntry) {
+	for len(m) > maxTelegramBotOffsetRows {
+		var oldestKey string
+		var oldestAt int64
+		for k, e := range m {
+			if oldestKey == "" || e.updatedAt < oldestAt {
+				oldestKey, oldestAt = k, e.updatedAt
+			}
 		}
+		if oldestKey == "" {
+			break
+		}
+		delete(m, oldestKey)
+	}
+}
+
+func (s *Store) saveTelegramBotOffset(botKey string, lastUpdateID int64) {
+	if s == nil || botKey == "" || lastUpdateID <= 0 {
+		return
+	}
+	nowU := time.Now().Unix()
+	sideEnabled := s.sqliteSideTableEnabled()
+	s.mu.Lock()
+	if s.telegramOffsets == nil {
+		s.telegramOffsets = make(map[string]telegramOffsetEntry)
+	}
+	cur, ok := s.telegramOffsets[botKey]
+	if ok && lastUpdateID <= cur.lastUpdateID && (!sideEnabled || cur.persistedID >= cur.lastUpdateID) {
+		s.mu.Unlock()
+		return
+	}
+	targetID := max(cur.lastUpdateID, lastUpdateID)
+	s.telegramOffsets[botKey] = telegramOffsetEntry{lastUpdateID: targetID, persistedID: cur.persistedID, updatedAt: nowU}
+	evictOldestTelegramOffsetLocked(s.telegramOffsets)
+	s.mu.Unlock()
+	if sideEnabled {
+		s.persistMu.Lock()
+		err := saveSQLiteTelegramBotOffset(s.dataPath, s.stateDB, botKey, targetID, nowU)
+		if err != nil {
+			s.persistRetryNeeded.Store(true)
+			s.persistMu.Unlock()
+			log.Printf("保存 Telegram 轮询位点失败: %v", err)
+			return
+		}
+		s.mu.Lock()
+		if entry, exists := s.telegramOffsets[botKey]; exists && entry.persistedID < targetID {
+			entry.persistedID = targetID
+			s.telegramOffsets[botKey] = entry
+		}
+		s.mu.Unlock()
+		s.refreshPersistRetryNeededLocked()
+		s.persistMu.Unlock()
+	}
+}
+
+func (s *Store) consumeOAuthState(state string, expiresAt int64, now time.Time) bool {
+	if s == nil || state == "" {
+		return false
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	nowU := now.Unix()
+	sum := sha256.Sum256([]byte(state))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.consumedOAuthStates == nil {
+		s.consumedOAuthStates = make(map[[32]byte]int64)
+	}
+	if exp, ok := s.consumedOAuthStates[sum]; ok && exp > nowU {
+		return false
+	}
+	if len(s.consumedOAuthStates) >= maxConsumedOAuthStates {
+		maps.DeleteFunc(s.consumedOAuthStates, func(_ [32]byte, exp int64) bool { return exp <= nowU })
+		if len(s.consumedOAuthStates) >= maxConsumedOAuthStates {
+			var oldestKey [32]byte
+			var oldestExp int64
+			hasOldest := false
+			for k, exp := range s.consumedOAuthStates {
+				if !hasOldest || exp < oldestExp {
+					oldestKey, oldestExp, hasOldest = k, exp, true
+				}
+			}
+			if hasOldest {
+				delete(s.consumedOAuthStates, oldestKey)
+			}
+		}
+	}
+	if expiresAt <= nowU {
+		expiresAt = nowU + 600
+	}
+	s.consumedOAuthStates[sum] = expiresAt
+	return true
+}
+
+func (s *Store) ensureAgentUpdateDedupLoaded() {
+	if s == nil {
+		return
+	}
+	s.mu.RLock()
+	loaded := s.agentUpdateDedupLoaded
+	s.mu.RUnlock()
+	if loaded {
+		return
+	}
+	var rows []sqliteAgentUpdateReportRow
+	var loadErr error
+	sideEnabled := s.sqliteSideTableEnabled()
+	if sideEnabled {
+		s.persistMu.Lock()
+		rows, loadErr = loadSQLiteAgentUpdateReports(s.dataPath, s.stateDB, time.Now().Unix())
+		s.persistMu.Unlock()
+		if loadErr != nil {
+			log.Printf("读取 Agent 更新去重表失败: %v", loadErr)
+		}
+	}
+	s.mu.Lock()
+	if !s.agentUpdateDedupLoaded {
+		if s.agentUpdateDedup == nil {
+			s.agentUpdateDedup = make(map[agentUpdateDedupKey]agentUpdateDedupEntry, len(rows))
+		}
+		for _, r := range rows {
+			if s.pendingDedupClearAll || scHas(s.pendingDedupDeletes, r.NodeID) {
+				continue
+			}
+			k := agentUpdateDedupKey{NodeID: r.NodeID, UpdateID: r.UpdateID}
+			if _, exists := s.agentUpdateDedup[k]; !exists {
+				s.agentUpdateDedup[k] = agentUpdateDedupEntry{
+					State:     AgentUpdateState(r.State),
+					Version:   r.Version,
+					Message:   r.Message,
+					UpdatedAt: r.UpdatedAt,
+				}
+			}
+		}
+		if !sideEnabled || loadErr == nil {
+			s.agentUpdateDedupLoaded = true
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *Store) isDuplicateAgentUpdateReport(nodeID string, state AgentUpdateState, rep AgentUpdateReport, now time.Time) bool {
+	if s == nil || rep.ID == "" {
+		return false
+	}
+	nowU := now.Unix()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p := s.profiles[nodeID]
+	if p != nil && p.AgentUpdate != nil && strings.TrimSpace(p.AgentUpdate.ID) == rep.ID {
+		if !isAgentUpdateTerminalState(state) &&
+			AgentUpdateState(scLow(string(p.AgentUpdateState))) == state &&
+			updater.VersionsEqual(rep.Version, scDefaultedTrim(p.AgentUpdateTargetVersion, strings.TrimSpace(p.AgentUpdate.Version))) &&
+			strings.TrimSpace(p.AgentUpdateMessage) == rep.Message &&
+			p.AgentUpdateLeaseUntil > nowU+60 {
+			return true
+		}
+		return false
+	}
+	if prev, ok := s.agentUpdateDedup[agentUpdateDedupKey{NodeID: nodeID, UpdateID: rep.ID}]; ok {
+		if isAgentUpdateTerminalState(prev.State) && nowU-prev.UpdatedAt <= agentUpdateReportTTLSec {
+			if prev.State == state && updater.VersionsEqual(rep.Version, prev.Version) &&
+				(rep.Message == prev.Message || prev.Message == agentUpdateAutoReconcileMessage || rep.Message == "") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Store) recordAgentUpdateDedup(nodeID, updateID string, state AgentUpdateState, version, message string, updatedAt int64) {
+	if s == nil || nodeID == "" || updateID == "" {
+		return
+	}
+	sideEnabled := s.sqliteSideTableEnabled()
+	key := agentUpdateDedupKey{NodeID: nodeID, UpdateID: updateID}
+	s.mu.Lock()
+	if s.agentUpdateDedup == nil {
+		s.agentUpdateDedup = make(map[agentUpdateDedupKey]agentUpdateDedupEntry)
+	}
+	s.agentUpdateDedup[key] = agentUpdateDedupEntry{
+		State:     state,
+		Version:   version,
+		Message:   message,
+		UpdatedAt: updatedAt,
+		dirty:     sideEnabled,
+	}
+	cutoff := updatedAt - agentUpdateReportTTLSec
+	if len(s.agentUpdateDedup) > maxAgentUpdateReportRows {
+		maps.DeleteFunc(s.agentUpdateDedup, func(_ agentUpdateDedupKey, e agentUpdateDedupEntry) bool {
+			return e.UpdatedAt < cutoff
+		})
+		for len(s.agentUpdateDedup) > maxAgentUpdateReportRows {
+			var oldestKey agentUpdateDedupKey
+			var oldestAt int64
+			hasOldest := false
+			for k, e := range s.agentUpdateDedup {
+				if !hasOldest || e.UpdatedAt < oldestAt {
+					oldestKey, oldestAt, hasOldest = k, e.UpdatedAt, true
+				}
+			}
+			if !hasOldest {
+				break
+			}
+			delete(s.agentUpdateDedup, oldestKey)
+		}
+	}
+	s.mu.Unlock()
+	if sideEnabled {
+		s.persistMu.Lock()
+		if s.hasPendingDedupDeletes() {
+			if delErr := s.flushPendingDedupDeletesLocked(); delErr != nil {
+				s.persistRetryNeeded.Store(true)
+				s.persistMu.Unlock()
+				log.Printf("清理待落盘 Agent 更新去重记录失败: %v", delErr)
+				return
+			}
+		}
+		err := upsertSQLiteAgentUpdateReport(s.dataPath, s.stateDB, sqliteAgentUpdateReportRow{
+			NodeID:    nodeID,
+			UpdateID:  updateID,
+			State:     string(state),
+			Version:   version,
+			Message:   message,
+			UpdatedAt: updatedAt,
+		})
+		if err != nil {
+			s.persistRetryNeeded.Store(true)
+			s.persistMu.Unlock()
+			log.Printf("保存 Agent 更新去重记录失败: %v", err)
+			return
+		}
+		s.mu.Lock()
+		if cur, exists := s.agentUpdateDedup[key]; exists && cur.State == state && cur.Version == version && cur.Message == message && cur.UpdatedAt == updatedAt {
+			cur.dirty = false
+			s.agentUpdateDedup[key] = cur
+		}
+		s.mu.Unlock()
+		s.refreshPersistRetryNeededLocked()
+		s.persistMu.Unlock()
+	}
+}
+
+func (s *Store) clearAgentUpdateDedupLocked(nodeID string) {
+	if nodeID == "" {
+		clear(s.agentUpdateDedup)
+		if s.sqliteSideTableEnabled() {
+			s.pendingDedupClearAll = true
+			s.dedupClearGen++
+			s.pendingDedupDeletes = nil
+		}
+		return
+	}
+	maps.DeleteFunc(s.agentUpdateDedup, func(k agentUpdateDedupKey, _ agentUpdateDedupEntry) bool {
+		return k.NodeID == nodeID
 	})
+	if s.sqliteSideTableEnabled() && !s.pendingDedupClearAll {
+		scPut(&s.pendingDedupDeletes, nodeID, struct{}{})
+	}
+}
+
+func (s *Store) hasPendingDedupDeletes() bool {
+	if !s.sqliteSideTableEnabled() {
+		return false
+	}
+	s.mu.RLock()
+	has := s.pendingDedupClearAll || len(s.pendingDedupDeletes) > 0
+	s.mu.RUnlock()
+	return has
+}
+
+func (s *Store) flushPendingDedupDeletesLocked() error {
+	if !s.sqliteSideTableEnabled() {
+		return nil
+	}
+	var errs []error
+	s.mu.RLock()
+	clearAll, clearGen := s.pendingDedupClearAll, s.dedupClearGen
+	s.mu.RUnlock()
+	if clearAll {
+		if err := deleteSQLiteAgentUpdateReportsForNode(s.dataPath, s.stateDB, ""); err != nil {
+			errs = append(errs, err)
+			return errors.Join(errs...)
+		}
+		s.mu.Lock()
+		if s.dedupClearGen == clearGen {
+			s.pendingDedupClearAll = false
+		}
+		s.mu.Unlock()
+	}
+	s.mu.RLock()
+	var nodeIDs []string
+	if len(s.pendingDedupDeletes) > 0 {
+		nodeIDs = slices.Sorted(maps.Keys(s.pendingDedupDeletes))
+	}
+	s.mu.RUnlock()
+	for _, nid := range nodeIDs {
+		if err := deleteSQLiteAgentUpdateReportsForNode(s.dataPath, s.stateDB, nid); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		s.mu.Lock()
+		delete(s.pendingDedupDeletes, nid)
+		s.mu.Unlock()
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Store) deleteAgentUpdateDedup(nodeID string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.clearAgentUpdateDedupLocked(nodeID)
+	s.mu.Unlock()
+	if s.sqliteSideTableEnabled() {
+		s.persistMu.Lock()
+		err := s.flushPendingDedupDeletesLocked()
+		if err != nil {
+			s.persistRetryNeeded.Store(true)
+			log.Printf("清理 Agent 更新去重记录失败: %v", err)
+		}
+		s.refreshPersistRetryNeededLocked()
+		s.persistMu.Unlock()
+	}
 }
 func (s *Store) PublicSettings() PublicSettings { return scRLock(&s.mu, s.publicSettingsLocked) }
 func (s *Store) publicSettingsLocked() PublicSettings {
@@ -3221,24 +4315,24 @@ func (s *Store) SettingsView() SettingsView { return scRLock(&s.mu, s.settingsVi
 func (s *Store) settingsViewLocked() SettingsView {
 	st := &s.settings
 	ai := cloneAISettings(st.AISettings)
-	ai.OpenAI.APIKeySet, ai.OpenAI.APIKey = scTrim(ai.OpenAI.APIKey) != "", ""
+	ai.OpenAI.APIKeySet, ai.OpenAI.APIKey = strings.TrimSpace(ai.OpenAI.APIKey) != "", ""
 	for i := range ai.OpenAICompatibles {
-		ai.OpenAICompatibles[i].APIKeySet, ai.OpenAICompatibles[i].APIKey = scTrim(ai.OpenAICompatibles[i].APIKey) != "", ""
+		ai.OpenAICompatibles[i].APIKeySet, ai.OpenAICompatibles[i].APIKey = strings.TrimSpace(ai.OpenAICompatibles[i].APIKey) != "", ""
 	}
 	chs := scCloneSliceFn(st.NotifyChannels, func(ch *NotifyChannel) {
 		*ch = cloneNotifyChannel(*ch)
 		for k, v := range ch.Secrets {
-			scPut(&ch.SecretsSet, k, scTrim(v) != "")
+			scPut(&ch.SecretsSet, k, strings.TrimSpace(v) != "")
 		}
 		ch.Secrets, ch.SecretsClear = nil, nil
 	})
 	return SettingsView{
-		AdminPath: st.AdminPath, AdminUser: st.AdminUser, TurnstileSiteKey: scTrim(st.TurnstileSiteKey),
-		AgentEndpoint: scTrim(st.AgentEndpoint), PublicURL: scTrim(st.PublicURL), AgentToken: scTrim(st.AgentToken), AgentTokenSet: scTrim(st.AgentToken) != "",
-		AlertWebhookSet: scTrim(st.AlertWebhook) != "", AlertTelegramTokenSet: scTrim(st.AlertTelegramToken) != "",
+		AdminPath: st.AdminPath, AdminUser: st.AdminUser, TurnstileSiteKey: strings.TrimSpace(st.TurnstileSiteKey),
+		AgentEndpoint: strings.TrimSpace(st.AgentEndpoint), PublicURL: strings.TrimSpace(st.PublicURL), AgentToken: strings.TrimSpace(st.AgentToken), AgentTokenSet: strings.TrimSpace(st.AgentToken) != "",
+		AlertWebhookSet: strings.TrimSpace(st.AlertWebhook) != "", AlertTelegramTokenSet: strings.TrimSpace(st.AlertTelegramToken) != "",
 		SiteTitle: st.SiteTitle, SiteIcon: safeSiteIconURL(st.SiteIcon), SiteBackgroundImage: scFirst(normalizePublicImageURL(st.SiteBackgroundImage, "site_background_image")),
 		HomeTitle: st.HomeTitle, HomeSubtitle: st.HomeSubtitle, Locale: normalizeLocale(st.Locale),
-		RegionGroupEnabled: boolPointer(!st.RegionGroupDisabled), ShowConsoleButton: boolPointer(st.ShowConsoleButton), ResourceHistoryDays: normalizeResourceHistoryDays(st.ResourceHistoryDays),
+		RegionGroupEnabled: new(!st.RegionGroupDisabled), ShowConsoleButton: new(st.ShowConsoleButton), ResourceHistoryDays: normalizeResourceHistoryDays(st.ResourceHistoryDays),
 		AlertOfflineSec: st.AlertOfflineSec, AlertTelegramUserIDs: slices.Clone(st.AlertTelegramUserIDs),
 		NotifyChannels: chs, LoginFailLimit: max(st.LoginFailLimit, 0),
 		LoginFailWindowSec: st.LoginFailWindowSec, LoginLockSec: st.LoginLockSec,
@@ -3256,12 +4350,73 @@ func (s *Store) alertRuleStatusLocked() map[string]AlertRuleStatusView {
 	})
 	return status
 }
+func configTransferProfileFromNode(src *NodeProfile) *ConfigTransferProfile {
+	dst := &ConfigTransferProfile{}
+	if src == nil {
+		return dst
+	}
+	dst.ServerID = strings.TrimSpace(src.ServerID)
+	dst.AlertEnabled = scClonePtr(src.AlertEnabled)
+	dst.Alias = src.Alias
+	dst.Group = src.Group
+	dst.Tags = slices.Clone(src.Tags)
+	dst.Groups = slices.Clone(src.Groups)
+	dst.Region = src.Region
+	dst.HideFromCR = src.HideFromCR
+	dst.HideFromAll = src.HideFromAll
+	dst.Virtualization = src.Virtualization
+	dst.DiskType = src.DiskType
+	dst.DiskCheckIntervalSec = normalizeDiskCheckIntervalSec(src.DiskCheckIntervalSec)
+	dst.HiddenDisks = normalizeHiddenDisks(src.HiddenDisks)
+	dst.NetSpeedMbps = src.NetSpeedMbps
+	dst.ExpireAt = src.ExpireAt
+	dst.AutoRenew = src.AutoRenew
+	dst.RenewIntervalSec = src.RenewIntervalSec
+	dst.TrafficLimitBytes = src.TrafficLimitBytes
+	dst.TrafficLimitType = src.TrafficLimitType
+	dst.TrafficResetDay = src.TrafficResetDay
+	dst.TestIntervalSec = src.TestIntervalSec
+	dst.TestSelections = slices.Clone(src.TestSelections)
+	return dst
+}
+
+func nodeProfileFromConfigTransfer(src *ConfigTransferProfile) *NodeProfile {
+	dst := &NodeProfile{}
+	if src == nil {
+		return dst
+	}
+	dst.ServerID = strings.TrimSpace(src.ServerID)
+	dst.AlertEnabled = scClonePtr(src.AlertEnabled)
+	dst.Alias = src.Alias
+	dst.Group = src.Group
+	dst.Tags = slices.Clone(src.Tags)
+	dst.Groups = slices.Clone(src.Groups)
+	dst.Region = src.Region
+	dst.HideFromCR = src.HideFromCR
+	dst.HideFromAll = src.HideFromAll
+	dst.Virtualization = cleanAgentText(src.Virtualization, 64)
+	dst.DiskType = src.DiskType
+	dst.DiskCheckIntervalSec = normalizeDiskCheckIntervalSec(src.DiskCheckIntervalSec)
+	dst.HiddenDisks = normalizeHiddenDisks(src.HiddenDisks)
+	dst.NetSpeedMbps = src.NetSpeedMbps
+	dst.ExpireAt = src.ExpireAt
+	dst.AutoRenew = src.AutoRenew
+	dst.RenewIntervalSec = src.RenewIntervalSec
+	dst.TrafficLimitBytes = src.TrafficLimitBytes
+	dst.TrafficLimitType = src.TrafficLimitType
+	dst.TrafficResetDay = src.TrafficResetDay
+	dst.TestIntervalSec = src.TestIntervalSec
+	dst.TestSelections = slices.Clone(src.TestSelections)
+	return dst
+}
+
 func (s *Store) ExportConfig() ConfigTransferData {
 	s.mu.RLock()
 	view := s.settingsViewLocked()
-	profiles := scJSONCopyMap(s.profiles, func(d *ConfigTransferProfile) {
-		d.ServerID, d.DiskCheckIntervalSec = scTrim(d.ServerID), normalizeDiskCheckIntervalSec(d.DiskCheckIntervalSec)
-	})
+	profiles := make(map[string]*ConfigTransferProfile, len(s.profiles))
+	for id, p := range s.profiles {
+		profiles[id] = configTransferProfileFromNode(p)
+	}
 	s.mu.RUnlock()
 	view.TurnstileSiteKey, view.TurnstileSecretKey, view.AgentToken, view.AgentEndpointSuggestion = "", "", "", ""
 	view.AlertWebhook, view.AlertTelegramToken, view.AlertTelegramUserIDs, view.Commit = "", "", nil, ""
@@ -3302,7 +4457,7 @@ func requestIsSecure(r *http.Request, trusted bool) bool {
 	if r.TLS != nil {
 		return true
 	}
-	for _, p := range strings.Split(trustedForwardedHeader(r, trusted, "X-Forwarded-Proto"), ",") {
+	for p := range strings.SplitSeq(trustedForwardedHeader(r, trusted, "X-Forwarded-Proto"), ",") {
 		if proto := strings.TrimSpace(p); proto != "" {
 			return strings.EqualFold(proto, "https")
 		}
@@ -3313,7 +4468,7 @@ func requestExternalHost(r *http.Request, trusted bool) string {
 	if r == nil {
 		return ""
 	}
-	for _, p := range strings.Split(trustedForwardedHeader(r, trusted, "X-Forwarded-Host"), ",") {
+	for p := range strings.SplitSeq(trustedForwardedHeader(r, trusted, "X-Forwarded-Host"), ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			return normalizeExternalHost(p)
 		}
@@ -3340,7 +4495,7 @@ func validExternalHost(raw string) bool {
 	p, err := url.Parse("http://" + raw)
 	return err == nil && p.Host == raw && p.Hostname() != "" && p.User == nil && p.Path == ""
 }
-func (s *Store) AlertWebhook() string { return scTrim(s.Credentials().AlertWebhook) }
+func (s *Store) AlertWebhook() string { return strings.TrimSpace(s.Credentials().AlertWebhook) }
 func (s *Store) SiteTitle() string    { return normalizeSiteTitle(s.Credentials().SiteTitle) }
 func (s *Store) TelegramSettings() (string, []int64) {
 	s.mu.RLock()
@@ -3366,7 +4521,7 @@ func (s *Store) NotifyChannelByID(id string) *NotifyChannel {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if i := slices.IndexFunc(s.settings.NotifyChannels, func(ch NotifyChannel) bool { return ch.ID == id }); i >= 0 {
-		return scPtr(cloneNotifyChannel(s.settings.NotifyChannels[i]))
+		return new(cloneNotifyChannel(s.settings.NotifyChannels[i]))
 	}
 	return nil
 }
@@ -3384,7 +4539,7 @@ func (s *Store) UpdateSettings(u SettingsUpdate) (SettingsView, error) {
 	var storedPass, newPassHash string
 	var passChanged bool
 	if u.AdminPass != nil {
-		pass := scTrim(*u.AdminPass)
+		pass := strings.TrimSpace(*u.AdminPass)
 		if pass == "" {
 			return SettingsView{}, errors.New("admin_pass invalid")
 		}
@@ -3405,7 +4560,7 @@ func (s *Store) UpdateSettings(u SettingsUpdate) (SettingsView, error) {
 		return err
 	}
 	trimCheck := func(fn func(string) error) func(string) (string, error) {
-		return func(v string) (string, error) { return scTrim(v), fn(scTrim(v)) }
+		return func(v string) (string, error) { return strings.TrimSpace(v), fn(strings.TrimSpace(v)) }
 	}
 	normalizeHTTPCheck := func(fn func(string) error) func(string) (string, error) {
 		return func(v string) (string, error) {
@@ -3432,7 +4587,7 @@ func (s *Store) UpdateSettings(u SettingsUpdate) (SettingsView, error) {
 			scWhen(f.in != nil && err == nil, func() { *f.dst = scDo(&err, func() (string, error) { return f.fn(*f.in) }) })
 		}
 		if u.AdminUser != nil && err == nil {
-			user := scTrim(*u.AdminUser)
+			user := strings.TrimSpace(*u.AdminUser)
 			err = scErrIf(user == "", "admin_user invalid")
 			scWhen(err == nil && user != st.AdminUser, func() { st.AdminUser = user })
 			scWhen(err == nil && user != orig.AdminUser, func() { st.AdminPassPlain, st.BootstrapAdminPass = "", "" })
@@ -3450,13 +4605,13 @@ func (s *Store) UpdateSettings(u SettingsUpdate) (SettingsView, error) {
 			st.AdminPassPlain, st.BootstrapAdminPass = "", ""
 		}
 		if u.TurnstileSiteKey != nil && err == nil {
-			sk := scTrim(*u.TurnstileSiteKey)
-			if err = scErrIf(sk != "" && sk != scTrim(st.TurnstileSiteKey) && u.TurnstileSecretKey == nil && scTrim(st.TurnstileSecretKey) != "", "更换 turnstile_site_key 时必须同时填写新的 turnstile_secret_key"); err == nil {
+			sk := strings.TrimSpace(*u.TurnstileSiteKey)
+			if err = scErrIf(sk != "" && sk != strings.TrimSpace(st.TurnstileSiteKey) && u.TurnstileSecretKey == nil && strings.TrimSpace(st.TurnstileSecretKey) != "", "更换 turnstile_site_key 时必须同时填写新的 turnstile_secret_key"); err == nil {
 				st.TurnstileSiteKey = sk
 				scSetIf(sk == "", &st.TurnstileSecretKey, "")
 			}
 		}
-		scSetFn(&st.TurnstileSecretKey, u.TurnstileSecretKey, scTrim)
+		scSetFn(&st.TurnstileSecretKey, u.TurnstileSecretKey, strings.TrimSpace)
 		err = cmp.Or(err, scErrIf((st.TurnstileSiteKey == "") != (st.TurnstileSecretKey == ""), "turnstile 站点 Key 与 Secret Key 需要同时配置"))
 		scSetFn(&st.SiteTitle, u.SiteTitle, func(v string) string { return scDefaultedTrim(v, defaultSiteTitle) })
 		scSetFn(&st.HomeTitle, u.HomeTitle, func(v string) string { return scDefaultedTrim(v, defaultHomeTitle) })
@@ -3490,11 +4645,11 @@ func (s *Store) UpdateSettings(u SettingsUpdate) (SettingsView, error) {
 		notifyTouched := u.NotifyChannels != nil || u.AlertWebhook != nil || u.AlertTelegramToken != nil || u.AlertTelegramUserIDs != nil
 		if u.NotifyChannels == nil {
 			scWhen(u.AlertWebhook != nil, func() {
-				w := scTrim(st.AlertWebhook)
+				w := strings.TrimSpace(st.AlertWebhook)
 				scUpsertLegacyChannel(st, legacyFeishuChannelID, notifyChannelTypeFeishu, "飞书", w != "", nil, map[string]string{"webhook": w})
 			})
 			scWhen(u.AlertTelegramToken != nil || u.AlertTelegramUserIDs != nil, func() {
-				tok, ids := scTrim(st.AlertTelegramToken), normalizeTelegramUserIDs(st.AlertTelegramUserIDs)
+				tok, ids := strings.TrimSpace(st.AlertTelegramToken), normalizeTelegramUserIDs(st.AlertTelegramUserIDs)
 				scUpsertLegacyChannel(st, legacyTelegramChannelID, notifyChannelTypeTelegram, "Telegram", tok != "" && len(ids) > 0, map[string]string{"chat_ids": joinTelegramChatIDs(ids)}, map[string]string{"bot_token": tok})
 			})
 		} else if err == nil {
@@ -3609,7 +4764,7 @@ func (s *Store) UpdateSettings(u SettingsUpdate) (SettingsView, error) {
 	})
 	scWhen(u.Groups != nil || u.GroupTree != nil || u.GroupMoves != nil, func() {
 		gn, tk, tm := groupSelectionSets(s.settings)
-		applyGroupMap(false, func(g []string) ([]string, bool) {
+		applyGroupMap(true, func(g []string) ([]string, bool) {
 			kept := filterGroupSelections(g, gn, tk, tm)
 			return kept, len(kept) != len(g)
 		})
@@ -3642,29 +4797,35 @@ func (s *Store) ImportConfig(payload ConfigTransferData) (SettingsView, error) {
 	staged := scRLock(&s.mu, func() *Store {
 		return &Store{nodes: scCloneMapNonNil(s.nodes, scCloneNodeState), profiles: cloneProfiles(s.profiles), settings: cloneSettings(s.settings)}
 	})
-	v, optStr := payload.Settings, func(raw string) *string { return scIf(scTrim(raw) != "", scPtr(scTrim(raw)), nil) }
+	v := payload.Settings
+	optStr := func(raw string) *string {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			return new(trimmed)
+		}
+		return nil
+	}
 	groups, tree, cat, rules := slices.Clone(v.Groups), cloneGroupNodes(v.GroupTree), cloneTestCatalog(v.TestCatalog), cloneAlertRules(v.AlertRules)
 	if len(tree) == 0 && len(groups) > 0 {
 		tree = buildGroupTree(groups)
 	}
 	auth := preserveAdminAuthSecrets(cloneAdminAuthSettings(v.AdminAuth), staged.settings.AdminAuth)
-	auth.GitHub.Enabled, auth.OIDC.Enabled = auth.GitHub.Enabled && scTrim(auth.GitHub.ClientSecret) != "", auth.OIDC.Enabled && scTrim(auth.OIDC.ClientSecret) != ""
+	auth.GitHub.Enabled, auth.OIDC.Enabled = auth.GitHub.Enabled && strings.TrimSpace(auth.GitHub.ClientSecret) != "", auth.OIDC.Enabled && strings.TrimSpace(auth.OIDC.ClientSecret) != ""
 	auth.PasswordLoginEnabled = auth.PasswordLoginEnabled || !adminAuthProviderConfigured(auth)
 	ai := mergeRedactedAISettings(cloneAISettings(v.AISettings), staged.settings.AISettings)
 	u := SettingsUpdate{
-		AdminPath: scPtr(scTrim(v.AdminPath)), AgentToken: optStr(v.AgentToken), AgentEndpoint: scPtr(scTrim(v.AgentEndpoint)), PublicURL: scPtr(scTrim(v.PublicURL)),
-		SiteTitle: scPtr(scTrim(v.SiteTitle)), SiteIcon: scPtr(scTrim(v.SiteIcon)), SiteBackgroundImage: scPtr(scTrim(v.SiteBackgroundImage)),
-		HomeTitle: scPtr(scTrim(v.HomeTitle)), HomeSubtitle: scPtr(scTrim(v.HomeSubtitle)), Locale: scPtr(scTrim(v.Locale)),
-		RegionGroupEnabled: v.RegionGroupEnabled, ShowConsoleButton: v.ShowConsoleButton, AlertWebhook: optStr(v.AlertWebhook), AlertOfflineSec: scPtr(v.AlertOfflineSec),
-		LoginFailLimit: scPtr(v.LoginFailLimit), LoginFailWindowSec: scPtr(v.LoginFailWindowSec), LoginLockSec: scPtr(v.LoginLockSec),
+		AdminPath: new(strings.TrimSpace(v.AdminPath)), AgentToken: optStr(v.AgentToken), AgentEndpoint: new(strings.TrimSpace(v.AgentEndpoint)), PublicURL: new(strings.TrimSpace(v.PublicURL)),
+		SiteTitle: new(strings.TrimSpace(v.SiteTitle)), SiteIcon: new(strings.TrimSpace(v.SiteIcon)), SiteBackgroundImage: new(strings.TrimSpace(v.SiteBackgroundImage)),
+		HomeTitle: new(strings.TrimSpace(v.HomeTitle)), HomeSubtitle: new(strings.TrimSpace(v.HomeSubtitle)), Locale: new(strings.TrimSpace(v.Locale)),
+		RegionGroupEnabled: v.RegionGroupEnabled, ShowConsoleButton: v.ShowConsoleButton, AlertWebhook: optStr(v.AlertWebhook), AlertOfflineSec: new(v.AlertOfflineSec),
+		LoginFailLimit: new(v.LoginFailLimit), LoginFailWindowSec: new(v.LoginFailWindowSec), LoginLockSec: new(v.LoginLockSec),
 		AdminAuth: &auth, AISettings: &ai, Groups: &groups, GroupTree: &tree, TestCatalog: &cat,
-		ResourceHistoryDays: scPtr(normalizeResourceHistoryDays(v.ResourceHistoryDays)),
+		ResourceHistoryDays: new(normalizeResourceHistoryDays(v.ResourceHistoryDays)),
 	}
 	if sec := optStr(v.TurnstileSecretKey); sec != nil {
-		u.TurnstileSiteKey, u.TurnstileSecretKey = scPtr(scTrim(v.TurnstileSiteKey)), sec
+		u.TurnstileSiteKey, u.TurnstileSecretKey = new(strings.TrimSpace(v.TurnstileSiteKey)), sec
 	}
 	if tok := optStr(v.AlertTelegramToken); tok != nil {
-		u.AlertTelegramToken, u.AlertTelegramUserIDs = tok, scPtr(slices.Clone(v.AlertTelegramUserIDs))
+		u.AlertTelegramToken, u.AlertTelegramUserIDs = tok, new(slices.Clone(v.AlertTelegramUserIDs))
 	}
 	if len(v.NotifyChannels) > 0 {
 		chs := preserveRedactedNotifyChannels(scCloneSliceFn(v.NotifyChannels, func(ch *NotifyChannel) {
@@ -3675,15 +4836,22 @@ func (s *Store) ImportConfig(payload ConfigTransferData) (SettingsView, error) {
 			scWhen(chs[i].Enabled, func() { chs[i].Enabled = scSecond(newNotifier(chs[i])) == nil })
 		}
 		u.NotifyChannels = &chs
+	} else if u.AlertWebhook == nil && u.AlertTelegramToken == nil {
+		empty := []NotifyChannel{}
+		u.NotifyChannels = &empty
+	} else {
+		staged.settings.NotifyChannels = nil
 	}
-	scSetIf(len(rules) > 0, &u.AlertRules, &rules)
+	u.AlertRules = &rules
 	if _, err := staged.UpdateSettings(u); err != nil {
 		return SettingsView{}, err
 	}
 	staged.mu.Lock()
-	normProfiles, err := staged.normalizeProfilesForImportLocked(scJSONCopyMap(payload.Profiles, func(d *NodeProfile) {
-		d.ServerID, d.Virtualization, d.DiskCheckIntervalSec = scTrim(d.ServerID), cleanAgentText(d.Virtualization, 64), normalizeDiskCheckIntervalSec(d.DiskCheckIntervalSec)
-	}), staged.profiles)
+	importedProfiles := make(map[string]*NodeProfile, len(payload.Profiles))
+	for id, p := range payload.Profiles {
+		importedProfiles[id] = nodeProfileFromConfigTransfer(p)
+	}
+	normProfiles, err := staged.normalizeProfilesForImportLocked(importedProfiles, staged.profiles)
 	staged.mu.Unlock()
 	if err != nil {
 		return SettingsView{}, err
@@ -3691,7 +4859,7 @@ func (s *Store) ImportConfig(payload ConfigTransferData) (SettingsView, error) {
 	s.mu.Lock()
 	now, prevCfgs := time.Now(), make(map[string]AgentConfig, len(s.profiles))
 	for id, p := range s.profiles {
-		if tid := scTrim(id); tid != "" && p != nil {
+		if tid := strings.TrimSpace(id); tid != "" && p != nil {
 			prevCfgs[tid] = s.buildAgentConfigAtLocked(tid, now, false)
 		}
 	}
@@ -3716,13 +4884,18 @@ func (s *Store) ImportConfig(payload ConfigTransferData) (SettingsView, error) {
 }
 func mergeRedactedAISettings(imp, existing AISettings) AISettings {
 	imp, existing = cloneAISettings(imp), cloneAISettings(existing)
-	keep := func(in, old string) string { return scIf(scTrim(in) == "", scTrim(old), in) }
+	keep := func(in, old string) string {
+		if strings.TrimSpace(in) == "" {
+			return strings.TrimSpace(old)
+		}
+		return in
+	}
 	scWhen(sameAIBaseURL(applyAIProviderDefaults(aiProviderOpenAI, imp.OpenAI).BaseURL, applyAIProviderDefaults(aiProviderOpenAI, existing.OpenAI).BaseURL), func() {
 		imp.OpenAI.APIKey = keep(imp.OpenAI.APIKey, existing.OpenAI.APIKey)
 	})
 	byID := scIndexStr(existing.OpenAICompatibles, func(it AIProviderProfile) string { return it.ID })
 	for i := range imp.OpenAICompatibles {
-		if old, ok := byID[scTrim(imp.OpenAICompatibles[i].ID)]; ok && sameAIBaseURL(imp.OpenAICompatibles[i].BaseURL, old.BaseURL) {
+		if old, ok := byID[strings.TrimSpace(imp.OpenAICompatibles[i].ID)]; ok && sameAIBaseURL(imp.OpenAICompatibles[i].BaseURL, old.BaseURL) {
 			imp.OpenAICompatibles[i].APIKey = keep(imp.OpenAICompatibles[i].APIKey, old.APIKey)
 		}
 	}
@@ -3741,23 +4914,39 @@ func (s *Store) normalizeProfilesForImportLocked(profiles, existing map[string]*
 		}
 		p := &NodeProfile{}
 		scWhen(rawP != nil, func() { *p = *rawP })
-		p.Alias, p.Group, p.Tags, p.Groups = cleanAdminProfileText(p.Alias, 120), scTrim(p.Group), normalizeGroups(p.Tags), normalizeGroupSelections(p.Groups)
+		p.Alias, p.Group, p.Tags, p.Groups = cleanAdminProfileText(p.Alias, 120), strings.TrimSpace(p.Group), normalizeGroups(p.Tags), normalizeGroupSelections(p.Groups)
 		scWhen(len(p.Groups) == 0 && (p.Group != "" || len(p.Tags) > 0), func() { p.Groups = selectionsFromGroupTags(p.Group, p.Tags) })
 		p.Groups = filterGroupSelections(p.Groups, gn, tk, tm)
 		p.Group, p.Tags = "", nil
 		scWhen(len(p.Groups) > 0, func() { p.Group, p.Tags = primaryGroupTagsFromSelections(p.Groups) })
-		p.Region, p.Virtualization, p.DiskType = scFirst(normalizeRegionCode(p.Region)), cleanAgentText(p.Virtualization, 64), scTrim(p.DiskType)
+		p.Region, p.Virtualization, p.DiskType = scFirst(normalizeRegionCode(p.Region)), cleanAgentText(p.Virtualization, 64), strings.TrimSpace(p.DiskType)
 		p.NetSpeedMbps, p.ExpireAt, p.RenewIntervalSec = max(p.NetSpeedMbps, 0), max(p.ExpireAt, 0), max(p.RenewIntervalSec, 0)
-		p.TrafficLimitType, p.TrafficResetDay = scIf(scTrim(p.TrafficLimitType) != "", normalizeTrafficLimitType(p.TrafficLimitType), ""), scIf(p.TrafficResetDay != 0, normalizeTrafficResetDay(p.TrafficResetDay), 0)
+		scSetIf(!p.AutoRenew, &p.RenewIntervalSec, 0)
+		if strings.TrimSpace(string(p.TrafficLimitType)) != "" {
+			p.TrafficLimitType = normalizeTrafficLimitType(p.TrafficLimitType)
+		} else {
+			p.TrafficLimitType = ""
+		}
+		if p.TrafficResetDay != 0 {
+			p.TrafficResetDay = normalizeTrafficResetDay(p.TrafficResetDay)
+		}
 		p.TestIntervalSec, p.DiskCheckIntervalSec = scIf(p.TestIntervalSec <= 0, defaultTestIntervalSec, min(p.TestIntervalSec, 3600)), normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec)
+		p.HiddenDisks = normalizeHiddenDisks(p.HiddenDisks)
 		p.TestSelections = normalizeTestSelections(s.settings.TestCatalog, slices.Clone(p.TestSelections))
-		p.AlertEnabled, p.UpdatedAt = scIf(p.AlertEnabled == nil, boolPointer(true), scClonePtr(p.AlertEnabled)), scIf(p.UpdatedAt <= 0, now, p.UpdatedAt)
+		if p.AlertEnabled == nil {
+			p.AlertEnabled = new(true)
+		} else {
+			p.AlertEnabled = scClonePtr(p.AlertEnabled)
+		}
+		if p.UpdatedAt <= 0 {
+			p.UpdatedAt = now
+		}
 		out[id] = p
 	}
 	copyRT := func(dst, src *NodeProfile) {
-		dst.ServerID = scDefaultedTrim(dst.ServerID, scTrim(src.ServerID))
+		dst.ServerID = scDefaultedTrim(dst.ServerID, strings.TrimSpace(src.ServerID))
 		scWhen(dst.TrafficCounter == nil, func() { dst.TrafficCounter = scClonePtr(src.TrafficCounter) })
-		dst.AgentAuthToken, dst.AgentUpdate, dst.AgentUpdateState, dst.AgentUpdateTargetVersion, dst.AgentUpdateMessage, dst.AgentUpdateLeaseUntil, dst.AgentUpdateReportedAt = scTrim(src.AgentAuthToken), scClonePtr(src.AgentUpdate), scTrim(src.AgentUpdateState), scTrim(src.AgentUpdateTargetVersion), scTrim(src.AgentUpdateMessage), src.AgentUpdateLeaseUntil, src.AgentUpdateReportedAt
+		dst.AgentAuthToken, dst.AgentUpdate, dst.AgentUpdateState, dst.AgentUpdateTargetVersion, dst.AgentUpdateMessage, dst.AgentUpdateLeaseUntil, dst.AgentUpdateReportedAt = strings.TrimSpace(src.AgentAuthToken), scClonePtr(src.AgentUpdate), AgentUpdateState(strings.TrimSpace(string(src.AgentUpdateState))), strings.TrimSpace(src.AgentUpdateTargetVersion), strings.TrimSpace(src.AgentUpdateMessage), src.AgentUpdateLeaseUntil, src.AgentUpdateReportedAt
 	}
 	if existing != nil {
 		for id, p := range out {
@@ -3770,7 +4959,7 @@ func (s *Store) normalizeProfilesForImportLocked(profiles, existing map[string]*
 		for id := range s.nodes {
 			if old := existing[id]; !scHas(out, id) && old != nil {
 				carried := scDefaultProfile()
-				carried.AlertEnabled, carried.UpdatedAt = boolPointer(true), now
+				carried.AlertEnabled, carried.UpdatedAt = new(true), now
 				copyRT(carried, old)
 				out[id] = carried
 			}
@@ -3785,7 +4974,10 @@ func (s *Store) ensureProfileLocked(nodeID string) *NodeProfile {
 		s.profiles[nodeID] = p
 	}
 	p.DiskCheckIntervalSec = normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec)
-	scWhen(p.AlertEnabled == nil, func() { p.AlertEnabled = boolPointer(true) })
+	if len(p.HiddenDisks) > 0 {
+		p.HiddenDisks = normalizeHiddenDisks(p.HiddenDisks)
+	}
+	scWhen(p.AlertEnabled == nil, func() { p.AlertEnabled = new(true) })
 	scWhen(len(p.Groups) == 0 && (p.Group != "" || len(p.Tags) > 0), func() { p.Groups = selectionsFromGroupTags(p.Group, p.Tags) })
 	if len(p.Groups) > 0 && p.Group == "" && len(p.Tags) == 0 {
 		if legacy := normalizeGroups(p.Groups); len(legacy) > 0 {
@@ -3809,46 +5001,50 @@ func (s *Store) scRestoreProfileLocked(id string, prev *NodeProfile, had bool, s
 	}
 }
 func (s *Store) registerAgentAuthToken(nodeID, bootstrapToken string, now time.Time) (string, *agentAPIError) {
-	nodeID = scTrim(nodeID)
+	nodeID = strings.TrimSpace(nodeID)
 	scWhen(now.IsZero(), func() { now = time.Now() })
-	bt := scTrim(bootstrapToken)
+	bt := strings.TrimSpace(bootstrapToken)
 	s.mu.Lock()
 	if p := s.profiles[nodeID]; p != nil {
-		if existing := scTrim(p.AgentAuthToken); existing != "" && bt != "" && subtle.ConstantTimeCompare([]byte(existing), []byte(bt)) == 1 {
+		if existing := strings.TrimSpace(p.AgentAuthToken); existing != "" && bt != "" && subtle.ConstantTimeCompare([]byte(existing), []byte(bt)) == 1 {
 			s.mu.Unlock()
 			return existing, nil
 		}
 	}
-	if exp := scTrim(s.settings.AgentToken); exp == "" || bt == "" || subtle.ConstantTimeCompare([]byte(exp), []byte(bt)) != 1 {
+	if exp := strings.TrimSpace(s.settings.AgentToken); exp == "" || bt == "" || subtle.ConstantTimeCompare([]byte(exp), []byte(bt)) != 1 {
 		ok := s.allowAgentRateLocked("register-invalid:*", time.Minute, 30, now, false)
 		s.mu.Unlock()
-		return "", scIf(!ok, agentRateLimitError(), scAgentErr(401, "invalid bootstrap token"))
-	}
-	if !s.allowAgentRateLocked("register:*", time.Minute, 30, now, false) {
-		s.mu.Unlock()
-		return "", agentRateLimitError()
+		if !ok {
+			return "", agentRateLimitError()
+		}
+		return "", scAgentErr(401, "invalid bootstrap token")
 	}
 	isDup := func(tok string) bool {
-		if tok = scTrim(tok); tok == "" {
+		if tok = strings.TrimSpace(tok); tok == "" {
 			return false
 		}
 		for k, p := range s.profiles {
-			if k != nodeID && p != nil && scTrim(p.AgentAuthToken) == tok {
+			if k != nodeID && p != nil && strings.TrimSpace(p.AgentAuthToken) == tok {
 				return true
 			}
 		}
 		return false
 	}
 	if p := s.profiles[nodeID]; p != nil {
-		if tok := scTrim(p.AgentAuthToken); tok != "" && !isDup(tok) {
+		if tok := strings.TrimSpace(p.AgentAuthToken); tok != "" && !isDup(tok) {
 			s.mu.Unlock()
-			var pending bool
-			scLock(&s.persistMu, func() { pending = s.persistPending })
+			s.persistMu.Lock()
+			pending := s.persistPending
+			s.persistMu.Unlock()
 			if pending && s.persist() != nil {
 				return "", agentServiceUnavailable("persist failed, retry later")
 			}
 			return tok, nil
 		}
+	}
+	if !s.allowAgentRateLocked("register:*", time.Minute, 30, now, false) {
+		s.mu.Unlock()
+		return "", agentRateLimitError()
 	}
 	if !s.allowAgentRateLocked("register:"+nodeID, time.Minute, 1, now, false) {
 		s.mu.Unlock()
@@ -3856,7 +5052,7 @@ func (s *Store) registerAgentAuthToken(nodeID, bootstrapToken string, now time.T
 	}
 	prevP, hadP := s.profiles[nodeID]
 	prevSnap, p, changed := cloneNodeProfileValue(prevP), s.ensureProfileLocked(nodeID), false
-	if scTrim(p.AgentAuthToken) == "" || isDup(p.AgentAuthToken) {
+	if strings.TrimSpace(p.AgentAuthToken) == "" || isDup(p.AgentAuthToken) {
 		tok, err := s.scGenUniqueProfileTokenLocked(40, func(np *NodeProfile) string { return np.AgentAuthToken })
 		if err != nil {
 			log.Printf("生成 Agent 凭据失败: %v", err)
@@ -3866,7 +5062,7 @@ func (s *Store) registerAgentAuthToken(nodeID, bootstrapToken string, now time.T
 		}
 		p.AgentAuthToken, p.UpdatedAt, changed = tok, time.Now().Unix(), true
 	}
-	tok := scTrim(p.AgentAuthToken)
+	tok := strings.TrimSpace(p.AgentAuthToken)
 	s.mu.Unlock()
 	if changed && s.persist() != nil {
 		return "", agentServiceUnavailable("persist failed, retry later")
@@ -3881,7 +5077,7 @@ func (s *Store) scGenUniqueProfileTokenLocked(length int, get func(*NodeProfile)
 		}
 		used := tok == ""
 		for _, p := range s.profiles {
-			if p != nil && scTrim(get(p)) == tok {
+			if p != nil && strings.TrimSpace(get(p)) == tok {
 				used = true
 				break
 			}
@@ -3906,8 +5102,8 @@ func ensureServerIDsForProfiles(profiles map[string]*NodeProfile, nodes map[stri
 			profiles[nodeID] = p
 		}
 		p.DiskCheckIntervalSec = normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec)
-		scWhen(p.AlertEnabled == nil, func() { p.AlertEnabled = boolPointer(true) })
-		id, err := scUniqueTokenID(used, scTrim(p.ServerID), "")
+		scWhen(p.AlertEnabled == nil, func() { p.AlertEnabled = new(true) })
+		id, err := scUniqueTokenID(used, strings.TrimSpace(p.ServerID), "")
 		if err != nil {
 			return err
 		}
@@ -3917,7 +5113,7 @@ func ensureServerIDsForProfiles(profiles map[string]*NodeProfile, nodes map[stri
 }
 func (s *Store) scHasNode(id string) bool { return scHas(s.nodes, id) || scHas(s.profiles, id) }
 func (s *Store) scSetAlertEnabledLocked(id string, p *NodeProfile, enabled bool) bool {
-	p.AlertEnabled = boolPointer(enabled)
+	p.AlertEnabled = new(enabled)
 	if !enabled {
 		delete(s.alerted, id)
 		s.clearNodeRuleStatesLocked(id)
@@ -3925,7 +5121,7 @@ func (s *Store) scSetAlertEnabledLocked(id string, p *NodeProfile, enabled bool)
 	return enabled
 }
 func (s *Store) UpdateProfile(nodeID string, u NodeProfileUpdate) (NodeProfile, bool, error) {
-	if nodeID = scTrim(nodeID); nodeID == "" {
+	if nodeID = strings.TrimSpace(nodeID); nodeID == "" {
 		return NodeProfile{}, false, nil
 	}
 	defer s.scLockAgentNode(nodeID, false)()
@@ -3944,6 +5140,7 @@ func (s *Store) UpdateProfile(nodeID string, u NodeProfileUpdate) (NodeProfile, 
 		p.Group, p.Tags = primaryGroupTagsFromSelections(p.Groups)
 	} else if u.Group != nil || u.Tags != nil {
 		p.Groups = selectionsFromGroupTags(p.Group, p.Tags)
+		p.Group, p.Tags = primaryGroupTagsFromSelections(p.Groups)
 	} else if len(p.Groups) > 0 {
 		p.Groups = normalizeGroupSelections(p.Groups)
 	}
@@ -3951,8 +5148,9 @@ func (s *Store) UpdateProfile(nodeID string, u NodeProfileUpdate) (NodeProfile, 
 	s.invalidateNodeRuleEvalLocked(nodeID)
 	scSetFn(&p.Region, u.Region, func(v string) string { return scFirst(normalizeRegionCode(v)) })
 	scSetFn(&p.Virtualization, u.Virtualization, func(v string) string { return cleanAgentText(v, 64) })
-	scSetFn(&p.DiskType, u.DiskType, scTrim)
+	scSetFn(&p.DiskType, u.DiskType, strings.TrimSpace)
 	cfgChanged = scSetFn(&p.DiskCheckIntervalSec, u.DiskCheckIntervalSec, normalizeDiskCheckIntervalSec) || cfgChanged
+	scSetFn(&p.HiddenDisks, u.HiddenDisks, normalizeHiddenDisks)
 	if p.DiskCheckIntervalSec == disabledDiskCheckIntervalSec {
 		s.clearNodeDiskDetailsLocked(nodeID)
 	}
@@ -3978,9 +5176,43 @@ func (s *Store) UpdateProfile(nodeID string, u NodeProfileUpdate) (NodeProfile, 
 		scSetIf(!p.AutoRenew, &p.RenewIntervalSec, 0)
 	}
 	scSet(&p.TrafficLimitBytes, u.TrafficLimitBytes)
-	scSetFn(&p.TrafficLimitType, u.TrafficLimitType, func(v string) string { return scIf(scTrim(v) == "", "", normalizeTrafficLimitType(scTrim(v))) })
+	scSetFn(&p.TrafficLimitType, u.TrafficLimitType, func(v TrafficLimitType) TrafficLimitType {
+		if strings.TrimSpace(string(v)) == "" {
+			return ""
+		}
+		return normalizeTrafficLimitType(v)
+	})
 	scSetFn(&p.TrafficResetDay, u.TrafficResetDay, func(v int) int { return scIf(v == 0, 0, normalizeTrafficResetDay(v)) })
-	scWhen(u.TrafficLimitBytes != nil || u.TrafficLimitType != nil || u.TrafficResetDay != nil, func() { s.reconcileTrafficCounterCycleLocked(nodeID, p, time.Now()) })
+	scWhen(u.TrafficLimitBytes != nil || u.TrafficLimitType != nil || u.TrafficResetDay != nil, func() {
+		now := time.Now()
+		s.reconcileTrafficCounterCycleLocked(nodeID, p, now)
+		used := trafficUsedBytes(p)
+		for _, r := range s.settings.AlertRules {
+			if r.Metric != alertMetricTrafficQuota {
+				continue
+			}
+			if p.TrafficLimitBytes == 0 || p.TrafficCounter == nil {
+				delete(s.alertStates, ruleStateKey(nodeID, r.ID))
+				continue
+			}
+			startPct := 80.0
+			if r.Threshold > 0 {
+				startPct = r.Threshold
+			}
+			pct := float64(used) / float64(p.TrafficLimitBytes) * 100
+			var step float64
+			if pct >= startPct {
+				step = min(100.0, startPct+math.Floor((pct-startPct)/5)*5)
+			}
+			if step <= 0 {
+				delete(s.alertStates, ruleStateKey(nodeID, r.ID))
+			} else if st, ok := sfAlertStateGet(s.alertStates, nodeID, r.ID); ok && st.LastStepPct > step {
+				st.LastStepPct = step
+				s.alertStates[ruleStateKey(nodeID, r.ID)] = st
+			}
+		}
+		expChanged = true
+	})
 	scWhen(u.TestIntervalSec != nil && *u.TestIntervalSec > 0, func() { p.TestIntervalSec, cfgChanged = *u.TestIntervalSec, true })
 	scWhen(u.TestSelections != nil, func() {
 		p.TestSelections, cfgChanged = normalizeTestSelections(s.settings.TestCatalog, *u.TestSelections), true
@@ -3994,12 +5226,12 @@ func (s *Store) UpdateProfile(nodeID string, u NodeProfileUpdate) (NodeProfile, 
 	return res, true, s.persist()
 }
 func (s *Store) UpdateAlertEnabledByServerID(serverID string, enabled bool) (string, string, bool, error) {
-	if serverID = scTrim(serverID); serverID == "" {
+	if serverID = strings.TrimSpace(serverID); serverID == "" {
 		return "", "", false, nil
 	}
 	nodeID := scRLock(&s.mu, func() string {
 		for id, p := range s.profiles {
-			if p != nil && scTrim(p.ServerID) == serverID {
+			if p != nil && strings.TrimSpace(p.ServerID) == serverID {
 				return id
 			}
 		}
@@ -4010,7 +5242,7 @@ func (s *Store) UpdateAlertEnabledByServerID(serverID string, enabled bool) (str
 	}
 	defer s.scLockAgentNode(nodeID, false)()
 	s.mu.Lock()
-	if p := s.profiles[nodeID]; p == nil || scTrim(p.ServerID) != serverID {
+	if p := s.profiles[nodeID]; p == nil || strings.TrimSpace(p.ServerID) != serverID {
 		s.mu.Unlock()
 		return "", "", false, nil
 	}
@@ -4022,25 +5254,36 @@ func (s *Store) UpdateAlertEnabledByServerID(serverID string, enabled bool) (str
 }
 func (s *Store) scLockAgentNode(nodeID string, write bool) func() {
 	s.agentMutationMu.RLock()
-	nodeID = scTrim(nodeID)
-	var l *nodeMutationLock
-	scLock(&s.nodeMutationMu, func() {
-		if l = s.nodeMutationLocks[nodeID]; l == nil {
-			l = &nodeMutationLock{}
-			scPut(&s.nodeMutationLocks, nodeID, l)
+	nodeID = strings.TrimSpace(nodeID)
+	s.nodeMutationMu.Lock()
+	l := s.nodeMutationLocks[nodeID]
+	if l == nil {
+		l = &nodeMutationLock{}
+		if s.nodeMutationLocks == nil {
+			s.nodeMutationLocks = make(map[string]*nodeMutationLock)
 		}
-		l.refs++
-	})
-	scIf(write, l.mu.Lock, l.mu.RLock)()
+		s.nodeMutationLocks[nodeID] = l
+	}
+	l.refs++
+	s.nodeMutationMu.Unlock()
+	if write {
+		l.mu.Lock()
+	} else {
+		l.mu.RLock()
+	}
 	return func() {
-		scIf(write, l.mu.Unlock, l.mu.RUnlock)()
-		scLock(&s.nodeMutationMu, func() {
-			if s.nodeMutationLocks[nodeID] == l {
-				if l.refs--; l.refs <= 0 {
-					delete(s.nodeMutationLocks, nodeID)
-				}
+		if write {
+			l.mu.Unlock()
+		} else {
+			l.mu.RUnlock()
+		}
+		s.nodeMutationMu.Lock()
+		if s.nodeMutationLocks[nodeID] == l {
+			if l.refs--; l.refs <= 0 {
+				delete(s.nodeMutationLocks, nodeID)
 			}
-		})
+		}
+		s.nodeMutationMu.Unlock()
 		s.agentMutationMu.RUnlock()
 	}
 }
@@ -4138,6 +5381,7 @@ func (s *Store) DeleteNode(nodeID string) (bool, error) {
 			scWhen(len(sc.Exclude) > 0, func() { sc.Exclude = rm(sc.Exclude) })
 			return true
 		})
+		s.clearAgentUpdateDedupLocked(nodeID)
 		s.invalidateRuleEvalCacheLocked()
 		s.bumpProbesOverviewGen()
 		scWhen(histErr == nil, unmark)
@@ -4167,6 +5411,7 @@ func (s *Store) ClearNodes() error {
 	scLock(&s.mu, func() {
 		s.nodes, s.profiles, s.alerted = map[string]NodeState{}, map[string]*NodeProfile{}, map[string]AlertedState{}
 		s.alertStates, s.ruleSamples, s.offlineSessions, s.configRefresh = map[string]RuleAlertState{}, map[ruleSampleKey][]ruleSample{}, map[string]OfflineSessionState{}, map[string]struct{}{}
+		s.clearAgentUpdateDedupLocked("")
 		s.scTransformScopesLocked(func(sc *AlertScope) bool {
 			sc.Nodes, sc.Exclude = nil, nil
 			return true
@@ -4242,7 +5487,7 @@ func (s *Store) scTransformScopesLocked(fn func(*AlertScope) bool) (rulesChanged
 	return rulesChanged, catalogChanged
 }
 func (s *Store) QueueAgentUpdate(nodeID string, inst AgentUpdateInstruction) (NodeProfile, agentUpdateQueueStatus, error) {
-	if nodeID = scTrim(nodeID); nodeID == "" {
+	if nodeID = strings.TrimSpace(nodeID); nodeID == "" {
 		return NodeProfile{}, agentUpdateQueueNotFound, nil
 	}
 	defer s.scLockAgentNode(nodeID, false)()
@@ -4257,7 +5502,7 @@ func (s *Store) QueueAgentUpdate(nodeID string, inst AgentUpdateInstruction) (No
 		s.mu.Unlock()
 		return res, agentUpdateQueueActive, nil
 	}
-	inst.Version, inst.DownloadURL, inst.ChecksumURL, inst.ID = scTrim(inst.Version), scTrim(inst.DownloadURL), scTrim(inst.ChecksumURL), scTrim(inst.ID)
+	inst.Version, inst.DownloadURL, inst.ChecksumURL, inst.ID = strings.TrimSpace(inst.Version), strings.TrimSpace(inst.DownloadURL), strings.TrimSpace(inst.ChecksumURL), strings.TrimSpace(inst.ID)
 	if inst.ID == "" {
 		id, err := newAgentUpdateID()
 		if err != nil {
@@ -4282,9 +5527,9 @@ func (s *Store) applyAgentUpdateReportNodeLocked(nodeID string, report AgentUpda
 	prevP, hadP := s.profiles[nodeID]
 	prevSnap, p := cloneNodeProfileValue(prevP), s.ensureProfileLocked(nodeID)
 	state, ok := normalizeAgentUpdateReportState(report.State)
-	match := p.AgentUpdate != nil && scTrim(report.ID) != "" && scTrim(report.ID) == scTrim(p.AgentUpdate.ID) &&
-		updater.VersionsEqual(scTrim(report.Version), scDefaultedTrim(p.AgentUpdateTargetVersion, scTrim(p.AgentUpdate.Version)))
-	curSt := scLow(p.AgentUpdateState)
+	match := p.AgentUpdate != nil && strings.TrimSpace(report.ID) != "" && strings.TrimSpace(report.ID) == strings.TrimSpace(p.AgentUpdate.ID) &&
+		updater.VersionsEqual(strings.TrimSpace(report.Version), scDefaultedTrim(p.AgentUpdateTargetVersion, strings.TrimSpace(p.AgentUpdate.Version)))
+	curSt := AgentUpdateState(scLow(string(p.AgentUpdateState)))
 	allowed := isAgentUpdateTerminalState(state) || (curSt == "" || curSt == agentUpdateStatePending) && state == agentUpdateStateUpdating ||
 		curSt == agentUpdateStateUpdating && (state == agentUpdateStateUpdating || state == agentUpdateStateRestarting) ||
 		curSt == agentUpdateStateRestarting && state == agentUpdateStateRestarting
@@ -4292,9 +5537,17 @@ func (s *Store) applyAgentUpdateReportNodeLocked(nodeID string, report AgentUpda
 		s.mu.Unlock()
 		return false, nil
 	}
-	nowU, lease := time.Now().Unix(), map[string]int64{agentUpdateStateUpdating: 600, agentUpdateStateRestarting: 300}[state]
-	p.AgentUpdateState, p.AgentUpdateMessage, p.AgentUpdateReportedAt, p.UpdatedAt = state, scTrim(report.Message), nowU, nowU
-	p.AgentUpdateTargetVersion, p.AgentUpdateLeaseUntil = cmp.Or(scTrim(report.Version), p.AgentUpdateTargetVersion), scIf(lease > 0, nowU+lease, 0)
+	nowU := time.Now().Unix()
+	var lease int64
+	switch state {
+	case agentUpdateStateUpdating:
+		lease = 600
+	case agentUpdateStateRestarting:
+		lease = 300
+	default:
+	}
+	p.AgentUpdateState, p.AgentUpdateMessage, p.AgentUpdateReportedAt, p.UpdatedAt = state, strings.TrimSpace(report.Message), nowU, nowU
+	p.AgentUpdateTargetVersion, p.AgentUpdateLeaseUntil = cmp.Or(strings.TrimSpace(report.Version), p.AgentUpdateTargetVersion), scIf(lease > 0, nowU+lease, 0)
 	scWhen(isAgentUpdateTerminalState(state), func() { p.AgentUpdate, p.AgentUpdateLeaseUntil = nil, 0 })
 	s.mu.Unlock()
 	if err := s.persist(); err != nil {
@@ -4304,16 +5557,40 @@ func (s *Store) applyAgentUpdateReportNodeLocked(nodeID string, report AgentUpda
 	return true, nil
 }
 func (s *Store) HasPendingAgentConfigRefresh(id string) bool {
-	return scTrim(id) != "" && scRLock(&s.mu, func() bool { return scHas(s.configRefresh, scTrim(id)) })
+	return strings.TrimSpace(id) != "" && scRLock(&s.mu, func() bool { return scHas(s.configRefresh, strings.TrimSpace(id)) })
 }
 func (s *Store) markAgentConfigRefreshLocked(id string) {
-	scWhen(scTrim(id) != "", func() { scPut(&s.configRefresh, scTrim(id), struct{}{}) })
+	scWhen(strings.TrimSpace(id) != "", func() { scPut(&s.configRefresh, strings.TrimSpace(id), struct{}{}) })
+}
+func (s *Store) clearStaleFailedAgentUpdateIfCurrent(nodeID, currentVer, latestVer string) bool {
+	cur, latest := strings.TrimSpace(currentVer), strings.TrimSpace(latestVer)
+	if nodeID = strings.TrimSpace(nodeID); nodeID == "" || cur == "" || latest == "" || updater.HasVersionUpdate(cur, latest) || !updater.VersionCurrentOrNewer(cur, latest) {
+		return false
+	}
+	s.mu.Lock()
+	p := s.profiles[nodeID]
+	if p == nil || p.AgentUpdate != nil || AgentUpdateState(scLow(string(p.AgentUpdateState))) != agentUpdateStateFailed {
+		s.mu.Unlock()
+		return false
+	}
+	nowU := time.Now().Unix()
+	p.AgentUpdateState = agentUpdateStateSucceeded
+	p.AgentUpdateTargetVersion = cmp.Or(cur, latest)
+	p.AgentUpdateMessage = "节点已是最新版本"
+	p.AgentUpdateLeaseUntil = 0
+	p.AgentUpdateReportedAt = nowU
+	p.UpdatedAt = nowU
+	s.persistDirtyGen++
+	s.mu.Unlock()
+	s.persistLogged()
+	return true
 }
 func (s *Store) DeliverAgentConfig(nodeID string, remoteUpdateCapable bool) (AgentConfig, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg, leaseUpdated := s.buildAgentConfigAtLocked(nodeID, time.Now(), remoteUpdateCapable), false
 	if cfg.Update != nil && s.profiles[nodeID] != nil {
+		s.profiles[nodeID].AgentUpdateState = agentUpdateStatePending
 		s.profiles[nodeID].AgentUpdateLeaseUntil, leaseUpdated = time.Now().Add(2*time.Minute).Unix(), true
 	}
 	delete(s.configRefresh, nodeID)
@@ -4328,7 +5605,7 @@ func (s *Store) buildAgentConfigAtLocked(nodeID string, now time.Time, remoteUpd
 	if node, ok := s.nodes[nodeID]; remoteUpdateCapable && ok && resolveAgentUpdateSupported(node.Stats) && p.AgentUpdate != nil && !isAgentUpdateTerminalState(p.AgentUpdateState) && p.AgentUpdateLeaseUntil <= now.Unix() {
 		upd = scClonePtr(p.AgentUpdate)
 	}
-	return AgentConfig{scTrim(p.AgentAuthToken), p.TestIntervalSec, normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec), slices.Clone(s.resolveTestsLocked(nodeID, p)), upd}
+	return AgentConfig{strings.TrimSpace(p.AgentAuthToken), p.TestIntervalSec, normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec), slices.Clone(s.resolveTestsLocked(nodeID, p)), upd}
 }
 func (s *Store) reconcileAgentConfigRefreshLocked(previous map[string]AgentConfig, now time.Time) {
 	eq := func(a, b AgentConfig) bool {
@@ -4344,7 +5621,7 @@ func (s *Store) reconcileAgentConfigRefreshLocked(previous map[string]AgentConfi
 	}
 	defCfg := AgentConfig{TestIntervalSec: defaultTestIntervalSec, DiskCheckIntervalSec: defaultDiskCheckIntervalSec, Tests: []metrics.NetworkTestConfig{}}
 	for id, p := range s.profiles {
-		if id = scTrim(id); id == "" || p == nil {
+		if id = strings.TrimSpace(id); id == "" || p == nil {
 			delete(s.configRefresh, id)
 		} else if !scHas(previous, id) && !eq(defCfg, s.buildAgentConfigAtLocked(id, now, false)) {
 			s.markAgentConfigRefreshLocked(id)
@@ -4371,7 +5648,7 @@ func (s *Store) snapshotPersistedLocked() PersistedData {
 		return snap
 	}
 	for id := range s.pendingNodeDeletes {
-		if id = scTrim(id); id != "" {
+		if id = strings.TrimSpace(id); id != "" {
 			delete(snap.Profiles, id)
 			delete(snap.Nodes, id)
 			delete(snap.OfflineSessions, id)
@@ -4384,13 +5661,127 @@ func (s *Store) snapshotPersistedLocked() PersistedData {
 	return snap
 }
 func (s *Store) persist() error {
+	_ = s.checkRuntimeInvariants("persist")
 	if s.dataPath == "" {
 		return nil
 	}
-	_ = s.checkRuntimeInvariants("persist")
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
-	return s.persistLocked()
+	err := s.persistLocked()
+	if err == nil && s.hasDirtySideTables() {
+		_ = s.flushSideTablesLocked()
+		s.refreshPersistRetryNeededLocked()
+	}
+	return err
+}
+func (s *Store) HasPendingPersist() bool {
+	return s != nil && s.persistRetryNeeded.Load()
+}
+func (s *Store) hasDirtySideTables() bool {
+	if !s.sqliteSideTableEnabled() {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.pendingDedupClearAll || len(s.pendingDedupDeletes) > 0 {
+		return true
+	}
+	for _, entry := range s.telegramOffsets {
+		if entry.lastUpdateID > entry.persistedID {
+			return true
+		}
+	}
+	for _, entry := range s.agentUpdateDedup {
+		if entry.dirty {
+			return true
+		}
+	}
+	return false
+}
+func (s *Store) refreshPersistRetryNeededLocked() {
+	s.persistRetryNeeded.Store(s.persistPending || s.hasDirtySideTables())
+}
+func (s *Store) flushSideTablesLocked() error {
+	if !s.sqliteSideTableEnabled() {
+		return nil
+	}
+	var errs []error
+	if delErr := s.flushPendingDedupDeletesLocked(); delErr != nil {
+		errs = append(errs, delErr)
+	}
+	type dirtyOffset struct {
+		botKey       string
+		lastUpdateID int64
+		updatedAt    int64
+	}
+	var dirtyOffsets []dirtyOffset
+	var dirtyDedup []sqliteAgentUpdateReportRow
+	s.mu.RLock()
+	for botKey, entry := range s.telegramOffsets {
+		if entry.lastUpdateID > entry.persistedID {
+			dirtyOffsets = append(dirtyOffsets, dirtyOffset{botKey: botKey, lastUpdateID: entry.lastUpdateID, updatedAt: entry.updatedAt})
+		}
+	}
+	if !s.pendingDedupClearAll {
+		for k, entry := range s.agentUpdateDedup {
+			if entry.dirty && !scHas(s.pendingDedupDeletes, k.NodeID) {
+				dirtyDedup = append(dirtyDedup, sqliteAgentUpdateReportRow{
+					NodeID:    k.NodeID,
+					UpdateID:  k.UpdateID,
+					State:     string(entry.State),
+					Version:   entry.Version,
+					Message:   entry.Message,
+					UpdatedAt: entry.UpdatedAt,
+				})
+			}
+		}
+	}
+	s.mu.RUnlock()
+	if len(dirtyOffsets) == 0 && len(dirtyDedup) == 0 {
+		return errors.Join(errs...)
+	}
+	for _, item := range dirtyOffsets {
+		if err := saveSQLiteTelegramBotOffset(s.dataPath, s.stateDB, item.botKey, item.lastUpdateID, item.updatedAt); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		s.mu.Lock()
+		if entry, ok := s.telegramOffsets[item.botKey]; ok && entry.persistedID < item.lastUpdateID {
+			entry.persistedID = item.lastUpdateID
+			s.telegramOffsets[item.botKey] = entry
+		}
+		s.mu.Unlock()
+	}
+	for _, row := range dirtyDedup {
+		if err := upsertSQLiteAgentUpdateReport(s.dataPath, s.stateDB, row); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		key := agentUpdateDedupKey{NodeID: row.NodeID, UpdateID: row.UpdateID}
+		s.mu.Lock()
+		if cur, ok := s.agentUpdateDedup[key]; ok && string(cur.State) == row.State && cur.Version == row.Version && cur.Message == row.Message && cur.UpdatedAt == row.UpdatedAt {
+			cur.dirty = false
+			s.agentUpdateDedup[key] = cur
+		}
+		s.mu.Unlock()
+	}
+	return errors.Join(errs...)
+}
+func (s *Store) RetryPendingPersist() error {
+	if s == nil || s.dataPath == "" {
+		return nil
+	}
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+	var mainErr, sideErr error
+	if s.persistPending {
+		mainErr = s.persistLocked()
+	}
+	if mainErr == nil && s.hasDirtySideTables() {
+		sideErr = s.flushSideTablesLocked()
+	}
+	s.refreshPersistRetryNeededLocked()
+	return errors.Join(mainErr, sideErr)
 }
 func (s *Store) persistLocked() error {
 	s.mu.RLock()
@@ -4489,7 +5880,7 @@ func (s *Store) close(forcePersist bool) error {
 	s.stopPeriodicPersistWorker()
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
-	var persistErr error
+	var persistErr, sideErr error
 	if s.dataPath != "" {
 		dirty := forcePersist || s.persistPending || scRLock(&s.mu, func() bool {
 			return s.persistDirtyGen > s.persistedGen
@@ -4497,11 +5888,15 @@ func (s *Store) close(forcePersist bool) error {
 		if dirty {
 			persistErr = s.persistLocked()
 		}
+		if s.hasDirtySideTables() {
+			sideErr = s.flushSideTablesLocked()
+		}
+		s.refreshPersistRetryNeededLocked()
 	}
 	db := s.stateDB
 	s.stateDB = nil
 	closeErr := closeSQLiteStateDB(db)
-	return errors.Join(persistErr, closeErr)
+	return errors.Join(persistErr, sideErr, closeErr)
 }
 func (s *Store) writePersistedSnapshotLocked(data PersistedData, gen uint64) error {
 	var err error
@@ -4514,6 +5909,7 @@ func (s *Store) writePersistedSnapshotLocked(data PersistedData, gen uint64) err
 	}
 	if err != nil {
 		s.persistPending = true
+		s.persistRetryNeeded.Store(true)
 		return fmt.Errorf("%w: %w", errPersistFailed, wrapDataPathError("持久化失败", s.dataPath, err))
 	}
 	s.persistPending = false
@@ -4523,6 +5919,7 @@ func (s *Store) writePersistedSnapshotLocked(data PersistedData, gen uint64) err
 			s.persistedGen = gen
 		}
 	})
+	s.refreshPersistRetryNeededLocked()
 	return nil
 }
 func (s *Store) shouldPersistLocked(now time.Time) bool {
@@ -4583,7 +5980,7 @@ func normalizeTestSelections(catalog []TestCatalogItem, sels []TestSelection) []
 	}
 	valid, seen, out := catalogItemsByID(catalog), map[string]struct{}{}, make([]TestSelection, 0, len(sels))
 	for _, sel := range sels {
-		if id := scTrim(sel.TestID); scHas(valid, id) && scOnce(seen, id) {
+		if id := strings.TrimSpace(sel.TestID); scHas(valid, id) && scOnce(seen, id) {
 			if out = append(out, TestSelection{id, max(sel.IntervalSec, 0)}); len(out) >= maxNetworkTestsPerNode {
 				break
 			}
@@ -4610,7 +6007,7 @@ func (s *Store) scMarkCatalogRefreshLocked(previous, next []TestCatalogItem) {
 	})
 	for id, p := range s.profiles {
 		if scopeChanged || (p != nil && slices.ContainsFunc(p.TestSelections, func(sel TestSelection) bool {
-			tid := scTrim(sel.TestID)
+			tid := strings.TrimSpace(sel.TestID)
 			a, okA := prevByID[tid]
 			b, okB := nextByID[tid]
 			return tid != "" && (!okA || !okB || a.ID != b.ID || a.Name != b.Name || a.Type != b.Type || a.Host != b.Host || a.Port != b.Port || a.IntervalSec != b.IntervalSec || !alertScopesValueEqual(a.Scope, b.Scope))
@@ -4658,10 +6055,12 @@ func mapGroupSelections(sels []string, gRules []scGroupMoveRule, tRules map[stri
 		changed = changed || next != sel
 		out = append(out, next)
 	}
-	return out, changed
+	norm := normalizeGroupSelections(out)
+	changed = changed || !slices.Equal(norm, sels)
+	return norm, changed
 }
 func generateToken(secret, subject, tokenSalt string) (string, int64, error) {
-	if scTrim(secret) == "" || scTrim(subject) == "" || scTrim(tokenSalt) == "" {
+	if strings.TrimSpace(secret) == "" || strings.TrimSpace(subject) == "" || strings.TrimSpace(tokenSalt) == "" {
 		return "", 0, errors.New("invalid token parameters")
 	}
 	exp := time.Now().Add(12 * time.Hour)
@@ -4674,9 +6073,15 @@ func requireAdminJWT(store *Store, secret string, trusted bool, next http.Handle
 			scWriteErr(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		if r != nil && extractExplicitToken(r) == "" && extractToken(r) != "" && !slices.Contains([]string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace}, r.Method) && !isSameOriginStrict(r, trusted) {
-			scWriteErr(w, http.StatusForbidden, "cross-origin admin request rejected")
-			return
+		if r != nil && extractExplicitToken(r) == "" && extractToken(r) != "" {
+			switch r.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
+			default:
+				if !isSameOriginStrict(r, trusted) {
+					scWriteErr(w, http.StatusForbidden, "cross-origin admin request rejected")
+					return
+				}
+			}
 		}
 		next(w, r)
 	}
@@ -4685,7 +6090,7 @@ func validateAdminJWT(store *Store, secret string, r *http.Request) error {
 	return scSecond(validateAdminJWTClaims(store, secret, r))
 }
 func validateAdminJWTClaims(store *Store, secret string, r *http.Request) (*jwt.RegisteredClaims, error) {
-	if scTrim(secret) == "" {
+	if strings.TrimSpace(secret) == "" {
 		return nil, errors.New("jwt secret not configured")
 	}
 	tok := extractToken(r)
@@ -4704,7 +6109,7 @@ func validateAdminJWTClaims(store *Store, secret string, r *http.Request) (*jwt.
 		return nil, errors.New("store unavailable")
 	}
 	creds := store.Credentials()
-	if err = cmp.Or(scErrIf(parsed == nil || !parsed.Valid, "token invalid"), scErrIf(scTrim(creds.AdminUser) == "" || claims.Subject != creds.AdminUser, "token subject mismatch"), scErrIf(scTrim(creds.TokenSalt) == "" || claims.ID != creds.TokenSalt, "token revoked")); err != nil {
+	if err = cmp.Or(scErrIf(parsed == nil || !parsed.Valid, "token invalid"), scErrIf(strings.TrimSpace(creds.AdminUser) == "" || claims.Subject != creds.AdminUser, "token subject mismatch"), scErrIf(strings.TrimSpace(creds.TokenSalt) == "" || claims.ID != creds.TokenSalt, "token revoked")); err != nil {
 		return nil, err
 	}
 	return claims, nil
@@ -4719,7 +6124,7 @@ func extractToken(r *http.Request) string {
 	}
 	if r != nil {
 		if c, err := r.Cookie(adminSessionCookieName); err == nil {
-			return scTrim(c.Value)
+			return strings.TrimSpace(c.Value)
 		}
 	}
 	return ""
@@ -4727,7 +6132,7 @@ func extractToken(r *http.Request) string {
 func validateWebhookURL(raw string) error             { return validateWebhookURLPolicy(raw, false) }
 func validateWebhookURLAllowPrivate(raw string) error { return validateWebhookURLPolicy(raw, true) }
 func validateWebhookURLPolicy(raw string, allowPrivate bool) error {
-	if scTrim(raw) == "" {
+	if strings.TrimSpace(raw) == "" {
 		return errors.New("webhook 不能为空")
 	}
 	if err := validateHTTPCallbackURLPolicy(raw, allowPrivate); err != nil {
@@ -4753,7 +6158,7 @@ func validatePublicSiteURL(raw string) error {
 }
 func safeSiteIconURL(raw string) string { return scFirst(normalizePublicImageURL(raw, "site_icon")) }
 func normalizePublicImageURL(raw, field string) (string, error) {
-	v := scTrim(raw)
+	v := strings.TrimSpace(raw)
 	if v == "" {
 		return "", nil
 	}
@@ -4767,7 +6172,7 @@ func normalizePublicImageURL(raw, field string) (string, error) {
 	if err = cmp.Or(
 		scWhenE(p.Scheme != "" && p.Scheme != "http" && p.Scheme != "https", func() error { return fmt.Errorf("%s 需为 http/https 或相对路径", field) }),
 		scWhenE(p.User != nil || p.Fragment != "" || (p.Scheme != "" && (p.Host == "" || p.Hostname() == "" || strings.Contains(p.Hostname(), "%") || isAmbiguousIPv4LiteralHost(p.Hostname()))) || (p.Scheme == "" && p.Host != ""), func() error { return fmt.Errorf("%s 无效", field) }),
-		scWhenE(slices.ContainsFunc(strings.Split(scTrim(p.EscapedPath()), "/"), func(seg string) bool {
+		scWhenE(slices.ContainsFunc(strings.Split(strings.TrimSpace(p.EscapedPath()), "/"), func(seg string) bool {
 			dec, ok := scUnescapePath(seg, 3, nil)
 			return ok && dec == ".."
 		}), func() error { return fmt.Errorf("%s 不能包含路径穿越", field) }),
@@ -4777,7 +6182,12 @@ func normalizePublicImageURL(raw, field string) (string, error) {
 	return v, nil
 }
 func normalizeLocale(raw string) string {
-	return scIf(slices.Contains([]string{"en", "en-us", "en_us"}, scLow(raw)), "en-US", defaultLocale)
+	switch scLow(raw) {
+	case "en", "en-us", "en_us":
+		return "en-US"
+	default:
+		return defaultLocale
+	}
 }
 func validateHTTPBaseURL(raw string) error {
 	v := cmdutil.NormalizeHTTPURL(raw)
@@ -4798,7 +6208,10 @@ func (e *privateTargetError) Error() string {
 		return "callback private target rejected"
 	}
 	if e.IP != nil {
-		return scIf(e.Host != "" && e.Host != e.IP.String(), fmt.Sprintf("callback private ip rejected: %s (%s)", e.Host, e.IP), fmt.Sprintf("callback private ip rejected: %s", e.IP))
+		if e.Host != "" && e.Host != e.IP.String() {
+			return fmt.Sprintf("callback private ip rejected: %s (%s)", e.Host, e.IP)
+		}
+		return fmt.Sprintf("callback private ip rejected: %s", e.IP)
 	}
 	return fmt.Sprintf("callback private host rejected: %s", e.Host)
 }
@@ -4807,7 +6220,10 @@ func (e *privateTargetError) target() string {
 		return "未知地址"
 	}
 	if e.IP != nil {
-		return scIf(e.Host != "" && e.Host != e.IP.String(), fmt.Sprintf("%s（%s）", e.Host, e.IP), e.IP.String())
+		if e.Host != "" && e.Host != e.IP.String() {
+			return fmt.Sprintf("%s（%s）", e.Host, e.IP)
+		}
+		return e.IP.String()
 	}
 	return e.Host
 }
@@ -4817,7 +6233,7 @@ func noRedirectHTTPClient(timeout time.Duration) *http.Client {
 func restrictedCallbackDialContext(resolver callbackResolver, dialContext callbackDialContext) callbackDialContext {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
-		if err != nil || scTrim(host) == "" || scTrim(port) == "" {
+		if err != nil || strings.TrimSpace(host) == "" || strings.TrimSpace(port) == "" {
 			return nil, errors.New("callback address invalid")
 		}
 		if host = canonicalCallbackHost(host); host == "" || strings.Contains(host, "%") || isAmbiguousIPv4LiteralHost(host) {
@@ -4844,7 +6260,7 @@ func restrictedCallbackDialContext(resolver callbackResolver, dialContext callba
 	}
 }
 func validateHTTPCallbackURLPolicy(raw string, allowPrivate bool) error {
-	p, err := url.Parse(scTrim(raw))
+	p, err := url.Parse(strings.TrimSpace(raw))
 	if err = cmp.Or(scErrIf(err != nil || p.Host == "" || p.User != nil, "callback url invalid"), scIf(err == nil && p.Scheme != "https" && p.Scheme != "http", errCallbackURLScheme, nil)); err != nil {
 		return err
 	}
@@ -4882,8 +6298,12 @@ func adminNodeIDFromPath(w http.ResponseWriter, raw string) (string, bool) {
 	return id, true
 }
 func handleReleaseUpdateGate(w http.ResponseWriter, info updater.ReleaseInfo) bool {
-	if v := scTrim(info.LatestVersion); v == "" || !updater.ValidReleaseVersion(v) {
-		scWriteErr(w, http.StatusBadGateway, scIf(v == "", "缺少更新目标版本", fmt.Sprintf("更新目标版本无效: %s", v)))
+	if v := strings.TrimSpace(info.LatestVersion); v == "" || !updater.ValidReleaseVersion(v) {
+		msg := "缺少更新目标版本"
+		if v != "" {
+			msg = fmt.Sprintf("更新目标版本无效: %s", v)
+		}
+		scWriteErr(w, http.StatusBadGateway, msg)
 		return true
 	}
 	if !info.HasUpdate && updater.VersionCurrentOrNewer(info.CurrentVersion, info.LatestVersion) {
@@ -4894,8 +6314,20 @@ func handleReleaseUpdateGate(w http.ResponseWriter, info updater.ReleaseInfo) bo
 }
 func resolveAgentPlatform(stats metrics.NodeStats) (string, string) {
 	osL := scLow(stats.OS)
-	goos := scIf(osL == "", "", scIf(strings.Contains(osL, "windows"), "windows", scIf(strings.Contains(osL, "macos") || strings.Contains(osL, "darwin") || strings.Contains(osL, "os x"), "darwin", scIf(strings.Contains(osL, "freebsd"), "freebsd", "linux"))))
-	return goos, scTrim(stats.Arch)
+	var goos string
+	switch {
+	case osL == "":
+		goos = ""
+	case strings.Contains(osL, "windows"):
+		goos = "windows"
+	case strings.Contains(osL, "macos") || strings.Contains(osL, "darwin") || strings.Contains(osL, "os x"):
+		goos = "darwin"
+	case strings.Contains(osL, "freebsd"):
+		goos = "freebsd"
+	default:
+		goos = "linux"
+	}
+	return goos, strings.TrimSpace(stats.Arch)
 }
 func scFinishNodePurge(w http.ResponseWriter, store *Store, hub *Hub, okStatus, errStatus, action string, err error) {
 	var partial *historyCleanupError
@@ -4922,9 +6354,15 @@ func normalizeRegionCode(value string) (string, bool) {
 	return scIf(ok, up, ""), ok
 }
 func cleanAdminProfileText(v string, maxLen int) string {
-	v = scTrim(v)
+	v = strings.TrimSpace(v)
+	if maxLen <= 0 || len(v) <= maxLen {
+		return v
+	}
 	r := []rune(v)
-	return scIf(maxLen > 0 && len(r) > maxLen, string(r[:min(len(r), max(maxLen, 0))]), v)
+	if len(r) > maxLen {
+		return string(r[:maxLen])
+	}
+	return v
 }
 func withPublicCORS(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -4960,7 +6398,9 @@ func scAcquireSnapBuf(capHint int, isPatch bool) *scSharedBuf {
 	return b
 }
 func (b *scSharedBuf) retain() *scSharedBuf {
-	scWhen(b != nil, func() { b.refs.Add(1) })
+	if b != nil {
+		b.refs.Add(1)
+	}
 	return b
 }
 func (b *scSharedBuf) release() {
@@ -5350,8 +6790,8 @@ func scHashProfile(id string, p *NodeProfile, tickU int64, tickW, snapW *[32][2]
 	h.str(p.Region)
 	h.str(p.Virtualization)
 	h.str(p.DiskType)
-	h.str(p.TrafficLimitType)
-	h.str(p.AgentUpdateState)
+	h.str(string(p.TrafficLimitType))
+	h.str(string(p.AgentUpdateState))
 	h.str(p.AgentUpdateTargetVersion)
 	h.str(p.AgentUpdateMessage)
 	h.u64(uint64(p.DiskCheckIntervalSec))
@@ -5370,6 +6810,10 @@ func scHashProfile(id string, p *NodeProfile, tickU int64, tickW, snapW *[32][2]
 	h.u64(uint64(len(p.Groups)))
 	for _, g := range p.Groups {
 		h.str(g)
+	}
+	h.u64(uint64(len(p.HiddenDisks)))
+	for _, hd := range p.HiddenDisks {
+		h.str(hd)
 	}
 	h.u64(uint64(len(p.TestSelections)))
 	for i := range p.TestSelections {
@@ -5442,7 +6886,7 @@ func scHashSettings(h *maphash.Hash, st *Settings) (sfp, sh, gh uint64) {
 	gh = h.Sum64()
 	for i := range st.TestCatalog {
 		if it := &st.TestCatalog[i]; it.Scope != nil {
-			ws(it.ID, it.Scope.Mode)
+			ws(it.ID, string(it.Scope.Mode))
 			wu(uint64(len(it.Scope.Nodes)) | uint64(len(it.Scope.Groups))<<16 | uint64(len(it.Scope.Exclude))<<32)
 			ws(it.Scope.Nodes...)
 			ws(it.Scope.Groups...)
@@ -5486,18 +6930,24 @@ func (c *scSnapshotCache) assemblePayloadLocked(nowUnix int64, admin bool) *scSh
 	return shared
 }
 func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFleetFP, scopeHash, groupHash uint64, wins *[32][2]int64) {
-	scWhen(c.nodes == nil, func() { c.nodes = make(map[string]*scNodeCacheEntry, len(s.nodes)+len(s.profiles)) })
+	if c.nodes == nil {
+		c.nodes = make(map[string]*scNodeCacheEntry, len(s.nodes)+len(s.profiles))
+	}
 	if !c.valid || c.groupHash != groupHash {
 		c.groupNames, c.tagKeys, c.treeMode = groupSelectionSets(s.settings)
 		c.groupHash = groupHash
 	}
 	settingsChanged := !c.valid || c.settingsFP != fp.settingsFP
-	scWhen(settingsChanged, func() {
+	if settingsChanged {
 		base, _ := json.Marshal(Snapshot{Type: "snapshot", Nodes: []NodeView{}, Groups: s.settingsGroupsLocked(), GroupTree: s.settings.GroupTree, Settings: s.publicSettingsLocked()})
 		_, after, ok := bytes.Cut(base, []byte(`"nodes":[]`))
-		c.settingsSuffix = scIf(ok, after, []byte("}"))
+		if ok {
+			c.settingsSuffix = after
+		} else {
+			c.settingsSuffix = []byte("}")
+		}
 		c.settingsSuffixHash, c.settingsFP = maphash.Bytes(scMapHashSeed, c.settingsSuffix), fp.settingsFP
-	})
+	}
 	c.scopeHash, c.g = scopeHash, c.g+1
 	gen, orderDirty, allProf, active, dirtyCnt, dirty, oldHash, oldLen := c.g, !c.valid, true, 0, 0, (*scNodeCacheEntry)(nil), [2]uint64{}, [2]int{}
 	profUnch := c.valid && c.fleetFP.profileCount == fp.profileCount && c.fleetFP.profXOR == fp.profXOR && c.fleetFP.profAdd == fp.profAdd
@@ -5507,7 +6957,9 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 			e = &scNodeCacheEntry{nodeID: id}
 			c.nodes[id], orderDirty = e, true
 		} else {
-			scWhen(dirtyCnt == 0, func() { oldHash, oldLen = e.rawHash, [2]int{len(e.raw[0]), len(e.raw[1])} })
+			if dirtyCnt == 0 {
+				oldHash, oldLen = e.rawHash, [2]int{len(e.raw[0]), len(e.raw[1])}
+			}
 			orderDirty = orderDirty || e.group != v.Group || e.alias != v.Alias || e.hasNode != hasNode || (hasNode && e.publicVisible != pubVis)
 		}
 		if pubVis {
@@ -5517,7 +6969,9 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 		} else {
 			e.raw[0], e.rawHash[0] = e.raw[0][:0], 0
 		}
-		scWhen(p != nil, func() { v.TrafficUsedBytes, v.TrafficCycleStart = effectiveTrafficView(p, now) })
+		if p != nil {
+			v.TrafficUsedBytes, v.TrafficCycleStart = effectiveTrafficView(p, now)
+		}
 		if profReuse && e.scopeHash == scopeHash {
 			v.ScopedTestIDs = e.scopedTestIDs
 		} else {
@@ -5527,7 +6981,9 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 		c.tmpView = v
 		e.raw[1] = c.marshalViewLocked(e.raw[1], &c.tmpView)
 		e.rawHash[1] = maphash.Bytes(scMapHashSeed, e.raw[1])
-		scWhen(e.alias != v.Alias || (len(e.sortKey) == 0 && v.Alias != ""), func() { e.sortKey = scNatKey(v.Alias) })
+		if e.alias != v.Alias || (len(e.sortKey) == 0 && v.Alias != "") {
+			e.sortKey = scNatKey(v.Alias)
+		}
 		e.hasNode, e.nodeHash, e.profileHash, e.profileMetaHash, e.scopeHash, e.groupHash = hasNode, nh, ph, pmh, scopeHash, groupHash
 		e.group, e.tags, e.groups, e.alias, e.publicVisible, e.seenGen = v.Group, v.Tags, v.Groups, v.Alias, pubVis, gen
 		dirtyCnt, dirty, active = dirtyCnt+1, e, active+1
@@ -5580,7 +7036,7 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 	}
 	if len(s.profiles) > len(s.nodes) || !allProf {
 		for id, p := range s.profiles {
-			tr := scTrim(id)
+			tr := strings.TrimSpace(id)
 			e := c.nodes[tr]
 			if p == nil || tr == "" || scHas(s.nodes, id) || scHas(s.nodes, tr) || (e != nil && e.seenGen == gen) {
 				continue
@@ -5659,8 +7115,12 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 }
 func (s *Store) scTickInspect(tickNow, snapNow time.Time, needAdmin, needPublic bool, prevAdminHash, prevPublicHash uint64, hasPrevAdmin, hasPrevPublic bool) scTickResult {
 	var res scTickResult
-	scWhen(tickNow.IsZero(), func() { tickNow = time.Now() })
-	scWhen(snapNow.IsZero(), func() { snapNow = time.Now() })
+	if tickNow.IsZero() {
+		tickNow = time.Now()
+	}
+	if snapNow.IsZero() {
+		snapNow = time.Now()
+	}
 	tickU, snapU := tickNow.Unix(), snapNow.Unix()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -5671,12 +7131,16 @@ func (s *Store) scTickInspect(tickNow, snapNow time.Time, needAdmin, needPublic 
 		foundOff := false
 		for i := range s.settings.AlertRules {
 			if r := &s.settings.AlertRules[i]; r.Metric == "offline" || r.ID == "offline" {
-				scWhen(!foundOff, func() { foundOff, offEn = true, s.settings.AlertOfflineSec > 0 && r.Enabled })
+				if !foundOff {
+					foundOff, offEn = true, s.settings.AlertOfflineSec > 0 && r.Enabled
+				}
 			} else {
 				res.needRules = res.needRules || r.Enabled
 			}
 		}
-		scWhen(!foundOff && s.settings.AlertOfflineSec > 0, func() { offEn = s.offlineAlertRuleLocked().Enabled })
+		if !foundOff && s.settings.AlertOfflineSec > 0 {
+			offEn = s.offlineAlertRuleLocked().Enabled
+		}
 	}
 	c := &s.scSnap
 	c.mu.Lock()
@@ -5690,19 +7154,23 @@ func (s *Store) scTickInspect(tickNow, snapNow time.Time, needAdmin, needPublic 
 		_, _, snapWBuf = scComputeCycleWindows(snapNow)
 		snapW = &snapWBuf
 	}
-	scWhen(needSnap, func() { c.scanNodes = slices.Grow(c.scanNodes[:0], len(s.nodes)) })
+	if needSnap {
+		c.scanNodes = slices.Grow(c.scanNodes[:0], len(s.nodes))
+	}
 	staleSec, offSec := snapU-12, tickNow.Add(-offTh).Unix()
 	fp := scFleetFP{nodeCount: len(s.nodes), profileCount: len(s.profiles)}
 	for id, node := range s.nodes {
 		lsSec := node.LastSeen.Unix()
-		scWhen(res.graceElapsed && lsSec <= offSec && tickNow.Sub(node.LastSeen) >= offTh, func() { res.needOffline, res.needAlerts = true, res.needAlerts || offEn })
+		if res.graceElapsed && lsSec <= offSec && tickNow.Sub(node.LastSeen) >= offTh {
+			res.needOffline, res.needAlerts = true, res.needAlerts || offEn
+		}
 		if !needSnap {
 			res.needReconcile = res.needReconcile || s.profiles[id] == nil
 			continue
 		}
 		off, vid := lsSec <= staleSec && snapNow.Sub(node.LastSeen) > 12*time.Second, node.Stats.NodeID
 		if vid != id {
-			if vid = scTrim(vid); vid == "" {
+			if vid = strings.TrimSpace(vid); vid == "" {
 				continue
 			}
 			n2, ok := s.nodes[vid]
@@ -5765,9 +7233,11 @@ func nodeDiskUsage(disks []metrics.DiskPartition) (used, total uint64, pct float
 	}
 	return used, total, scIf(used >= total, 100.0, min(max(float64(used)/float64(total)*100, 0), 100)), true
 }
-func turnstileConfigured(a, b string) bool { return scTrim(a) != "" && scTrim(b) != "" }
+func turnstileConfigured(a, b string) bool {
+	return strings.TrimSpace(a) != "" && strings.TrimSpace(b) != ""
+}
 func verifyTurnstileToken(ctx context.Context, sec, tok, ip string) error {
-	if sec, tok, ip = scTrim(sec), scTrim(tok), scTrim(ip); sec == "" || tok == "" {
+	if sec, tok, ip = strings.TrimSpace(sec), strings.TrimSpace(tok), strings.TrimSpace(ip); sec == "" || tok == "" {
 		return scErrIf(sec != "", "请先完成人机验证")
 	}
 	form := url.Values{"secret": {sec}, "response": {tok}}
@@ -5792,9 +7262,13 @@ func verifyTurnstileToken(ctx context.Context, sec, tok, ip string) error {
 	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&p) != nil {
 		return errors.New("Turnstile 校验响应无效")
 	}
-	return scWhenE(!p.Success, func() error {
-		return fmt.Errorf("Turnstile 校验未通过%s", scIf(len(p.ErrorCodes) > 0, "："+strings.Join(p.ErrorCodes, ", "), ""))
-	})
+	if !p.Success {
+		if len(p.ErrorCodes) > 0 {
+			return fmt.Errorf("Turnstile 校验未通过：%s", strings.Join(p.ErrorCodes, ", "))
+		}
+		return errors.New("Turnstile 校验未通过")
+	}
+	return nil
 }
 func scNatKey(s string) (parts scNaturalKey) {
 	for i := 0; i < len(s); {
@@ -5807,8 +7281,12 @@ func scNatKey(s string) (parts scNaturalKey) {
 				start++
 			}
 			d := s[start:i]
-			n, _ := strconv.ParseUint(scIf(len(d) <= 19, d, "0"), 10, 64)
-			parts = append(parts, scIf(len(d) <= 19, scNatSeg{isNum: true, num: n}, scNatSeg{isNum: true, raw: d}))
+			if len(d) <= 19 {
+				n, _ := strconv.ParseUint(d, 10, 64)
+				parts = append(parts, scNatSeg{isNum: true, num: n})
+			} else {
+				parts = append(parts, scNatSeg{isNum: true, raw: d})
+			}
 			continue
 		}
 		var b strings.Builder
@@ -5826,7 +7304,13 @@ func scNatCmp(a, b scNaturalKey) int {
 		ap, bp := a[i], b[i]
 		switch {
 		case ap.isNum && bp.isNum:
-			if c := scIf(ap.raw == "" && bp.raw == "", cmp.Compare(ap.num, bp.num), cmp.Or(cmp.Compare(len(ap.raw), len(bp.raw)), strings.Compare(ap.raw, bp.raw))); c != 0 {
+			var c int
+			if ap.raw == "" && bp.raw == "" {
+				c = cmp.Compare(ap.num, bp.num)
+			} else if c = cmp.Compare(len(ap.raw), len(bp.raw)); c == 0 {
+				c = strings.Compare(ap.raw, bp.raw)
+			}
+			if c != 0 {
 				return c
 			}
 		case ap.isNum != bp.isNum:
@@ -5874,14 +7358,14 @@ func normalizeAdminLogLimit(n int) int { return scIf(n <= 0, defaultAdminLogLimi
 func scAdminLogLevel(l string) string  { return cmp.Or(scAdminLogLevels[scLow(l)], adminLogLevelAll) }
 func (b *adminLogBuffer) Reset()       { scLock(&b.mu, func() { b.nextID, b.entries = 0, nil }) }
 func (b *adminLogBuffer) AppendLine(source, raw string) {
-	line := scTrim(raw)
+	line := strings.TrimSpace(raw)
 	if line == "" {
 		return
 	}
 	ts := time.Now()
 	if len(line) > 20 {
 		if parsed, err := time.ParseInLocation("2006/01/02 15:04:05", line[:19], time.Local); err == nil {
-			ts, line = parsed, scTrim(line[20:])
+			ts, line = parsed, strings.TrimSpace(line[20:])
 		}
 	}
 	if line = sanitizeLogSecrets(line); line == "" {
@@ -5890,13 +7374,25 @@ func (b *adminLogBuffer) AppendLine(source, raw string) {
 	lower, has := strings.ToLower(line), func(s string, subs ...string) bool {
 		return slices.ContainsFunc(subs, func(sub string) bool { return strings.Contains(s, sub) })
 	}
-	level := scIf(strings.Contains(lower, "[debug]") || strings.Contains(line, "调试"), "debug",
-		scIf(has(lower, "fatal", "error") || has(line, "错误", "失败", "拒绝"), "error",
-			scIf(strings.Contains(lower, "warn") || has(line, "警告", "不可用", "回退", "跳过"), "warning", "info")))
-	b.append(adminLogEntry{Timestamp: ts.Unix(), Time: ts.Format(time.RFC3339), Level: level, Source: scIf(scTrim(source) == "report", "report", "server"), Message: line})
+	var level string
+	switch {
+	case strings.Contains(lower, "[debug]") || strings.Contains(line, "调试"):
+		level = "debug"
+	case has(lower, "fatal", "error") || has(line, "错误", "失败", "拒绝"):
+		level = "error"
+	case strings.Contains(lower, "warn") || has(line, "警告", "不可用", "回退", "跳过"):
+		level = "warning"
+	default:
+		level = "info"
+	}
+	src := "server"
+	if strings.TrimSpace(source) == "report" {
+		src = "report"
+	}
+	b.append(adminLogEntry{Timestamp: ts.Unix(), Time: ts.Format(time.RFC3339), Level: level, Source: src, Message: line})
 }
 func (b *adminLogBuffer) SeedFile(path, source string) {
-	file, err := os.Open(scTrim(path))
+	file, err := os.Open(strings.TrimSpace(path))
 	if err != nil {
 		return
 	}
@@ -5995,18 +7491,19 @@ func (s *Store) scForEachFiringLocked(skipQuota bool, initFn func(AlertRule), hi
 		}
 	}
 }
-func (s *Store) alertStatusCounts() SystemStatusAlerts {
-	return scG(s, func(s *Store) (c SystemStatusAlerts) {
-		nodes := map[string]struct{}{}
-		s.mu.RLock()
-		s.scForEachFiringLocked(true, nil, func(_, id string) {
-			c.Firing++
-			nodes[id] = struct{}{}
-		})
-		s.mu.RUnlock()
-		c.Nodes = len(nodes)
+func (s *Store) alertStatusCounts() (c SystemStatusAlerts) {
+	if s == nil {
 		return c
+	}
+	nodes := map[string]struct{}{}
+	s.mu.RLock()
+	s.scForEachFiringLocked(true, nil, func(_, id string) {
+		c.Firing++
+		nodes[id] = struct{}{}
 	})
+	s.mu.RUnlock()
+	c.Nodes = len(nodes)
+	return c
 }
 func (m *systemUpdateManager) CheckLatest(ctx context.Context) (updater.ReleaseInfo, error) {
 	return m.refresh(ctx, true)
@@ -6015,21 +7512,33 @@ func (m *systemUpdateManager) View(ctx context.Context, force bool) SystemUpdate
 	m.mu.Lock()
 	need := force || m.lastAttemptAt.IsZero() || time.Since(m.lastAttemptAt) > systemUpdateRefreshWindow
 	m.mu.Unlock()
-	scWhen(need, func() { _, _ = m.refresh(ctx, force) })
+	if need {
+		_, _ = m.refresh(ctx, force)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	u0 := func(t time.Time) int64 { return scIf(t.IsZero(), int64(0), t.Unix()) }
+	u0 := func(t time.Time) int64 {
+		if t.IsZero() {
+			return 0
+		}
+		return t.Unix()
+	}
+	active := m.updating || m.restartPending
+	checkErr := ""
+	if !active {
+		checkErr = strings.TrimSpace(m.lastCheckError)
+	}
 	return SystemUpdateView{
-		cmp.Or(scTrim(m.client.CurrentVersion), "dev"), scTrim(m.lastInfo.LatestVersion),
-		m.lastInfo.HasUpdate, m.updating, updater.CanCurrentDeployUpdate(), updater.DetectUpdateMode(),
-		cmp.Or(scTrim(m.message), scIf(!m.updating, scTrim(m.lastCheckError), ""), updater.DefaultUnsupportedUpdateMessage()),
-		scTrim(m.lastInfo.HTMLURL), scTrim(m.lastInfo.PublishedAt), u0(m.lastCheckedAt), u0(m.lastStartedAt), u0(m.lastEnd),
+		cmp.Or(strings.TrimSpace(m.client.CurrentVersion), "dev"), strings.TrimSpace(m.lastInfo.LatestVersion),
+		m.lastInfo.HasUpdate, active, updater.CanCurrentDeployUpdate(), updater.DetectUpdateMode(),
+		cmp.Or(strings.TrimSpace(m.message), checkErr, updater.DefaultUnsupportedUpdateMessage()),
+		strings.TrimSpace(m.lastInfo.HTMLURL), strings.TrimSpace(m.lastInfo.PublishedAt), u0(m.lastCheckedAt), u0(m.lastStartedAt), u0(m.lastEnd),
 	}
 }
 func (m *systemUpdateManager) ReserveStart() (*systemUpdateStartReservation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.updating || m.starting {
+	if m.updating || m.starting || m.restartPending {
 		return nil, errSystemUpdateInProgress
 	}
 	m.starting = true
@@ -6037,7 +7546,11 @@ func (m *systemUpdateManager) ReserveStart() (*systemUpdateStartReservation, err
 }
 func (r *systemUpdateStartReservation) Cancel() {
 	if r != nil && r.manager != nil {
-		scLock(&r.manager.mu, func() { scWhen(r.active, func() { r.manager.starting, r.active = false, false }) })
+		r.manager.mu.Lock()
+		if r.active {
+			r.manager.starting, r.active = false, false
+		}
+		r.manager.mu.Unlock()
 	}
 }
 func scRunWithPanicRecover(label string, fn func() error) (err error) {
@@ -6054,20 +7567,33 @@ func (r *systemUpdateStartReservation) Start(info updater.ReleaseInfo, dockerMan
 	}
 	m := r.manager
 	m.mu.Lock()
-	if !r.active || m.updating || !m.starting {
+	if !r.active || m.updating || m.restartPending || !m.starting {
 		r.active = false
 		m.mu.Unlock()
 		return errSystemUpdateInProgress
 	}
 	r.active, m.starting, m.updating, m.lastInfo, m.lastStartedAt = false, false, true, info, time.Now()
-	m.message = scIf(dockerManaged, "正在拉取新镜像并准备重建服务端容器", "正在下载并替换服务端二进制")
+	if dockerManaged {
+		m.message = "正在拉取新镜像并准备重建服务端容器"
+	} else {
+		m.message = "正在下载并替换服务端二进制"
+	}
 	m.mu.Unlock()
 	go func() {
 		err := scRunWithPanicRecover("更新执行", apply)
-		scLock(&m.mu, func() {
-			m.lastEnd, m.updating = time.Now(), false
-			m.message = scIf(err != nil, fmt.Sprint(err), scIf(dockerManaged, "Docker 更新 helper 已启动，服务端容器重建由 Docker 接管", "更新包已写入，服务正在重启"))
-		})
+		m.mu.Lock()
+		m.lastEnd, m.updating = time.Now(), false
+		if err != nil {
+			m.message = fmt.Sprint(err)
+		} else {
+			m.restartPending = true
+			if dockerManaged {
+				m.message = "Docker 更新 helper 已启动，服务端容器重建由 Docker 接管"
+			} else {
+				m.message = "更新包已写入，服务正在重启"
+			}
+		}
+		m.mu.Unlock()
 	}()
 	return nil
 }
@@ -6084,7 +7610,7 @@ func (m *systemUpdateManager) refresh(ctx context.Context, force bool) (updater.
 		}
 	}
 	if !force && !m.lastAttemptAt.IsZero() && time.Since(m.lastAttemptAt) <= systemUpdateRefreshWindow {
-		info, errMsg := m.lastInfo, scTrim(m.lastCheckError)
+		info, errMsg := m.lastInfo, strings.TrimSpace(m.lastCheckError)
 		m.mu.Unlock()
 		return scIf(errMsg != "", updater.ReleaseInfo{}, info), scErrIf(errMsg != "", errMsg)
 	}
@@ -6107,7 +7633,9 @@ func (m *systemUpdateManager) refresh(ctx context.Context, force bool) (updater.
 		m.mu.Unlock()
 	}()
 	m.lastAttemptAt = checkedAt
-	scSetIf(!m.updating, &m.message, "")
+	if !m.updating && !m.restartPending {
+		m.message = ""
+	}
 	if err != nil {
 		m.lastCheckError = err.Error()
 		return updater.ReleaseInfo{}, err
@@ -6116,8 +7644,17 @@ func (m *systemUpdateManager) refresh(ctx context.Context, force bool) (updater.
 	return info, nil
 }
 func releaseUpdateAssetError(c *updater.Client, dockerManaged bool, missingMsg string, info updater.ReleaseInfo) string {
-	if msg := cmp.Or(scIf(scTrim(info.LatestVersion) == "", "Release 缺少目标版本", ""), scIf(dockerManaged, "", cmp.Or(scIf(scTrim(info.DownloadURL) == "", missingMsg, ""), scIf(scTrim(info.ChecksumURL) == "", "Release 缺少 SHA256SUMS 校验文件", "")))); msg != "" || dockerManaged {
-		return msg
+	if strings.TrimSpace(info.LatestVersion) == "" {
+		return "Release 缺少目标版本"
+	}
+	if dockerManaged {
+		return ""
+	}
+	if strings.TrimSpace(info.DownloadURL) == "" {
+		return missingMsg
+	}
+	if strings.TrimSpace(info.ChecksumURL) == "" {
+		return "Release 缺少 SHA256SUMS 校验文件"
 	}
 	if err := c.ValidateReleaseAssetURLs(info.LatestVersion, info.DownloadURL, info.ChecksumURL); err != nil {
 		return err.Error()
@@ -6130,7 +7667,7 @@ func agentUpdateReleaseAssetError(stats metrics.NodeStats, info updater.ReleaseI
 	return releaseUpdateAssetError(c, false, "未找到当前节点平台对应的 Agent 安装包", info)
 }
 func buildAgentUpdateView(stats metrics.NodeStats, info updater.ReleaseInfo, msg string) AgentUpdateView {
-	return AgentUpdateView{scTrim(stats.AgentVersion), scTrim(info.LatestVersion), info.HasUpdate, resolveAgentUpdateSupported(stats), resolveAgentUpdateMode(stats), scTrim(msg), scTrim(info.HTMLURL), scTrim(info.PublishedAt)}
+	return AgentUpdateView{strings.TrimSpace(stats.AgentVersion), strings.TrimSpace(info.LatestVersion), info.HasUpdate, resolveAgentUpdateSupported(stats), resolveAgentUpdateMode(stats), strings.TrimSpace(msg), strings.TrimSpace(info.HTMLURL), strings.TrimSpace(info.PublishedAt)}
 }
 func (e *agentAPIError) Error() string {
 	if e == nil {
@@ -6145,7 +7682,7 @@ func agentRateLimitError() *agentAPIError             { return scAgentErr(429, "
 func normalizeAgentNodeID(id string) (string, *agentAPIError) {
 	id, err := history.NormalizeNodeID(id)
 	if err == nil {
-		id = strings.Map(func(r rune) rune { return scIf(r < 0x20 || r == 0x7f, -1, r) }, scTrim(id))
+		id = strings.Map(func(r rune) rune { return scIf(r < 0x20 || r == 0x7f, -1, r) }, strings.TrimSpace(id))
 		scWhen(len(id) > 128, func() { id = strings.ToValidUTF8(id[:128], "") })
 	}
 	if err != nil || id == "" || id == "." || id == ".." {
@@ -6168,15 +7705,17 @@ func normalizeStatsPayload(p metrics.NodeStats) (metrics.NodeStats, *agentAPIErr
 		return metrics.NodeStats{}, apiErr
 	}
 	p.NodeID = id
-	for _, f := range []struct {
-		s *string
-		n int
-	}{
-		{&p.NodeName, 128}, {&p.Hostname, 253}, {&p.OS, 128}, {&p.Arch, 64},
-		{&p.Virtualization, 64}, {&p.DiskType, 64}, {&p.AgentVersion, 64}, {&p.DeployMode, 32}, {&p.PublicIPv4, 64}, {&p.PublicIPv6, 64}, {&p.CPU.Model, 256},
-	} {
-		*f.s = cleanAgentText(*f.s, f.n)
-	}
+	p.NodeName = cleanAgentText(p.NodeName, 128)
+	p.Hostname = cleanAgentText(p.Hostname, 253)
+	p.OS = cleanAgentText(p.OS, 128)
+	p.Arch = cleanAgentText(p.Arch, 64)
+	p.Virtualization = cleanAgentText(p.Virtualization, 64)
+	p.DiskType = cleanAgentText(p.DiskType, 64)
+	p.AgentVersion = cleanAgentText(p.AgentVersion, 64)
+	p.DeployMode = cleanAgentText(p.DeployMode, 32)
+	p.PublicIPv4 = cleanAgentText(p.PublicIPv4, 64)
+	p.PublicIPv6 = cleanAgentText(p.PublicIPv6, 64)
+	p.CPU.Model = cleanAgentText(p.CPU.Model, 256)
 	scCleanSlice(&p.Disk, 128, id, "磁盘", func(d *metrics.DiskPartition) {
 		d.Device, d.Mountpoint, d.Fstype = cleanAgentText(d.Device, 128), cleanAgentText(d.Mountpoint, 128), cleanAgentText(d.Fstype, 64)
 	})
@@ -6220,16 +7759,23 @@ func cleanAgentText(v string, maxLen int) string {
 			return v
 		}
 	}
-	if v = scTrim(v); v == "" {
+	if v = strings.TrimSpace(v); v == "" {
 		return ""
 	}
 	v = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		return scIf(r == '\r' || r == '\n' || r == '\t', ' ', scIf(r < 32 || r == '<' || r == '>' || r == '"' || r == '\'' || r == '`', -1, r))
+		switch {
+		case r == '\r' || r == '\n' || r == '\t':
+			return ' '
+		case r < 32 || r == '<' || r == '>' || r == '"' || r == '\'' || r == '`':
+			return -1
+		default:
+			return r
+		}
 	}, v)), " ")
 	if r := []rune(v); maxLen > 0 && len(r) > maxLen {
 		v = string(r[:maxLen])
 	}
-	return scTrim(v)
+	return strings.TrimSpace(v)
 }
 func (a *agentAPI) scAuthNode(nodeID, token, bucket string, lim int, write bool) (string, func(), *agentAPIError) {
 	id, apiErr := normalizeAgentNodeID(nodeID)
@@ -6237,13 +7783,13 @@ func (a *agentAPI) scAuthNode(nodeID, token, bucket string, lim int, write bool)
 		return "", nil, apiErr
 	}
 	unlock := a.store.scLockAgentNode(id, write)
-	tok := scTrim(token)
-	exp := scRLock(&a.store.mu, func() string {
-		if p := a.store.profiles[id]; p != nil {
-			return scTrim(p.AgentAuthToken)
-		}
-		return ""
-	})
+	tok := strings.TrimSpace(token)
+	var exp string
+	a.store.mu.RLock()
+	if p := a.store.profiles[id]; p != nil {
+		exp = strings.TrimSpace(p.AgentAuthToken)
+	}
+	a.store.mu.RUnlock()
 	if tok == "" || exp == "" || subtle.ConstantTimeCompare([]byte(exp), []byte(tok)) != 1 {
 		unlock()
 		return "", nil, scAgentErr(401, "invalid agent token")
@@ -6285,7 +7831,7 @@ func (a *agentAPI) config(nodeID, token string, cap bool) (AgentConfig, *agentAP
 	return cfg, nil
 }
 func agentRemoteUpdateCapable(c []string) bool {
-	return slices.ContainsFunc(c, func(s string) bool { return scTrim(s) == agentrpc.AgentCapabilityRemoteUpdate })
+	return slices.ContainsFunc(c, func(s string) bool { return strings.TrimSpace(s) == agentrpc.AgentCapabilityRemoteUpdate })
 }
 func (a *agentAPI) registerNormalized(nodeID, bt string) (string, string, *agentAPIError) {
 	id, apiErr := normalizeAgentNodeID(nodeID)
@@ -6297,7 +7843,8 @@ func (a *agentAPI) registerNormalized(nodeID, bt string) (string, string, *agent
 	return scIf(apiErr == nil, id, ""), scIf(apiErr == nil, tok, ""), apiErr
 }
 func (a *agentAPI) reportUpdate(nodeID, token string, rep AgentUpdateReport) *agentAPIError {
-	if _, ok := normalizeAgentUpdateReportState(rep.State); !ok {
+	state, ok := normalizeAgentUpdateReportState(rep.State)
+	if !ok {
 		return scAgentErr(400, "invalid agent update state")
 	}
 	rep.ID, rep.Version, rep.Message = cleanAgentText(rep.ID, 128), cleanAgentText(rep.Version, 64), cleanAgentText(rep.Message, 240)
@@ -6305,7 +7852,16 @@ func (a *agentAPI) reportUpdate(nodeID, token string, rep AgentUpdateReport) *ag
 	if apiErr != nil {
 		return apiErr
 	}
+	a.store.ensureAgentUpdateDedupLoaded()
+	now := time.Now()
+	if a.store.isDuplicateAgentUpdateReport(id, state, rep, now) {
+		unlock()
+		return nil
+	}
 	applied, err := a.store.applyAgentUpdateReportNodeLocked(id, rep)
+	if applied && err == nil && rep.ID != "" {
+		a.store.recordAgentUpdateDedup(id, rep.ID, state, rep.Version, rep.Message, now.Unix())
+	}
 	unlock()
 	if err != nil {
 		return agentServiceUnavailable("persist failed, retry later")
@@ -6331,7 +7887,11 @@ func scWaitTimeout(ch <-chan struct{}, d time.Duration) bool {
 }
 func wrapPublicHandler(httpH http.Handler, grpcSrv *grpc.Server) http.Handler {
 	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		scIf(grpcSrv != nil && isAgentGRPCRequest(r), http.Handler(grpcSrv), httpH).ServeHTTP(w, r)
+		if grpcSrv != nil && isAgentGRPCRequest(r) {
+			grpcSrv.ServeHTTP(w, r)
+			return
+		}
+		httpH.ServeHTTP(w, r)
 	})
 	return http.MaxBytesHandler(mux, maxPublicRequestBodySize)
 }
@@ -6340,7 +7900,7 @@ func isAgentGRPCRequest(r *http.Request) bool {
 		return false
 	}
 	mt, _, _ := strings.Cut(scLow(r.Header.Get("Content-Type")), ";")
-	mt = scTrim(mt)
+	mt = strings.TrimSpace(mt)
 	return mt == "application/grpc" || strings.HasPrefix(mt, "application/grpc+")
 }
 func scRPC[Req, Resp any](req *Req, fn func(*Req) (*Resp, *agentAPIError)) (*Resp, error) {
@@ -6378,12 +7938,17 @@ func (s *agentRPCServer) ReportStats(_ context.Context, req *agentrpc.ReportStat
 }
 func (s *agentRPCServer) ReportUpdate(_ context.Context, req *agentrpc.ReportUpdateRequest) (*agentrpc.ReportUpdateResponse, error) {
 	return scRPC(req, func(r *agentrpc.ReportUpdateRequest) (*agentrpc.ReportUpdateResponse, *agentAPIError) {
-		return &agentrpc.ReportUpdateResponse{Status: "ok"}, s.api.reportUpdate(r.NodeID, r.AgentToken, AgentUpdateReport{r.State, r.UpdateID, r.Version, r.Message})
+		return &agentrpc.ReportUpdateResponse{Status: "ok"}, s.api.reportUpdate(r.NodeID, r.AgentToken, AgentUpdateReport{AgentUpdateState(r.State), r.UpdateID, r.Version, r.Message})
 	})
 }
-func (e scHTTPErr) Error() string              { return e.msg }
-func scErr(code int, msg string) error         { return scHTTPErr{code, msg} }
-func scCheck(c bool, code int, m string) error { return scIf(c, error(scHTTPErr{code, m}), nil) }
+func (e scHTTPErr) Error() string      { return e.msg }
+func scErr(code int, msg string) error { return scHTTPErr{code, msg} }
+func scCheck(c bool, code int, m string) error {
+	if c {
+		return scHTTPErr{code, m}
+	}
+	return nil
+}
 func scWrap(err error, code int, msg string) error {
 	if err == nil {
 		return nil
@@ -6492,7 +8057,7 @@ func scHandleAIProvider(store *Store, run func(context.Context, AISettings, stri
 		Config   *AIProviderConfig `json:"config"`
 	}
 	return scJSON(http.MethodPost, func(_ http.ResponseWriter, r *http.Request, req reqT) (any, error) {
-		err := scCheck(scTrim(req.Provider) == "", http.StatusBadRequest, "provider required")
+		err := scCheck(strings.TrimSpace(req.Provider) == "", http.StatusBadRequest, "provider required")
 		st := scDo(&err, func() (AISettings, error) {
 			s, e := store.AISettings()
 			return s, scWrap(e, http.StatusServiceUnavailable, "")
@@ -6512,7 +8077,10 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 	var wsQuotaMu sync.Mutex
 	wsQuotaPerIP, wsQuotaTotal := map[string]int{}, 0
 	publicMux = http.NewServeMux()
-	adminMux = scIf(splitMode, http.NewServeMux(), publicMux)
+	adminMux = publicMux
+	if splitMode {
+		adminMux = http.NewServeMux()
+	}
 	regAdmin := func(p string, h http.HandlerFunc) {
 		adminMux.HandleFunc(p, requireAdminJWT(store, cfg.JWTSecret, trusted, h))
 	}
@@ -6530,17 +8098,27 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		}))
 	}
 	fillEndpoint := func(r *http.Request, v *SettingsView) {
-		if v == nil || scTrim(v.AgentEndpoint) != "" {
+		if v == nil || strings.TrimSpace(v.AgentEndpoint) != "" {
 			return
 		}
 		scheme, host := scIf(requestIsSecure(r, trusted), "https", "http"), requestExternalHost(r, trusted)
 		if splitMode {
-			if h, port, err := net.SplitHostPort(scTrim(cfg.PublicAddr)); err == nil && scTrim(port) != "" {
-				if h = scTrim(h); slices.Contains([]string{"", "*", "0.0.0.0", "::"}, strings.Trim(h, "[]")) {
-					rh, _, err := net.SplitHostPort(host)
-					h = strings.Trim(scIf(err == nil, rh, host), "[]")
+			if h, port, err := net.SplitHostPort(strings.TrimSpace(cfg.PublicAddr)); err == nil && strings.TrimSpace(port) != "" {
+				h = strings.TrimSpace(h)
+				switch strings.Trim(h, "[]") {
+				case "", "*", "0.0.0.0", "::":
+					rh, _, splitErr := net.SplitHostPort(host)
+					if splitErr == nil {
+						h = strings.Trim(rh, "[]")
+					} else {
+						h = strings.Trim(host, "[]")
+					}
 				}
-				host = scIf(h == "" || !validExternalHost(h), "", net.JoinHostPort(h, port))
+				if h == "" || !validExternalHost(h) {
+					host = ""
+				} else {
+					host = net.JoinHostPort(h, port)
+				}
 			}
 		}
 		cand := scheme + "://" + host
@@ -6550,7 +8128,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		refreshSessionCookie := func() {
 			scLogErr(logPrefix+"刷新会话 cookie 失败: %v", func() error {
 				creds := store.Credentials()
-				if w == nil || scTrim(cfg.JWTSecret) == "" || scTrim(creds.AdminUser) == "" || scTrim(creds.TokenSalt) == "" {
+				if w == nil || strings.TrimSpace(cfg.JWTSecret) == "" || strings.TrimSpace(creds.AdminUser) == "" || strings.TrimSpace(creds.TokenSalt) == "" {
 					return nil
 				}
 				tok, exp, err := generateToken(cfg.JWTSecret, creds.AdminUser, creds.TokenSalt)
@@ -6569,7 +8147,10 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		fillEndpoint(r, &view)
 		refreshSessionCookie()
 		broadcastStoreSnapshot(hub, store)
-		return scIf(wrap, any(map[string]any{"settings": view}), any(view)), nil
+		if wrap {
+			return map[string]any{"settings": view}, nil
+		}
+		return view, nil
 	}
 	writeHTML := func(w http.ResponseWriter, body string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -6598,7 +8179,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		if err := scDecodeErr(w, r, &req); err != nil {
 			return nil, err
 		}
-		req.Username = scTrim(req.Username)
+		req.Username = strings.TrimSpace(req.Username)
 		now, creds := time.Now(), store.Credentials()
 		if err := cmp.Or(scCheck(len(req.Username) > maxLoginUsernameLen, http.StatusBadRequest, "invalid username"), scCheck(!normalizeAdminAuthSettings(creds.AdminAuth).PasswordLoginEnabled, http.StatusUnauthorized, "password login disabled")); err != nil {
 			return nil, err
@@ -6662,7 +8243,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		enabled := turnstileConfigured(st.TurnstileSiteKey, st.TurnstileSecretKey)
 		payload := map[string]any{"turnstile_enabled": enabled}
 		maps.Copy(payload, buildAdminLoginConfig(store))
-		scWhen(enabled, func() { payload["turnstile_site_key"] = scTrim(st.TurnstileSiteKey) })
+		scWhen(enabled, func() { payload["turnstile_site_key"] = strings.TrimSpace(st.TurnstileSiteKey) })
 		return payload, nil
 	}))
 	adminMux.HandleFunc("/api/v1/admin/session", scAPI(http.MethodGet, func(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -6705,7 +8286,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 			return nil, nil
 		}
 		nodeID, err := url.PathUnescape(parts[0])
-		nodeID = scTrim(nodeID)
+		nodeID = strings.TrimSpace(nodeID)
 		scWhen(err == nil && nodeID != "", func() { nodeID, err = history.NormalizeNodeID(nodeID) })
 		rangeKey, from, to, rErr := parsePublicHistoryRange(r.URL.Query().Get("range"), time.Now())
 		if err = cmp.Or(scCheck(err != nil, http.StatusBadRequest, "invalid node id"), scCheck(nodeID == "", http.StatusBadRequest, "node id required"), rErr, scCheck(!store.HasNode(nodeID), http.StatusNotFound, "node not found")); err != nil {
@@ -6727,26 +8308,37 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 	}))
 	publicMux.HandleFunc("/api/v1/ingest", scJSON(http.MethodPost, func(_ http.ResponseWriter, r *http.Request, p metrics.NodeStats) (any, error) {
 		refresh, apiErr := api.ingest(p, r.Header.Get("X-AGENT-TOKEN"))
-		return map[string]any{"status": "ok", "refresh_config": refresh}, scIf(apiErr != nil, error(apiErr), nil)
+		if apiErr != nil {
+			return nil, apiErr
+		}
+		return map[string]any{"status": "ok", "refresh_config": refresh}, nil
 	}))
 	publicMux.HandleFunc("/api/v1/agent/config", scAPI(http.MethodGet, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		cfg, err := api.config(r.URL.Query().Get("node_id"), r.Header.Get("X-AGENT-TOKEN"), agentRemoteUpdateCapable(strings.Split(r.Header.Get(agentrpc.AgentCapabilitiesHeader), ",")))
-		return cfg, scIf(err != nil, error(err), nil)
+		if err != nil {
+			return nil, err
+		}
+		return cfg, nil
 	}))
 	publicMux.HandleFunc("/api/v1/agent/register", scAPI(http.MethodPost, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		nodeID, token, apiErr := api.registerNormalized(r.URL.Query().Get("node_id"), r.Header.Get("X-AGENT-TOKEN"))
-		return map[string]string{"node_id": nodeID, "agent_token": token}, scIf(apiErr != nil, error(apiErr), nil)
+		if apiErr != nil {
+			return nil, apiErr
+		}
+		return map[string]string{"node_id": nodeID, "agent_token": token}, nil
 	}))
 	type updateRepReq struct {
-		NodeID   string `json:"node_id"`
-		UpdateID string `json:"update_id"`
-		State    string `json:"state"`
-		Version  string `json:"version,omitempty"`
-		Message  string `json:"message,omitempty"`
+		NodeID   string           `json:"node_id"`
+		UpdateID string           `json:"update_id"`
+		State    AgentUpdateState `json:"state"`
+		Version  string           `json:"version,omitempty"`
+		Message  string           `json:"message,omitempty"`
 	}
 	publicMux.HandleFunc("/api/v1/agent/update/report", scJSON(http.MethodPost, func(_ http.ResponseWriter, r *http.Request, req updateRepReq) (any, error) {
-		err := api.reportUpdate(req.NodeID, r.Header.Get("X-AGENT-TOKEN"), AgentUpdateReport{req.State, req.UpdateID, req.Version, req.Message})
-		return scOK, scIf(err != nil, error(err), nil)
+		if err := api.reportUpdate(req.NodeID, r.Header.Get("X-AGENT-TOKEN"), AgentUpdateReport{req.State, req.UpdateID, req.Version, req.Message}); err != nil {
+			return nil, err
+		}
+		return scOK, nil
 	}))
 	regAdmin("/api/v1/admin/nodes", scAPI("", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		switch r.Method {
@@ -6764,77 +8356,20 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		if isAgentUpd && r.Method != http.MethodGet && r.Method != http.MethodPost {
 			return nil, scErr(http.StatusMethodNotAllowed, "method not allowed")
 		}
-		nodeID, ok := adminNodeIDFromPath(w, scIf(isAgentUpd, strings.TrimSuffix(rel, "/agent/update"), rel))
+		rawID := rel
+		if isAgentUpd {
+			rawID = strings.TrimSuffix(rel, "/agent/update")
+		}
+		nodeID, ok := adminNodeIDFromPath(w, rawID)
 		if !ok {
 			return nil, nil
 		}
 		if isAgentUpd {
-			store.mu.RLock()
-			node, exists := store.nodes[nodeID]
-			store.mu.RUnlock()
-			if !exists {
-				return nil, scErr(http.StatusNotFound, "node not found")
-			}
-			stats := node.Stats
-			if msg := cmp.Or(resolveAgentUpdateUnsupportedReason(stats), scIf(scTrim(stats.AgentVersion) == "", "当前节点还没有上报 Agent 版本", "")); msg != "" {
-				return scIf(r.Method == http.MethodGet, any(buildAgentUpdateView(stats, updater.ReleaseInfo{}, msg)), nil), scCheck(r.Method != http.MethodGet, http.StatusBadRequest, msg)
-			}
-			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-			ver, goos, goarch := scTrim(stats.AgentVersion), "", ""
-			goos, goarch = resolveAgentPlatform(stats)
-			key, now, hit, info, err := ver+"\x00"+goos+"\x00"+goarch, time.Now(), false, updater.ReleaseInfo{}, error(nil)
-			scLock(&scAgentReleaseCache, func() {
-				if e, ok := scAgentReleaseCache.entries[key]; ok && now.Before(e.expiresAt) {
-					hit, info, err = true, e.info, e.err
-				} else if len(scAgentReleaseCache.entries) > 32 {
-					maps.DeleteFunc(scAgentReleaseCache.entries, func(_ string, e scAgentReleaseCacheEntry) bool { return now.After(e.expiresAt) })
-					scSetIf(len(scAgentReleaseCache.entries) > 32, &scAgentReleaseCache.entries, map[string]scAgentReleaseCacheEntry{})
-				}
-			})
-			if !hit {
-				c := updater.NewClient(updater.DefaultRepo, updater.KindAgent, ver)
-				c.GOOS, c.GOARCH = goos, goarch
-				info, err = c.CheckLatest(ctx)
-				scWhen(!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded), func() {
-					scLock(&scAgentReleaseCache, func() { scAgentReleaseCache.entries[key] = scAgentReleaseCacheEntry{info, err, now.Add(time.Minute)} })
-				})
-			}
-			cancel()
-			if err != nil {
-				return nil, scErr(http.StatusBadGateway, err.Error())
-			}
-			if r.Method == http.MethodGet || handleReleaseUpdateGate(w, info) {
-				return scIf(r.Method == http.MethodGet, any(buildAgentUpdateView(stats, info, "")), nil), nil
-			}
-			if msg := agentUpdateReleaseAssetError(stats, info); msg != "" {
-				return nil, scErr(http.StatusBadGateway, msg)
-			}
-			qp, qs, qErr := store.QueueAgentUpdate(nodeID, AgentUpdateInstruction{Version: info.LatestVersion, DownloadURL: info.DownloadURL, ChecksumURL: info.ChecksumURL})
-			if err := cmp.Or(scWrap(qErr, http.StatusInternalServerError, ""), scCheck(qs == agentUpdateQueueNotFound, http.StatusNotFound, "node not found")); err != nil {
-				return nil, err
-			}
-			scWhen(qs == agentUpdateQueueQueued, func() { broadcastStoreSnapshot(hub, store) })
-			return scStatusJSON{http.StatusAccepted, map[string]string{"status": scIf(qs == agentUpdateQueueQueued, "queued", "in_progress"), "target_version": scIf(qs == agentUpdateQueueQueued, info.LatestVersion, cmp.Or(scTrim(qp.AgentUpdateTargetVersion), info.LatestVersion))}}, nil
+			return handleAdminNodeAgentUpdate(w, r, store, hub, nodeID)
 		}
 		switch r.Method {
 		case http.MethodPut, http.MethodPatch:
-			var u NodeProfileUpdate
-			if err := scDecodeErr(w, r, &u); err != nil {
-				return nil, err
-			}
-			if err := cmp.Or(
-				scCheck(u.Region != nil && scTrim(*u.Region) != "" && scFirst(normalizeRegionCode(*u.Region)) == "", http.StatusBadRequest, "region 必须是两位地区代码（如 SG/JP/HK）"),
-				scCheck(u.TrafficLimitType != nil && !slices.Contains([]string{"", "sum", "max", "up", "down"}, scTrim(*u.TrafficLimitType)), http.StatusBadRequest, "traffic_limit_type 仅支持 sum、max、up、down"),
-				scCheck(u.TrafficResetDay != nil && *u.TrafficResetDay != 0 && (*u.TrafficResetDay < 1 || *u.TrafficResetDay > 31), http.StatusBadRequest, "traffic_reset_day 需在 1 - 31 之间"),
-			); err != nil {
-				return nil, err
-			}
-			_, found, err := store.UpdateProfile(nodeID, u)
-			if err := cmp.Or(scWrap(err, http.StatusInternalServerError, "保存失败，落盘异常，请检查磁盘后重试"), scCheck(!found, http.StatusNotFound, "node not found")); err != nil {
-				return nil, err
-			}
-			broadcastStoreSnapshot(hub, store)
-			return scOK, nil
+			return handleAdminNodeProfileUpdate(w, r, store, hub, nodeID)
 		case http.MethodDelete:
 			deleted, err := store.DeleteNode(nodeID)
 			if err == nil && !deleted {
@@ -6846,7 +8381,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		return nil, scErr(http.StatusMethodNotAllowed, "method not allowed")
 	}))
 	regAdmin("/api/v1/admin/logs", scAPI(http.MethodGet, func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		n, err := strconv.Atoi(scTrim(r.URL.Query().Get("limit")))
+		n, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
 		limit := normalizeAdminLogLimit(scIf(err == nil, n, defaultAdminLogLimit))
 		return map[string]any{"entries": runtimeAdminLogs.Snapshot(scAdminLogLevel(r.URL.Query().Get("level")), limit), "levels": []string{adminLogLevelAll, "info", "warning", "error", "debug", "silent"}, "limit": limit}, nil
 	}))
@@ -6872,11 +8407,14 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 			defer cancel()
 			return sysUpd.View(ctx, r.URL.Query().Get("force") == "1"), nil
 		}
-		if err := cmp.Or(scCheck(r.Method != http.MethodPost, http.StatusMethodNotAllowed, "method not allowed"), scCheck(!updater.CanCurrentDeployUpdate(), http.StatusBadRequest, cmp.Or(scTrim(updater.DefaultUnsupportedUpdateMessage()), "当前平台暂不支持服务端自更新"))); err != nil {
+		if err := cmp.Or(scCheck(r.Method != http.MethodPost, http.StatusMethodNotAllowed, "method not allowed"), scCheck(!updater.CanCurrentDeployUpdate(), http.StatusBadRequest, cmp.Or(strings.TrimSpace(updater.DefaultUnsupportedUpdateMessage()), "当前平台暂不支持服务端自更新"))); err != nil {
 			return nil, err
 		}
 		mapErr := func(e error) error {
-			return scIf(errors.Is(e, errSystemUpdateInProgress), scErr(http.StatusConflict, "当前已有服务端更新任务正在执行"), scWrap(e, http.StatusInternalServerError, ""))
+			if errors.Is(e, errSystemUpdateInProgress) {
+				return scErr(http.StatusConflict, "当前已有服务端更新任务正在执行")
+			}
+			return scWrap(e, http.StatusInternalServerError, "")
 		}
 		res, err := sysUpd.ReserveStart()
 		if err != nil {
@@ -6913,8 +8451,14 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 				return err
 			}
 			time.Sleep(700 * time.Millisecond)
-			if fn := scG(store, func(x *Store) func() { return scRLock(&x.mu, func() func() { return x.restartHook }) }); fn != nil {
-				fn()
+			var restartFn func()
+			if store != nil {
+				store.mu.RLock()
+				restartFn = store.restartHook
+				store.mu.RUnlock()
+			}
+			if restartFn != nil {
+				restartFn()
 				return nil
 			}
 			return restartServerSelfWithRollback()
@@ -7014,7 +8558,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 			store.RecordChannelTest(draft.ID, res)
 			return resp, nil
 		}
-		webhook, tgToken, tgIDs := cmp.Or(scTrim(req.Webhook), store.AlertWebhook()), scTrim(req.TelegramToken), normalizeTelegramUserIDs(req.TelegramUserIDs)
+		webhook, tgToken, tgIDs := cmp.Or(strings.TrimSpace(req.Webhook), store.AlertWebhook()), strings.TrimSpace(req.TelegramToken), normalizeTelegramUserIDs(req.TelegramUserIDs)
 		scWhen(len(tgIDs) == 0 && req.TelegramUserID > 0, func() { tgIDs = []int64{req.TelegramUserID} })
 		scWhen(tgToken == "" || len(tgIDs) == 0, func() {
 			cfgTok, cfgIDs := store.TelegramSettings()
@@ -7058,7 +8602,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 	wsHandler := func(mode int) http.HandlerFunc {
 		return scAPI("", func(w http.ResponseWriter, r *http.Request) (any, error) {
 			isAdmin, adminSalt, adminExp := false, "", time.Time{}
-			scope := scLow(scTrim(r.URL.Query().Get("scope")))
+			scope := scLow(strings.TrimSpace(r.URL.Query().Get("scope")))
 			if mode == 0 && scope == "admin" {
 				return nil, scErr(http.StatusUnauthorized, "unauthorized")
 			}
@@ -7115,7 +8659,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 			_ = conn.SetReadDeadline(time.Now().Add(wsPongWait))
 			conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(wsPongWait)) })
 			buf, snapSalt, snapSeq := store.scSnapshotBufSeq(time.Now(), isAdmin)
-			if isAdmin && scTrim(adminSalt) != scTrim(snapSalt) {
+			if isAdmin && strings.TrimSpace(adminSalt) != strings.TrimSpace(snapSalt) {
 				buf.release()
 				releaseQuota()
 				_ = conn.Close()
@@ -7134,7 +8678,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 					return true
 				}
 				if !needSnap {
-					if isAdmin && scTrim(target.adminTokenSalt) != scTrim(store.Credentials().TokenSalt) {
+					if isAdmin && strings.TrimSpace(target.adminTokenSalt) != strings.TrimSpace(store.Credentials().TokenSalt) {
 						return true
 					}
 					target.enqueueNonBlocking(marshalWSControlMessage("pong", time.Now()))
@@ -7142,7 +8686,7 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 				}
 				b, curSalt, seq := store.scSnapshotBufSeq(time.Now(), isAdmin)
 				defer b.release()
-				if isAdmin && scTrim(target.adminTokenSalt) != scTrim(curSalt) {
+				if isAdmin && strings.TrimSpace(target.adminTokenSalt) != strings.TrimSpace(curSalt) {
 					return true
 				}
 				if b != nil && seq >= target.lastSnapSeq {
@@ -7209,7 +8753,13 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		})
 	})
 	injectTag := func(doc, marker, tag string, after bool) string {
-		return scIf(strings.Contains(doc, marker), strings.Replace(doc, marker, scIf(after, marker+tag, tag+marker), 1), tag+doc)
+		if !strings.Contains(doc, marker) {
+			return tag + doc
+		}
+		if after {
+			return strings.Replace(doc, marker, marker+tag, 1)
+		}
+		return strings.Replace(doc, marker, tag+marker, 1)
 	}
 	handleAdmin := func(w http.ResponseWriter, r *http.Request) bool {
 		adminPath := store.AdminPath()
@@ -7275,6 +8825,112 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 	return publicMux, adminMux, nil
 }
 
+func handleAdminNodeAgentUpdate(w http.ResponseWriter, r *http.Request, store *Store, hub *Hub, nodeID string) (any, error) {
+	store.mu.RLock()
+	node, exists := store.nodes[nodeID]
+	store.mu.RUnlock()
+	if !exists {
+		return nil, scErr(http.StatusNotFound, "node not found")
+	}
+	stats := node.Stats
+	msg := resolveAgentUpdateUnsupportedReason(stats)
+	if msg == "" && strings.TrimSpace(stats.AgentVersion) == "" {
+		msg = "当前节点还没有上报 Agent 版本"
+	}
+	if msg != "" {
+		if r.Method == http.MethodGet {
+			return buildAgentUpdateView(stats, updater.ReleaseInfo{}, msg), nil
+		}
+		return nil, scErr(http.StatusBadRequest, msg)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	ver := strings.TrimSpace(stats.AgentVersion)
+	goos, goarch := resolveAgentPlatform(stats)
+	key, now := ver+"\x00"+goos+"\x00"+goarch, time.Now()
+	var (
+		hit  bool
+		info updater.ReleaseInfo
+		err  error
+	)
+	scAgentReleaseCache.Lock()
+	if e, ok := scAgentReleaseCache.entries[key]; ok && now.Before(e.expiresAt) {
+		hit, info, err = true, e.info, e.err
+	} else if len(scAgentReleaseCache.entries) > 32 {
+		maps.DeleteFunc(scAgentReleaseCache.entries, func(_ string, e scAgentReleaseCacheEntry) bool { return now.After(e.expiresAt) })
+		if len(scAgentReleaseCache.entries) > 32 {
+			scAgentReleaseCache.entries = map[string]scAgentReleaseCacheEntry{}
+		}
+	}
+	scAgentReleaseCache.Unlock()
+	if !hit {
+		c := updater.NewClient(updater.DefaultRepo, updater.KindAgent, ver)
+		c.GOOS, c.GOARCH = goos, goarch
+		info, err = c.CheckLatest(ctx)
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			scAgentReleaseCache.Lock()
+			scAgentReleaseCache.entries[key] = scAgentReleaseCacheEntry{info, err, now.Add(time.Minute)}
+			scAgentReleaseCache.Unlock()
+		}
+	}
+	cancel()
+	if err != nil {
+		return nil, scErr(http.StatusBadGateway, err.Error())
+	}
+	if store.clearStaleFailedAgentUpdateIfCurrent(nodeID, ver, info.LatestVersion) {
+		broadcastStoreSnapshot(hub, store)
+	}
+	if r.Method == http.MethodGet {
+		return buildAgentUpdateView(stats, info, ""), nil
+	}
+	if handleReleaseUpdateGate(w, info) {
+		return nil, nil
+	}
+	if assetMsg := agentUpdateReleaseAssetError(stats, info); assetMsg != "" {
+		return nil, scErr(http.StatusBadGateway, assetMsg)
+	}
+	qp, qs, qErr := store.QueueAgentUpdate(nodeID, AgentUpdateInstruction{Version: info.LatestVersion, DownloadURL: info.DownloadURL, ChecksumURL: info.ChecksumURL})
+	if qErr != nil {
+		return nil, scWrap(qErr, http.StatusInternalServerError, "")
+	}
+	if qs == agentUpdateQueueNotFound {
+		return nil, scErr(http.StatusNotFound, "node not found")
+	}
+	if qs == agentUpdateQueueQueued {
+		broadcastStoreSnapshot(hub, store)
+		return scStatusJSON{http.StatusAccepted, map[string]string{"status": "queued", "target_version": info.LatestVersion}}, nil
+	}
+	return scStatusJSON{http.StatusAccepted, map[string]string{"status": "in_progress", "target_version": cmp.Or(strings.TrimSpace(qp.AgentUpdateTargetVersion), info.LatestVersion)}}, nil
+}
+
+func handleAdminNodeProfileUpdate(w http.ResponseWriter, r *http.Request, store *Store, hub *Hub, nodeID string) (any, error) {
+	var u NodeProfileUpdate
+	if err := scDecodeErr(w, r, &u); err != nil {
+		return nil, err
+	}
+	if u.Region != nil && strings.TrimSpace(*u.Region) != "" && scFirst(normalizeRegionCode(*u.Region)) == "" {
+		return nil, scErr(http.StatusBadRequest, "region 必须是两位地区代码（如 SG/JP/HK）")
+	}
+	if u.TrafficLimitType != nil {
+		switch TrafficLimitType(strings.TrimSpace(string(*u.TrafficLimitType))) {
+		case "", trafficLimitSum, trafficLimitMax, trafficLimitUp, trafficLimitDown:
+		default:
+			return nil, scErr(http.StatusBadRequest, "traffic_limit_type 仅支持 sum、max、up、down")
+		}
+	}
+	if u.TrafficResetDay != nil && *u.TrafficResetDay != 0 && (*u.TrafficResetDay < 1 || *u.TrafficResetDay > 31) {
+		return nil, scErr(http.StatusBadRequest, "traffic_reset_day 需在 1 - 31 之间")
+	}
+	_, found, err := store.UpdateProfile(nodeID, u)
+	if err != nil {
+		return nil, scWrap(err, http.StatusInternalServerError, "保存失败，落盘异常，请检查磁盘后重试")
+	}
+	if !found {
+		return nil, scErr(http.StatusNotFound, "node not found")
+	}
+	broadcastStoreSnapshot(hub, store)
+	return scOK, nil
+}
+
 type scEmbeddedAsset struct {
 	data, gzipData           []byte
 	contentType, etag, cache string
@@ -7313,7 +8969,12 @@ func scEmbeddedAssetContentType(rel string) string {
 
 func scIsCompressibleAssetType(ct string) bool {
 	base, _, _ := strings.Cut(ct, ";")
-	return slices.Contains([]string{"text/css", "text/javascript", "application/javascript", "application/json", "image/svg+xml", "text/plain"}, scLow(base))
+	switch scLow(base) {
+	case "text/css", "text/javascript", "application/javascript", "application/json", "image/svg+xml", "text/plain":
+		return true
+	default:
+		return false
+	}
 }
 
 func scPrecompressedGzip(sum [32]byte, data []byte) []byte {
@@ -7341,7 +9002,7 @@ func scEnsureVary(h http.Header, token string) {
 		for v != "" {
 			var part string
 			part, v, _ = strings.Cut(v, ",")
-			if strings.EqualFold(scTrim(part), token) {
+			if strings.EqualFold(strings.TrimSpace(part), token) {
 				return
 			}
 		}
@@ -7406,13 +9067,14 @@ func scServeEmbeddedAssets(assets map[string]*scEmbeddedAsset, fallbackRoot fs.F
 		if len(entry.gzipData) > 0 {
 			scEnsureVary(hdr, "Accept-Encoding")
 		}
-		if inm, target := scTrim(r.Header.Get("If-None-Match")), strings.TrimPrefix(scTrim(entry.etag), "W/"); r.Header.Get("Range") == "" && inm != "" && target != "" &&
-			slices.ContainsFunc(strings.Split(inm, ","), func(p string) bool {
-				c := scTrim(p)
-				return c == "*" || (c != "" && strings.TrimPrefix(c, "W/") == target)
-			}) {
-			w.WriteHeader(http.StatusNotModified)
-			return
+		if inm, target := strings.TrimSpace(r.Header.Get("If-None-Match")), strings.TrimPrefix(strings.TrimSpace(entry.etag), "W/"); r.Header.Get("Range") == "" && inm != "" && target != "" {
+			for p := range strings.SplitSeq(inm, ",") {
+				c := strings.TrimSpace(p)
+				if c == "*" || (c != "" && strings.TrimPrefix(c, "W/") == target) {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+			}
 		}
 		hdr.Set("Content-Type", entry.contentType)
 		if r.Header.Get("Range") != "" {
@@ -7495,23 +9157,9 @@ func scIndexBy[T any, K comparable](items []T, key func(T) K) map[K]T {
 func scIndexStr[T any](items []T, key func(T) string) map[string]T {
 	out := make(map[string]T, len(items))
 	for _, it := range items {
-		if k := scTrim(key(it)); k != "" {
+		if k := strings.TrimSpace(key(it)); k != "" {
 			out[k] = it
 		}
-	}
-	return out
-}
-func scJSONCopyMap[A, B any](src map[string]*A, post func(*B)) map[string]*B {
-	out := make(map[string]*B, len(src))
-	for id, v := range src {
-		dst := new(B)
-		if v != nil {
-			if raw, err := json.Marshal(v); err == nil {
-				_ = json.Unmarshal(raw, dst)
-			}
-			post(dst)
-		}
-		out[id] = dst
 	}
 	return out
 }
@@ -7566,7 +9214,7 @@ func (r *AlertRule) UnmarshalJSON(data []byte) error {
 	return err
 }
 func printBootstrapCredentialsBanner(w io.Writer, adminPath, adminUser, adminPass string) {
-	if w == nil || scTrim(adminPass) == "" {
+	if w == nil || strings.TrimSpace(adminPass) == "" {
 		return
 	}
 	ts := time.Now().Format("2006/01/02 15:04:05")
@@ -7584,7 +9232,7 @@ func printBootstrapCredentialsBanner(w io.Writer, adminPath, adminUser, adminPas
 	}
 }
 func InitBootstrapData(dataDir string) (ResetResult, error) {
-	if scTrim(dataDir) == "" {
+	if strings.TrimSpace(dataDir) == "" {
 		return ResetResult{}, errors.New("data dir required")
 	}
 	lockFile, err := tryLockFile(filepath.Join(dataDir, "server.lock"))
@@ -7622,7 +9270,7 @@ func InitBootstrapData(dataDir string) (ResetResult, error) {
 	}, nil
 }
 func ResetAdminPassword(dataDir string) (ResetResult, error) {
-	if scTrim(dataDir) == "" {
+	if strings.TrimSpace(dataDir) == "" {
 		return ResetResult{}, errors.New("data dir required")
 	}
 	lockFile, err := tryLockFile(filepath.Join(dataDir, "server.lock"))
@@ -7703,9 +9351,9 @@ func readPersistedDataFile(path string) (PersistedData, bool, error) {
 		}
 		const compatID = "legacy-openai-compatible"
 		c := legacy.OpenAICompatible
-		hasCompat := scTrim(c.APIKey) != "" || scTrim(c.BaseURL) != "" || scTrim(c.Model) != ""
-		scAppendIf(hasCompat && !slices.ContainsFunc(payload.Settings.AISettings.OpenAICompatibles, func(it AIProviderProfile) bool { return scTrim(it.ID) == compatID }), &payload.Settings.AISettings.OpenAICompatibles, AIProviderProfile{ID: compatID, Name: "OpenAI 兼容", AIProviderConfig: c})
-		if p := normalizeAIProviderName(legacy.DefaultProvider); scTrim(payload.Settings.AISettings.CommandProvider) == "" && p != "" {
+		hasCompat := strings.TrimSpace(c.APIKey) != "" || strings.TrimSpace(c.BaseURL) != "" || strings.TrimSpace(c.Model) != ""
+		scAppendIf(hasCompat && !slices.ContainsFunc(payload.Settings.AISettings.OpenAICompatibles, func(it AIProviderProfile) bool { return strings.TrimSpace(it.ID) == compatID }), &payload.Settings.AISettings.OpenAICompatibles, AIProviderProfile{ID: compatID, Name: "OpenAI 兼容", AIProviderConfig: c})
+		if p := normalizeAIProviderName(legacy.DefaultProvider); strings.TrimSpace(payload.Settings.AISettings.CommandProvider) == "" && p != "" {
 			payload.Settings.AISettings.CommandProvider = scIf(p == aiProviderOpenAICompatible && hasCompat, aiProviderOpenAICompatible+":"+compatID, p)
 		}
 		return nil
@@ -7783,8 +9431,15 @@ func migrateLegacyProfileTests(rawProfiles map[string]json.RawMessage, payload *
 	payload.Settings.TestCatalog = slices.Clip(payload.Settings.TestCatalog[:min(len(payload.Settings.TestCatalog), maxTestCatalogItems)])
 	scSetIf(payload.Settings.TestCatalog == nil, &payload.Settings.TestCatalog, []TestCatalogItem{})
 	catKey := func(name, typ, host string, port int) string {
+		trimmedHost := strings.TrimSpace(host)
+		if trimmedHost == "" {
+			return ""
+		}
 		k := scLow(typ)
-		return scIf(scTrim(host) == "", "", strings.ToLower(fmt.Sprintf("%s|%s|%s|%d", scTrim(name), k, scTrim(host), scIf(k == "icmp", 0, port))))
+		if k == "icmp" {
+			port = 0
+		}
+		return strings.ToLower(fmt.Sprintf("%s|%s|%s|%d", strings.TrimSpace(name), k, trimmedHost, port))
 	}
 	catIdx := map[string]TestCatalogItem{}
 	for _, it := range payload.Settings.TestCatalog {
@@ -7810,7 +9465,7 @@ func migrateLegacyProfileTests(rawProfiles map[string]json.RawMessage, payload *
 		}
 		sels, seen := make([]TestSelection, 0, len(p.Tests)), map[string]struct{}{}
 		for _, t := range p.Tests {
-			cand := TestCatalogItem{Name: scTrim(t.Name), Type: scLow(t.Type), Host: scTrim(t.Host), Port: t.Port, IntervalSec: t.IntervalSec}
+			cand := TestCatalogItem{Name: strings.TrimSpace(t.Name), Type: scLow(t.Type), Host: strings.TrimSpace(t.Host), Port: t.Port, IntervalSec: t.IntervalSec}
 			if cand.Host == "" {
 				continue
 			}
@@ -7839,7 +9494,7 @@ func migrateLegacyProfileTests(rawProfiles map[string]json.RawMessage, payload *
 func cloneProfiles(profiles map[string]*NodeProfile) map[string]*NodeProfile {
 	out := make(map[string]*NodeProfile, len(profiles))
 	for id, p := range profiles {
-		scWhen(p != nil, func() { out[id] = scPtr(cloneNodeProfileValue(p)) })
+		scWhen(p != nil, func() { out[id] = new(cloneNodeProfileValue(p)) })
 	}
 	return out
 }
@@ -7848,13 +9503,13 @@ func cloneNodeProfileValue(p *NodeProfile) NodeProfile {
 		return NodeProfile{}
 	}
 	cp := *p
-	cp.Tags, cp.Groups, cp.TestSelections = slices.Clone(p.Tags), slices.Clone(p.Groups), slices.Clone(p.TestSelections)
+	cp.Tags, cp.Groups, cp.HiddenDisks, cp.TestSelections = slices.Clone(p.Tags), slices.Clone(p.Groups), slices.Clone(p.HiddenDisks), slices.Clone(p.TestSelections)
 	cp.AgentUpdate, cp.TrafficCounter, cp.AlertEnabled = scClonePtr(p.AgentUpdate), scClonePtr(p.TrafficCounter), scClonePtr(p.AlertEnabled)
 	return cp
 }
 func cloneNotifyBoolMap(m map[string]bool) map[string]bool { return scCloneMap(m) }
 func initSettings(cfg Config) (Settings, error) {
-	p, user, pass, salt := scTrim(cfg.AdminPath), scTrim(cfg.AdminUser), scTrim(cfg.AdminPass), ""
+	p, user, pass, salt := strings.TrimSpace(cfg.AdminPath), strings.TrimSpace(cfg.AdminUser), strings.TrimSpace(cfg.AdminPass), ""
 	if p != "" {
 		norm, nErr := normalizeAdminPath(p)
 		if nErr != nil {
@@ -7894,7 +9549,7 @@ func mergeSettings(ex, fb Settings) (Settings, error) {
 		{&ex.AdminPath, &fb.AdminPath}, {&ex.AdminUser, &fb.AdminUser}, {&ex.AdminPass, &fb.AdminPass}, {&ex.TokenSalt, &fb.TokenSalt},
 		{&ex.AuthToken, &fb.AuthToken}, {&ex.AgentToken, &fb.AgentToken}, {&ex.Locale, &fb.Locale},
 	} {
-		*p[0] = scDefaultedTrim(*p[0], scTrim(*p[1]))
+		*p[0] = scDefaultedTrim(*p[0], strings.TrimSpace(*p[1]))
 	}
 	for _, p := range [][2]*string{
 		{&ex.AgentEndpoint, &fb.AgentEndpoint}, {&ex.PublicURL, &fb.PublicURL}, {&ex.SiteTitle, &fb.SiteTitle},
@@ -7905,12 +9560,12 @@ func mergeSettings(ex, fb Settings) (Settings, error) {
 	for _, p := range [][2]*int64{{&ex.AlertOfflineSec, &fb.AlertOfflineSec}, {&ex.LoginFailWindowSec, &fb.LoginFailWindowSec}, {&ex.LoginLockSec, &fb.LoginLockSec}} {
 		*p[0] = min(scIf(*p[0] <= 0, *p[1], *p[0]), int64(maxDurationSettingSec))
 	}
-	ex.BootstrapAdminPass = scTrim(ex.BootstrapAdminPass)
+	ex.BootstrapAdminPass = strings.TrimSpace(ex.BootstrapAdminPass)
 	ex.Locale, ex.LoginFailLimit, ex.AdminAuth = normalizeLocale(ex.Locale), cmp.Or(ex.LoginFailLimit, fb.LoginFailLimit), mergeAdminAuthSettings(ex.AdminAuth, fb.AdminAuth)
 	scWhen(len(ex.AlertTelegramUserIDs) == 0 && ex.AlertTelegramUserID > 0, func() { ex.AlertTelegramUserIDs = []int64{ex.AlertTelegramUserID} })
 	ex.AlertTelegramUserID = 0
 	scWhen(len(ex.AlertTelegramUserIDs) > 0, func() { ex.AlertTelegramUserIDs = normalizeTelegramUserIDs(ex.AlertTelegramUserIDs) })
-	scWhen(scTrim(ex.AlertTelegramToken) == "" || len(ex.AlertTelegramUserIDs) == 0, func() { ex.AlertTelegramToken, ex.AlertTelegramUserIDs = "", []int64{} })
+	scWhen(strings.TrimSpace(ex.AlertTelegramToken) == "" || len(ex.AlertTelegramUserIDs) == 0, func() { ex.AlertTelegramToken, ex.AlertTelegramUserIDs = "", []int64{} })
 	var err error
 	if ex.AISettings, err = mergeAISettings(ex.AISettings, fb.AISettings); err != nil {
 		return Settings{}, err
@@ -7927,7 +9582,7 @@ func migrateLegacyNotifyChannels(st *Settings) {
 	if len(st.NotifyChannels) > 0 {
 		return
 	}
-	w, tok := scTrim(st.AlertWebhook), scTrim(st.AlertTelegramToken)
+	w, tok := strings.TrimSpace(st.AlertWebhook), strings.TrimSpace(st.AlertTelegramToken)
 	scAppendIf(w != "", &st.NotifyChannels, NotifyChannel{ID: legacyFeishuChannelID, Type: notifyChannelTypeFeishu, Name: "飞书", Enabled: true, Secrets: map[string]string{"webhook": w}})
 	scAppendIf(tok != "" && len(st.AlertTelegramUserIDs) > 0, &st.NotifyChannels, NotifyChannel{ID: legacyTelegramChannelID, Type: notifyChannelTypeTelegram, Name: "Telegram", Enabled: true, Config: map[string]string{"chat_ids": joinTelegramChatIDs(st.AlertTelegramUserIDs)}, Secrets: map[string]string{"bot_token": tok}})
 }
@@ -7935,22 +9590,22 @@ func syncLegacyAlertFieldsFromChannels(st *Settings) {
 	st.AlertWebhook, st.AlertTelegramToken, st.AlertTelegramUserIDs = "", "", nil
 	for _, ch := range st.NotifyChannels {
 		if ch.Enabled && ch.Type == notifyChannelTypeFeishu && st.AlertWebhook == "" {
-			st.AlertWebhook = scTrim(ch.Secrets["webhook"])
+			st.AlertWebhook = strings.TrimSpace(ch.Secrets["webhook"])
 		} else if ch.Enabled && ch.Type == notifyChannelTypeTelegram && st.AlertTelegramToken == "" {
-			if tok, ids := scTrim(ch.Secrets["bot_token"]), normalizeTelegramUserIDs(parseNotifyChatIDs(ch.Config["chat_ids"])); tok != "" && len(ids) > 0 {
+			if tok, ids := strings.TrimSpace(ch.Secrets["bot_token"]), normalizeTelegramUserIDs(parseNotifyChatIDs(ch.Config["chat_ids"])); tok != "" && len(ids) > 0 {
 				st.AlertTelegramToken, st.AlertTelegramUserIDs = tok, ids
 			}
 		}
 	}
 }
 func scSetNotifyMap(m *map[string]string, k, v string) {
-	if v = scTrim(v); v == "" {
+	if v = strings.TrimSpace(v); v == "" {
 		delete(*m, k)
 	} else {
 		scPut(m, k, v)
 	}
 }
-func scUpsertLegacyChannel(st *Settings, id, chType, name string, active bool, cfg, secrets map[string]string) {
+func scUpsertLegacyChannel(st *Settings, id string, chType NotifyChannelType, name string, active bool, cfg, secrets map[string]string) {
 	if i := slices.IndexFunc(st.NotifyChannels, func(ch NotifyChannel) bool { return ch.ID == id }); i >= 0 {
 		if !active {
 			st.NotifyChannels = slices.Delete(st.NotifyChannels, i, i+1)
@@ -7968,8 +9623,12 @@ func scUpsertLegacyChannel(st *Settings, id, chType, name string, active bool, c
 	}
 	scAppendIf(active, &st.NotifyChannels, NotifyChannel{ID: id, Type: chType, Name: name, Enabled: true, Config: cfg, Secrets: secrets})
 }
-func normalizeNotifyChannelType(raw string) string {
-	return scIf(scHas(scNotifyTypes, scLow(raw)), scLow(raw), "")
+func normalizeNotifyChannelType(raw NotifyChannelType) NotifyChannelType {
+	low := NotifyChannelType(scLow(string(raw)))
+	if scHas(scNotifyTypes, low) {
+		return low
+	}
+	return ""
 }
 func scUniqueTokenID(seen map[string]struct{}, id, prefix string) (string, error) {
 	for {
@@ -7990,7 +9649,7 @@ func normalizeNotifyChannels(channels []NotifyChannel) ([]NotifyChannel, error) 
 	trimMap := func(raw map[string]string) map[string]string {
 		out := make(map[string]string, len(raw))
 		for _, k := range slices.Sorted(maps.Keys(raw)) {
-			if tk, v := scTrim(k), scTrim(raw[k]); tk != "" && v != "" {
+			if tk, v := strings.TrimSpace(k), strings.TrimSpace(raw[k]); tk != "" && v != "" {
 				out[tk] = v
 			}
 		}
@@ -8000,13 +9659,13 @@ func normalizeNotifyChannels(channels []NotifyChannel) ([]NotifyChannel, error) 
 	for _, ch := range channels {
 		chType := normalizeNotifyChannelType(ch.Type)
 		if chType == "" {
-			return nil, fmt.Errorf("不支持的通知渠道类型: %q", scTrim(ch.Type))
+			return nil, fmt.Errorf("不支持的通知渠道类型: %q", strings.TrimSpace(string(ch.Type)))
 		}
-		id, err := scUniqueTokenID(seen, scTrim(ch.ID), "c_")
+		id, err := scUniqueTokenID(seen, strings.TrimSpace(ch.ID), "c_")
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, NotifyChannel{ID: id, Type: chType, Name: cmp.Or(scTrim(ch.Name), chType), Enabled: ch.Enabled, Config: trimMap(ch.Config), Secrets: trimMap(ch.Secrets), LastTest: ch.LastTest})
+		out = append(out, NotifyChannel{ID: id, Type: chType, Name: cmp.Or(strings.TrimSpace(ch.Name), string(chType)), Enabled: ch.Enabled, Config: trimMap(ch.Config), Secrets: trimMap(ch.Secrets), LastTest: ch.LastTest})
 	}
 	return out, nil
 }
@@ -8019,9 +9678,14 @@ func scMergeNotifyChannels(incoming, existing []NotifyChannel, honorClear, prese
 		return nil
 	}
 	normPort := func(raw string) string {
-		t := scTrim(raw)
-		p, err := strconv.Atoi(t)
-		return scIf(t == "", strconv.Itoa(defaultEmailPort), scIf(err == nil && p >= 1 && p <= 65535, strconv.Itoa(p), t))
+		t := strings.TrimSpace(raw)
+		if t == "" {
+			return strconv.Itoa(defaultEmailPort)
+		}
+		if p, err := strconv.Atoi(t); err == nil && p >= 1 && p <= 65535 {
+			return strconv.Itoa(p)
+		}
+		return t
 	}
 	sameEP := func(in, st NotifyChannel) bool {
 		t := normalizeNotifyChannelType(in.Type)
@@ -8034,9 +9698,11 @@ func scMergeNotifyChannels(incoming, existing []NotifyChannel, honorClear, prese
 		case notifyChannelTypeBark:
 			return sameAIBaseURL(scDefaultedTrim(in.Config["server_url"], defaultBarkServerURL), scDefaultedTrim(st.Config["server_url"], defaultBarkServerURL))
 		case notifyChannelTypeEmail:
-			return strings.EqualFold(scTrim(in.Config["host"]), scTrim(st.Config["host"])) && normPort(in.Config["port"]) == normPort(st.Config["port"])
+			return strings.EqualFold(strings.TrimSpace(in.Config["host"]), strings.TrimSpace(st.Config["host"])) && normPort(in.Config["port"]) == normPort(st.Config["port"])
+		case notifyChannelTypeFeishu, notifyChannelTypeSlack, notifyChannelTypeDingtalk, notifyChannelTypeWecom:
+		default:
 		}
-		inW, stW := scTrim(in.Secrets["webhook"]), scTrim(st.Secrets["webhook"])
+		inW, stW := strings.TrimSpace(in.Secrets["webhook"]), strings.TrimSpace(st.Secrets["webhook"])
 		return inW == "" || stW == "" || inW == stW
 	}
 	byID := scIndexBy(existing, func(ch NotifyChannel) string { return ch.ID })
@@ -8045,7 +9711,7 @@ func scMergeNotifyChannels(incoming, existing []NotifyChannel, honorClear, prese
 		cleared := map[string]struct{}{}
 		scWhen(honorClear, func() {
 			for _, k := range it.SecretsClear {
-				if k = scTrim(k); k != "" {
+				if k = strings.TrimSpace(k); k != "" {
 					cleared[k] = struct{}{}
 					delete(it.Secrets, k)
 				}
@@ -8057,12 +9723,12 @@ func scMergeNotifyChannels(incoming, existing []NotifyChannel, honorClear, prese
 		}
 		scWhen(sameEP(*it, stored), func() {
 			for k, v := range stored.Secrets {
-				scWhen(!scHas(cleared, k) && scTrim(it.Secrets[k]) == "" && scTrim(v) != "", func() { scSetNotifyMap(&it.Secrets, k, v) })
+				scWhen(!scHas(cleared, k) && strings.TrimSpace(it.Secrets[k]) == "" && strings.TrimSpace(v) != "", func() { scSetNotifyMap(&it.Secrets, k, v) })
 			}
 		})
 		scWhen(preserveRecipients && normalizeNotifyChannelType(it.Type) == normalizeNotifyChannelType(stored.Type), func() {
 			for _, k := range []string{"chat_ids", "to"} {
-				scWhen(scTrim(it.Config[k]) == "" && scTrim(stored.Config[k]) != "", func() { scSetNotifyMap(&it.Config, k, stored.Config[k]) })
+				scWhen(strings.TrimSpace(it.Config[k]) == "" && strings.TrimSpace(stored.Config[k]) != "", func() { scSetNotifyMap(&it.Config, k, stored.Config[k]) })
 			}
 		})
 	})
@@ -8075,10 +9741,13 @@ func preserveRedactedNotifyChannels(a, b []NotifyChannel) []NotifyChannel {
 }
 func enabledNotifyChannels(st Settings) []NotifyChannel {
 	migrateLegacyNotifyChannels(&st)
-	out := scFilterMap(st.NotifyChannels, func(ch NotifyChannel) (NotifyChannel, bool) {
-		return scIf(ch.Enabled, cloneNotifyChannel(ch), NotifyChannel{}), ch.Enabled
-	})
-	return scIf(len(out) == 0, nil, out)
+	var out []NotifyChannel
+	for _, ch := range st.NotifyChannels {
+		if ch.Enabled {
+			out = append(out, cloneNotifyChannel(ch))
+		}
+	}
+	return out
 }
 func joinTelegramChatIDs(ids []int64) string {
 	return strings.Join(scFilterMap(normalizeTelegramUserIDs(ids), func(id int64) (string, bool) { return strconv.FormatInt(id, 10), true }), ",")
@@ -8086,29 +9755,13 @@ func joinTelegramChatIDs(ids []int64) string {
 func parseNotifyChatIDs(raw string) []int64 {
 	seen := map[int64]struct{}{}
 	out := scFilterMap(strings.Split(raw, ","), func(p string) (int64, bool) {
-		v, err := strconv.ParseInt(scTrim(p), 10, 64)
+		v, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
 		return v, err == nil && v != 0 && scOnce(seen, v)
 	})
 	return scIf(len(out) == 0, nil, out)
 }
 func normalizeAdminPath(path string) (string, error) {
-	t := scTrim(path)
-	parsed, err := url.Parse(t)
-	dec, ok := scUnescapePath(t, 3, nil)
-	rawSegs := strings.Split(dec, "/")
-	bad := t == "" || strings.HasPrefix(t, "//") || strings.ContainsAny(t, "?#") || scHasCtrl(t) || strings.IndexFunc(t, unicode.IsSpace) >= 0 || (err == nil && parsed.Scheme != "") || !ok || strings.ContainsAny(dec, "?#") || scHasCtrl(dec) || strings.IndexFunc(dec, unicode.IsSpace) >= 0 ||
-		slices.ContainsFunc(rawSegs, func(s string) bool { return s == "." || s == ".." || strings.ContainsAny(s, ":\\") || scHasCtrl(s) })
-	segs := scFilterMap(rawSegs, func(s string) (string, bool) { return s, s != "" })
-	if bad || len(segs) == 0 {
-		return "", errors.New("admin path invalid")
-	}
-	t = "/" + strings.Join(segs, "/")
-	for _, p := range []string{"/api", "/assets", "/ws", "/dashboard"} {
-		if t == p || strings.HasPrefix(t, p+"/") {
-			return "", fmt.Errorf("admin path conflicts with %s", p)
-		}
-	}
-	return t, nil
+	return cmdutil.ValidateAdminPath(path)
 }
 func randomToken(length int) (string, error) {
 	const alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -8126,23 +9779,23 @@ func randomToken(length int) (string, error) {
 func normalizeUniqueStrings(values []string, skip func(string) bool) []string {
 	seen := map[string]struct{}{}
 	return scFilterMap(values, func(raw string) (string, bool) {
-		v := scTrim(raw)
+		v := strings.TrimSpace(raw)
 		return v, v != "" && (skip == nil || !skip(v)) && scOnce(seen, v)
 	})
 }
 func isReservedGroupName(v string) bool {
-	return scHas(scReservedGroups, strings.ToUpper(scTrim(v)))
+	return scHas(scReservedGroups, strings.ToUpper(strings.TrimSpace(v)))
 }
 func normalizeGroups(g []string) []string {
 	return normalizeUniqueStrings(g, isReservedGroupName)
 }
 func normalizeGroupName(v string) string {
-	t := scTrim(v)
+	t := strings.TrimSpace(v)
 	return scIf(isReservedGroupName(t), "", t)
 }
 func canonicalGroupSelection(group, tag string) string { return scIf(tag == "", group, group+":"+tag) }
 func parseGroupSelection(value string) (string, string) {
-	raw := scTrim(value)
+	raw := strings.TrimSpace(value)
 	if raw == "" || isReservedGroupName(raw) {
 		return "", ""
 	}
@@ -8167,7 +9820,7 @@ func parseGroupSelection(value string) (string, string) {
 	if g == "" {
 		return "", ""
 	}
-	t = scTrim(t)
+	t = strings.TrimSpace(t)
 	if t == "" {
 		return g, ""
 	}
@@ -8306,7 +9959,7 @@ func normalizeTestCatalog(items []TestCatalogItem) ([]TestCatalogItem, error) {
 	}
 	seen, out := map[string]struct{}{}, make([]TestCatalogItem, 0, len(items))
 	for _, it := range items {
-		host, name, kind := scTrim(it.Host), scTrim(it.Name), scLow(it.Type)
+		host, name, kind := strings.TrimSpace(it.Host), strings.TrimSpace(it.Name), scLow(it.Type)
 		scSetIf(kind != "icmp" && kind != "tcp", &kind, scIf(it.Port > 0, "tcp", "icmp"))
 		port := scIf(kind == "icmp", 0, it.Port)
 		err := cmp.Or(
@@ -8315,9 +9968,9 @@ func normalizeTestCatalog(items []TestCatalogItem) ([]TestCatalogItem, error) {
 			scErrIf(name == "", "测试节点名称不能为空"), scErrIf(strings.ContainsAny(name, "<>\"'`"), "测试节点名称包含非法字符"),
 			scErrIf(kind == "tcp" && (port <= 0 || port > 65535), "TCP 端口需为 1-65535"),
 		)
-		id := scDo(&err, func() (string, error) { return scUniqueTokenID(seen, scTrim(it.ID), "") })
+		id := scDo(&err, func() (string, error) { return scUniqueTokenID(seen, strings.TrimSpace(it.ID), "") })
 		var scope *AlertScope
-		scWhen(it.Scope != nil && scTrim(it.Scope.Mode) != "", func() {
+		scWhen(it.Scope != nil && strings.TrimSpace(string(it.Scope.Mode)) != "", func() {
 			ns := scDo(&err, func() (AlertScope, error) { return normalizeAlertScope(*it.Scope) })
 			scope = &ns
 		})

@@ -3,7 +3,9 @@ import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import {
   OSC_PAD,
+  computeOscPointFrac,
   drawOscilloscopeCanvas,
+  findNearestOscPointIndex,
   formatOscHudTimestamp,
   niceOscUpperBound,
   resolveTraceStyles,
@@ -13,7 +15,7 @@ import {
 
 export type { OscilloscopePoint, OscilloscopeSeries } from "./oscilloscope-renderer";
 
-export interface TelemetryOscilloscopeProps {
+interface TelemetryOscilloscopeProps {
   points: ReadonlyArray<OscilloscopePoint>;
   series: ReadonlyArray<OscilloscopeSeries>;
   rawBySeries?: Record<string, Map<number, number>>;
@@ -56,7 +58,7 @@ export function TelemetryOscilloscope({
   const hiddenSet = useMemo(() => new Set(hiddenSeries || []), [hiddenSeries]);
   const visibleSeries = useMemo(
     () => series.filter((s) => !hiddenSet.has(s.key)),
-    [series, hiddenSet],
+    [series, hiddenSet]
   );
   const styles = useMemo(() => resolveTraceStyles(isDark), [isDark]);
 
@@ -79,14 +81,14 @@ export function TelemetryOscilloscope({
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0) {
-        setSize({ width: Math.floor(rect.width), height });
+    const ro = new ResizeObserver((entries) => {
+      const nextWidth = Math.floor(entries[0]?.contentRect.width ?? 0);
+      if (nextWidth > 0) {
+        setSize((prev) =>
+          prev.width === nextWidth && prev.height === height ? prev : { width: nextWidth, height }
+        );
       }
-    };
-    update();
-    const ro = new ResizeObserver(update);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [height]);
@@ -98,8 +100,12 @@ export function TelemetryOscilloscope({
     if (!ctx) return;
 
     const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-    canvas.width = Math.round(size.width * dpr);
-    canvas.height = Math.round(size.height * dpr);
+    const targetW = Math.round(size.width * dpr);
+    const targetH = Math.round(size.height * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     drawOscilloscopeCanvas({
@@ -122,11 +128,9 @@ export function TelemetryOscilloscope({
 
   const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (points.length === 0) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const relX = event.clientX - rect.left - OSC_PAD.left;
+    const relX = event.nativeEvent.offsetX - OSC_PAD.left;
     const clamped = Math.max(0, Math.min(plotW, relX));
-    const idx =
-      points.length === 1 ? 0 : Math.round((clamped / plotW) * (points.length - 1));
+    const idx = findNearestOscPointIndex(points, clamped / plotW);
     if (idx !== hoverIdx) {
       setHoverIdx(idx);
       onHoverIndex?.(idx);
@@ -139,8 +143,7 @@ export function TelemetryOscilloscope({
   };
 
   const hoveredPoint = hoverIdx !== null ? points[hoverIdx] : null;
-  const hoverFrac =
-    hoverIdx !== null && points.length > 1 ? hoverIdx / (points.length - 1) : 0.5;
+  const hoverFrac = hoverIdx !== null ? computeOscPointFrac(points, hoverIdx) : 0.5;
   const hudOnLeft = hoverFrac > 0.56;
 
   return (
@@ -154,6 +157,7 @@ export function TelemetryOscilloscope({
           ref={canvasRef}
           onPointerMove={handlePointerMove}
           onPointerLeave={handlePointerLeave}
+          onPointerCancel={handlePointerLeave}
           className="block size-full cursor-crosshair touch-none"
         />
 
@@ -168,8 +172,8 @@ export function TelemetryOscilloscope({
         {hoveredPoint && hoverIdx !== null && visibleSeries.length > 0 ? (
           <div
             className={cn(
-              "pointer-events-none absolute top-2.5 z-10 min-w-[168px] max-w-[232px] rounded-[6px] bg-card/95 px-2.5 py-2 font-mono text-[11px] shadow-[var(--geist-shadow-subtle)] backdrop-blur-md",
-              hudOnLeft ? "left-12" : "right-3",
+              "pointer-events-none absolute top-2.5 z-10 max-w-[232px] min-w-[168px] rounded-[6px] bg-card/95 px-2.5 py-2 font-mono text-[11px] shadow-[var(--geist-shadow-subtle)] backdrop-blur-md",
+              hudOnLeft ? "left-12" : "right-3"
             )}
           >
             <div className="mb-1.5 flex items-center justify-between border-b border-border/80 pb-1 text-[10px] text-muted-foreground tabular-nums">
@@ -182,7 +186,7 @@ export function TelemetryOscilloscope({
                 const rawVal = rawBySeries?.[s.key]?.get(hoverIdx);
                 const lossVal = lossBySeries?.[s.key]?.[hoverIdx];
                 const style = styles[sIdx % styles.length];
-                const dotColor = s.color && !s.color.startsWith("var(") ? s.color : style.stroke;
+                const dotColor = s.color || style.stroke;
                 return (
                   <div key={s.key} className="flex items-center justify-between gap-3">
                     <span className="flex min-w-0 items-center gap-1.5 truncate text-muted-foreground">
@@ -218,13 +222,13 @@ export function TelemetryOscilloscope({
           {series.map((s, idx) => {
             const hidden = hiddenSet.has(s.key);
             const style = styles[idx % styles.length];
-            const strokeColor = s.color && !s.color.startsWith("var(") ? s.color : style.stroke;
+            const strokeColor = s.color || style.stroke;
             return (
               <div
                 key={s.key}
                 className={cn(
                   "inline-flex items-center gap-2 text-muted-foreground",
-                  hidden && "opacity-40 line-through",
+                  hidden && "line-through opacity-40"
                 )}
               >
                 <span
@@ -232,13 +236,12 @@ export function TelemetryOscilloscope({
                   className="inline-block h-[1.5px] w-3.5 shrink-0"
                   style={{
                     backgroundColor: style.dash.length === 0 ? strokeColor : "transparent",
-                    borderTop:
-                      style.dash.length > 0 ? `1.5px dashed ${strokeColor}` : undefined,
+                    borderTop: style.dash.length > 0 ? `1.5px dashed ${strokeColor}` : undefined,
                   }}
                 />
                 <span className="text-foreground">{s.label}</span>
                 {typeof s.latestMs === "number" && Number.isFinite(s.latestMs) ? (
-                  <span className="tabular-nums text-muted-foreground">
+                  <span className="text-muted-foreground tabular-nums">
                     {s.latestMs.toFixed(1)} {unit}
                   </span>
                 ) : null}

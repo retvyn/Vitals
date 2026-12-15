@@ -77,8 +77,7 @@ export function LoginOAuthSection({
         <div className="space-y-3">
           <div className="grid gap-2">
             {oauthProviders.map((provider) => {
-              const isGitHub =
-                provider.id.toLowerCase() === "github" || provider.type === "oauth2";
+              const isGitHub = provider.id.toLowerCase() === "github" || provider.type === "oauth2";
               return (
                 <Button
                   key={provider.id}

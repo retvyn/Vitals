@@ -80,12 +80,14 @@ ENV GOMEMLIMIT=300MiB \
     DEBIAN_FRONTEND=noninteractive
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN if [ -n "${APT_MIRROR}" ]; then \
+      mirror="${APT_MIRROR%/}"; \
+      mirror="${mirror%/debian}"; \
       cp /etc/apt/sources.list.d/debian.sources /tmp/debian.sources.orig 2>/dev/null || true; \
-      sed -i "s|http://deb.debian.org|${APT_MIRROR}|g; s|https://deb.debian.org|${APT_MIRROR}|g" \
+      cp /etc/apt/sources.list /tmp/sources.list.orig 2>/dev/null || true; \
+      sed -i "s|http://deb.debian.org|${mirror}|g; s|https://deb.debian.org|${mirror}|g" \
         /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true; \
     fi && \
-    (apt-get update || (cp /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources 2>/dev/null && apt-get update)) && \
-    rm -f /tmp/debian.sources.orig && \
+    (apt-get update || (mv -f /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; mv -f /tmp/sources.list.orig /etc/apt/sources.list 2>/dev/null || true; apt-get update)) && \
     apt-get install -y --no-install-recommends ca-certificates tzdata && \
     rm -rf /var/lib/apt/lists/* && \
     chmod 0755 /usr/local/bin/docker-entrypoint.sh /app
@@ -93,8 +95,10 @@ RUN if [ -n "${APT_MIRROR}" ]; then \
 FROM runtime-base AS release-server
 ARG VERSION=dev
 ARG COMMIT=none
-RUN apt-get update && \
+RUN (apt-get update || (mv -f /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; mv -f /tmp/sources.list.orig /etc/apt/sources.list 2>/dev/null || true; apt-get update)) && \
     apt-get install -y --no-install-recommends curl && \
+    if [ -f /tmp/debian.sources.orig ]; then mv -f /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources; fi && \
+    if [ -f /tmp/sources.list.orig ]; then mv -f /tmp/sources.list.orig /etc/apt/sources.list; fi && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /data && chmod 0777 /data
 ENV VITALS_DATA_DIR=/data \
@@ -112,9 +116,11 @@ FROM runtime-base AS release-agent
 ARG VERSION=dev
 ARG COMMIT=none
 COPY --from=build-agent /out/vitals /app/vitals
-RUN chmod 0755 /app/vitals && \
-    apt-get update && \
+RUN chmod 0777 /app && chmod 0755 /app/vitals && \
+    (apt-get update || (mv -f /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; mv -f /tmp/sources.list.orig /etc/apt/sources.list 2>/dev/null || true; apt-get update)) && \
     apt-get install -y --no-install-recommends iputils-ping libcap2-bin smartmontools && \
+    if [ -f /tmp/debian.sources.orig ]; then mv -f /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources; fi && \
+    if [ -f /tmp/sources.list.orig ]; then mv -f /tmp/sources.list.orig /etc/apt/sources.list; fi && \
     rm -rf /var/lib/apt/lists/* && \
     ping_path="$(readlink -f "$(command -v ping)")" && \
     setcap cap_net_raw+ep "$ping_path"
@@ -127,11 +133,14 @@ FROM runtime-base AS release-server-prebuilt
 ARG VERSION=dev
 ARG COMMIT=none
 ARG TARGETARCH=amd64
-RUN apt-get update && \
+ARG TARGETVARIANT=""
+RUN (apt-get update || (mv -f /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; mv -f /tmp/sources.list.orig /etc/apt/sources.list 2>/dev/null || true; apt-get update)) && \
     apt-get install -y --no-install-recommends curl && \
+    if [ -f /tmp/debian.sources.orig ]; then mv -f /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources; fi && \
+    if [ -f /tmp/sources.list.orig ]; then mv -f /tmp/sources.list.orig /etc/apt/sources.list; fi && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /data && chmod 0777 /data
-COPY docker-release/vitals-server-linux-${TARGETARCH} /app/vitals
+COPY docker-release/vitals-server-linux-${TARGETARCH}${TARGETVARIANT} /app/vitals
 RUN chmod 0755 /app/vitals
 ENV VITALS_DATA_DIR=/data \
     VITALS_DEPLOY_MODE=docker \
@@ -146,10 +155,13 @@ FROM runtime-base AS release-agent-prebuilt
 ARG VERSION=dev
 ARG COMMIT=none
 ARG TARGETARCH=amd64
-COPY docker-release/vitals-agent-linux-${TARGETARCH} /app/vitals
-RUN chmod 0755 /app/vitals && \
-    apt-get update && \
+ARG TARGETVARIANT=""
+COPY docker-release/vitals-agent-linux-${TARGETARCH}${TARGETVARIANT} /app/vitals
+RUN chmod 0777 /app && chmod 0755 /app/vitals && \
+    (apt-get update || (mv -f /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; mv -f /tmp/sources.list.orig /etc/apt/sources.list 2>/dev/null || true; apt-get update)) && \
     apt-get install -y --no-install-recommends iputils-ping libcap2-bin smartmontools && \
+    if [ -f /tmp/debian.sources.orig ]; then mv -f /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources; fi && \
+    if [ -f /tmp/sources.list.orig ]; then mv -f /tmp/sources.list.orig /etc/apt/sources.list; fi && \
     rm -rf /var/lib/apt/lists/* && \
     ping_path="$(readlink -f "$(command -v ping)")" && \
     setcap cap_net_raw+ep "$ping_path"

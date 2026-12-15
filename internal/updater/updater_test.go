@@ -177,7 +177,7 @@ func TestWindowsExecutableRenameAsideRollbackAndStopHook(t *testing.T) {
 
 	// Binary deploy mode supports self-update across platforms including Windows.
 	t.Setenv("VITALS_DEPLOY_MODE", string(DeployModeBinary))
-	if !CanSelfUpdate() || !CanAgentSelfUpdate() {
+	if !canSelfUpdate() || !CanAgentSelfUpdate() {
 		t.Fatalf("expected binary deploy mode to support self-update")
 	}
 }
@@ -482,11 +482,11 @@ func TestCanInContainerSelfUpdateAndCleanupDockerBackup(t *testing.T) {
 	t.Setenv("VITALS_DEPLOY_MODE", string(DeployModeDocker))
 	t.Setenv("VITALS_ENABLE_DOCKER_UPDATE", "0")
 
-	if CanSelfUpdate() {
-		t.Fatalf("expected CanSelfUpdate()=false in docker mode (server semantics unchanged)")
+	if canSelfUpdate() {
+		t.Fatalf("expected canSelfUpdate()=false in docker mode (server semantics unchanged)")
 	}
-	if !CanInContainerSelfUpdate() {
-		t.Fatalf("expected CanInContainerSelfUpdate()=true for writable executable dir in docker mode")
+	if !canInContainerSelfUpdate() {
+		t.Fatalf("expected canInContainerSelfUpdate()=true for writable executable dir in docker mode")
 	}
 	if !CanAgentSelfUpdate() {
 		t.Fatalf("expected CanAgentSelfUpdate()=true for writable docker agent")
@@ -522,8 +522,8 @@ func TestCanInContainerSelfUpdateAndCleanupDockerBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolveExecutablePathFn = func() (string, error) { return filepath.Join(blockingFile, "vitals"), nil }
-	if CanInContainerSelfUpdate() {
-		t.Fatalf("expected CanInContainerSelfUpdate()=false for unwritable executable path")
+	if canInContainerSelfUpdate() {
+		t.Fatalf("expected canInContainerSelfUpdate()=false for unwritable executable path")
 	}
 	msg := DefaultAgentUnsupportedUpdateMessage()
 	if !strings.Contains(msg, "/app") || strings.Contains(msg, "/var/run/docker.sock") {

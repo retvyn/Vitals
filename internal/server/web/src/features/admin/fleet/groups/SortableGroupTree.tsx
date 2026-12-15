@@ -65,10 +65,11 @@ export function SortableGroupTree({
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
   const rowById = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
+  const rowIds = useMemo(() => rows.map((r) => r.id), [rows]);
 
   const collisionDetection = useMemo<CollisionDetection>(
     () => (args) => {
@@ -83,12 +84,12 @@ export function SortableGroupTree({
       });
       return closestCenter({ ...args, droppableContainers: candidates });
     },
-    [rowById],
+    [rowById]
   );
 
   const resolveEdge = (
     activeRect: { top: number; height: number } | null,
-    overRect: { top: number; height: number } | null,
+    overRect: { top: number; height: number } | null
   ): "top" | "bottom" | null => {
     if (!activeRect || !overRect) return null;
     return activeRect.top + activeRect.height / 2 < overRect.top + overRect.height / 2
@@ -127,7 +128,7 @@ export function SortableGroupTree({
       setDropIndicator(
         edge === "top"
           ? { rowId: overRow.id, edge: "top" }
-          : { rowId: lastTagId(overRow.groupIndex) ?? overRow.id, edge: "bottom" },
+          : { rowId: lastTagId(overRow.groupIndex) ?? overRow.id, edge: "bottom" }
       );
       return;
     }
@@ -150,7 +151,7 @@ export function SortableGroupTree({
     onReorderTree((curr) =>
       activeRow.kind === "group"
         ? moveGroupInTree(curr, activeId, overId, edge)
-        : moveTagInTree(curr, activeId, overId, edge),
+        : moveTagInTree(curr, activeId, overId, edge)
     );
   };
 
@@ -162,7 +163,7 @@ export function SortableGroupTree({
       onDragEnd={handleDragEnd}
       onDragCancel={() => setDropIndicator(null)}
     >
-      <SortableContext items={rows.map((r) => r.id)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
         <div className="geist-card overflow-hidden">
           <div className="flex items-center justify-between gap-2 border-b border-border bg-background/80 px-4 py-2.5">
             <span className="geist-eyebrow text-muted-foreground">
@@ -180,9 +181,7 @@ export function SortableGroupTree({
           >
             {rows.map((row) => {
               const isGroup = row.kind === "group";
-              const error = isGroup
-                ? validation.groupErrors[row.id]
-                : validation.tagErrors[row.id];
+              const error = isGroup ? validation.groupErrors[row.id] : validation.tagErrors[row.id];
               const siblingCount = isGroup
                 ? draftTree.length
                 : (draftTree[row.groupIndex]?.children || []).length;
@@ -218,7 +217,8 @@ export function SortableGroupTree({
                             kind: "group",
                             groupIndex: row.groupIndex,
                             id: row.id,
-                            label: row.group.name.trim() || (isEn ? "Untitled Group" : "未命名分组"),
+                            label:
+                              row.group.name.trim() || (isEn ? "Untitled Group" : "未命名分组"),
                             nodeCount: row.nodeCount,
                             childCount: row.group.children.length,
                           }
@@ -229,7 +229,7 @@ export function SortableGroupTree({
                             id: row.id,
                             label: `${row.groupName || "?"} / ${row.tag.name.trim() || (isEn ? "Untitled Tag" : "未命名标签")}`,
                             nodeCount: row.nodeCount,
-                          },
+                          }
                     )
                   }
                 />

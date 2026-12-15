@@ -131,9 +131,7 @@ function GroupMoveDialogBody({
             className="geist-eyebrow flex items-center gap-1.5 text-muted-foreground"
           >
             <ArrowRightLeft className="size-3 text-muted-foreground" />
-            <span>
-              {isEn ? "MIGRATION DESTINATION (OPTIONAL)" : "节点归属迁移目标（可选）"}
-            </span>
+            <span>{isEn ? "MIGRATION DESTINATION (OPTIONAL)" : "节点归属迁移目标（可选）"}</span>
           </Label>
           <Select
             disabled={disabled}

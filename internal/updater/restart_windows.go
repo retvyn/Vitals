@@ -33,17 +33,6 @@ func hasStopHook() bool {
 	return ok
 }
 
-func filterWinRestartEnv(extra ...string) []string {
-	var env []string
-	for _, e := range os.Environ() {
-		k, _, ok := strings.Cut(e, "=")
-		if !ok || (k != containerVersionEnvKey && k != containerCommitEnvKey && !strings.HasPrefix(k, "VITALS_WINDOWS_RESTART_")) {
-			env = append(env, e)
-		}
-	}
-	return append(env, extra...)
-}
-
 func startDetachedWinProcess(exePath string, args, env []string) error {
 	cmd := exec.Command(exePath, args...)
 	cmd.Env = env
@@ -59,12 +48,9 @@ func startDetachedWinProcess(exePath string, args, env []string) error {
 }
 
 func RestartSelf() error {
-	exePath := rememberedReplacedExecutablePath()
-	if exePath == "" {
-		var err error
-		if exePath, err = resolveExecutablePath(); err != nil {
-			return err
-		}
+	exePath, err := targetExecutableForRestart()
+	if err != nil {
+		return err
 	}
 	backupPath := cmp.Or(rememberedBackupExecutablePath(), exePath+".backup")
 	svcName := strings.TrimSpace(os.Getenv(winServiceNameEnv))
@@ -81,7 +67,7 @@ func RestartSelf() error {
 	if svcName != "" {
 		extra = append(extra, winRestartSvcEnv+"="+svcName)
 	}
-	if err := startDetachedWinProcess(exePath, os.Args[1:], filterWinRestartEnv(extra...)); err != nil {
+	if err := startDetachedWinProcess(exePath, os.Args[1:], filteredExecEnv(extra...)); err != nil {
 		return fmt.Errorf("启动 Windows 更新重启助手失败: %w", err)
 	}
 	if triggerStopHook() {
@@ -141,6 +127,34 @@ func waitWinProcessExit(pid int, timeoutMs uint32) {
 	}
 }
 
+func restoreWinBackupTarget(exePath string) bool {
+	if exePath == "" {
+		return false
+	}
+	candidates := []string{strings.TrimSpace(os.Getenv(winRestartBackupEnv)), exePath + ".backup"}
+	backupPath := ""
+	for _, c := range candidates {
+		if c == "" {
+			continue
+		}
+		if _, err := os.Stat(c); err == nil {
+			backupPath = c
+			break
+		}
+	}
+	if backupPath == "" {
+		return false
+	}
+	failedPath := exePath + ".failed." + strconv.FormatInt(time.Now().UnixNano(), 10)
+	_ = os.Rename(exePath, failedPath)
+	if err := os.Rename(backupPath, exePath); err != nil {
+		_ = os.Rename(failedPath, exePath)
+		return false
+	}
+	_ = os.Remove(failedPath)
+	return true
+}
+
 func MaybeRunWindowsRestartHelper() bool {
 	pidStr := strings.TrimSpace(os.Getenv(winRestartPIDEnv))
 	if pidStr == "" {
@@ -158,18 +172,26 @@ func MaybeRunWindowsRestartHelper() bool {
 			waitWinProcessExit(oldPID, 30_000)
 		}
 		if !restartWindowsServiceViaSCM(svcName, oldPID, exePath) {
-			cleanupWinBackupTargets(exePath)
 			cmd := exec.Command("sc.exe", "start", svcName)
 			cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-			_ = cmd.Run()
+			if err := cmd.Run(); err == nil {
+				cleanupWinBackupTargets(exePath)
+			} else if restoreWinBackupTarget(exePath) {
+				retryCmd := exec.Command("sc.exe", "start", svcName)
+				retryCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+				_ = retryCmd.Run()
+			}
 		}
 		return true
 	}
 
 	waitWinProcessExit(oldPID, 30_000)
-	cleanupWinBackupTargets(exePath)
 	if exePath != "" {
-		_ = startDetachedWinProcess(exePath, os.Args[1:], filterWinRestartEnv())
+		if err := startDetachedWinProcess(exePath, os.Args[1:], filteredExecEnv()); err == nil {
+			cleanupWinBackupTargets(exePath)
+		} else if restoreWinBackupTarget(exePath) {
+			_ = startDetachedWinProcess(exePath, os.Args[1:], filteredExecEnv())
+		}
 	}
 	return true
 }
@@ -188,7 +210,6 @@ func restartWindowsServiceViaSCM(name string, oldPID int, exePath string) bool {
 	if oldPID > 0 && isWinProcessAlive(oldPID) {
 		_, _ = s.Control(svc.Stop)
 	}
-	cleaned := false
 	deadline := time.Now().Add(25 * time.Second)
 	for time.Now().Before(deadline) {
 		st, err := s.Query()
@@ -198,19 +219,19 @@ func restartWindowsServiceViaSCM(name string, oldPID int, exePath string) bool {
 		switch st.State {
 		case svc.Running, svc.StartPending:
 			if oldPID <= 0 || (!isWinProcessAlive(oldPID) && st.ProcessId != 0 && st.ProcessId != uint32(oldPID)) {
-				if !cleaned {
-					cleanupWinBackupTargets(exePath)
-				}
+				cleanupWinBackupTargets(exePath)
 				return true
 			}
 		case svc.Stopped:
 			waitWinProcessExit(oldPID, 5_000)
-			if !cleaned {
-				cleanupWinBackupTargets(exePath)
-				cleaned = true
-			}
 			if err := s.Start(); err == nil {
+				cleanupWinBackupTargets(exePath)
 				return true
+			}
+			if restoreWinBackupTarget(exePath) {
+				if err := s.Start(); err == nil {
+					return true
+				}
 			}
 		default:
 		}

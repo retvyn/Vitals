@@ -18,25 +18,47 @@ import (
 	"vitals/internal/metrics"
 )
 
+type AlertMetric string
+
+type AlertScopeMode string
+
+type TrafficLimitType string
+
 const (
-	offlineAlertRuleID      = "offline"
-	alertMetricOffline      = "offline"
-	alertMetricCPU          = "cpu"
-	alertMetricMemory       = "memory"
-	alertMetricExpiry       = "expiry"
-	alertMetricTrafficQuota = "traffic_quota"
-	ruleStateOK             = "OK"
-	ruleStateFiring         = "FIRING"
-	alertOpGT               = "gt"
-	alertOpLT               = "lt"
-	alertRepeatOnce         = "once"
-	alertRepeatBackoff      = "backoff"
-	alertScopeAll           = "all"
-	alertScopeInclude       = "include"
-	maxThresholdDurationSec = 86400
-	rulePreviewPass         = "pass"
-	rulePreviewFail         = "fail"
-	rulePreviewUnknown      = "unknown"
+	offlineAlertRuleID                       = "offline"
+	alertMetricOffline      AlertMetric      = "offline"
+	alertMetricCPU          AlertMetric      = "cpu"
+	alertMetricLoad1        AlertMetric      = "load1"
+	alertMetricLoad5        AlertMetric      = "load5"
+	alertMetricLoad15       AlertMetric      = "load15"
+	alertMetricMemory       AlertMetric      = "memory"
+	alertMetricDisk         AlertMetric      = "disk"
+	alertMetricGPU          AlertMetric      = "gpu"
+	alertMetricGPUTemp      AlertMetric      = "gpu_temp"
+	alertMetricNetIn        AlertMetric      = "net_in"
+	alertMetricNetOut       AlertMetric      = "net_out"
+	alertMetricTCPConn      AlertMetric      = "tcp_conn"
+	alertMetricProcessCount AlertMetric      = "process_count"
+	alertMetricProbeLatency AlertMetric      = "probe_latency"
+	alertMetricProbeLoss    AlertMetric      = "probe_loss"
+	alertMetricExpiry       AlertMetric      = "expiry"
+	alertMetricTrafficQuota AlertMetric      = "traffic_quota"
+	ruleStateOK                              = "OK"
+	ruleStateFiring                          = "FIRING"
+	alertOpGT                                = "gt"
+	alertOpLT                                = "lt"
+	alertRepeatOnce                          = "once"
+	alertRepeatBackoff                       = "backoff"
+	alertScopeAll           AlertScopeMode   = "all"
+	alertScopeInclude       AlertScopeMode   = "include"
+	trafficLimitSum         TrafficLimitType = "sum"
+	trafficLimitMax         TrafficLimitType = "max"
+	trafficLimitUp          TrafficLimitType = "up"
+	trafficLimitDown        TrafficLimitType = "down"
+	maxThresholdDurationSec                  = 86400
+	rulePreviewPass                          = "pass"
+	rulePreviewFail                          = "fail"
+	rulePreviewUnknown                       = "unknown"
 )
 
 type alertMetricMeta struct {
@@ -45,17 +67,17 @@ type alertMetricMeta struct {
 }
 
 var (
-	alertRuleMetricTable = map[string]alertMetricMeta{
-		alertMetricCPU: {"%", true}, "load1": {"", true}, "load5": {"", true}, "load15": {"", true},
-		alertMetricMemory: {"%", true}, "disk": {"%", true}, "gpu": {"%", true}, "gpu_temp": {"℃", true},
-		"net_in": {"B/s", true}, "net_out": {"B/s", true}, "tcp_conn": {"个", true}, "process_count": {"个", true},
-		"probe_latency": {"ms", true}, "probe_loss": {"%", true}, alertMetricExpiry: {"天", false}, alertMetricTrafficQuota: {"%", false},
+	alertRuleMetricTable = map[AlertMetric]alertMetricMeta{
+		alertMetricCPU: {"%", true}, alertMetricLoad1: {"", true}, alertMetricLoad5: {"", true}, alertMetricLoad15: {"", true},
+		alertMetricMemory: {"%", true}, alertMetricDisk: {"%", true}, alertMetricGPU: {"%", true}, alertMetricGPUTemp: {"℃", true},
+		alertMetricNetIn: {"B/s", true}, alertMetricNetOut: {"B/s", true}, alertMetricTCPConn: {"个", true}, alertMetricProcessCount: {"个", true},
+		alertMetricProbeLatency: {"ms", true}, alertMetricProbeLoss: {"%", true}, alertMetricExpiry: {"天", false}, alertMetricTrafficQuota: {"%", false},
 	}
-	sfMetricKindMap = map[string]sfMetricKind{
-		alertMetricCPU: sfMetricCPU, "load1": sfMetricLoad1, "load5": sfMetricLoad5, "load15": sfMetricLoad15,
-		alertMetricMemory: sfMetricMemory, "disk": sfMetricDisk, "net_in": sfMetricNetIn, "net_out": sfMetricNetOut,
-		"tcp_conn": sfMetricTCPConn, "process_count": sfMetricProcessCount, "gpu": sfMetricGPU, "gpu_temp": sfMetricGPUTemp,
-		"probe_latency": sfMetricProbeLatency, "probe_loss": sfMetricProbeLoss,
+	sfMetricKindMap = map[AlertMetric]sfMetricKind{
+		alertMetricCPU: sfMetricCPU, alertMetricLoad1: sfMetricLoad1, alertMetricLoad5: sfMetricLoad5, alertMetricLoad15: sfMetricLoad15,
+		alertMetricMemory: sfMetricMemory, alertMetricDisk: sfMetricDisk, alertMetricNetIn: sfMetricNetIn, alertMetricNetOut: sfMetricNetOut,
+		alertMetricTCPConn: sfMetricTCPConn, alertMetricProcessCount: sfMetricProcessCount, alertMetricGPU: sfMetricGPU, alertMetricGPUTemp: sfMetricGPUTemp,
+		alertMetricProbeLatency: sfMetricProbeLatency, alertMetricProbeLoss: sfMetricProbeLoss,
 	}
 	defaultExpiryLeadDays = []int{7, 3, 1}
 	sfRuleEventSeq        atomic.Uint64
@@ -193,7 +215,7 @@ func validateAlertRuleChannelRefs(rules []AlertRule, channels []NotifyChannel) e
 }
 func normalizeAlertRule(rule AlertRule, offlineSec int64) (AlertRule, error) {
 	offlineSec = scIf(offlineSec > 0, offlineSec, defaultAlertOfflineSec)
-	rule.ID, rule.Name, rule.Metric = strings.TrimSpace(rule.ID), strings.TrimSpace(rule.Name), strings.TrimSpace(rule.Metric)
+	rule.ID, rule.Name, rule.Metric = strings.TrimSpace(rule.ID), strings.TrimSpace(rule.Name), AlertMetric(strings.TrimSpace(string(rule.Metric)))
 	if rule.ID == "" {
 		id, err := randomToken(10)
 		if err != nil {
@@ -224,7 +246,7 @@ func normalizeAlertRule(rule AlertRule, offlineSec int64) (AlertRule, error) {
 		sfRuleCheck{math.IsNaN(rule.Threshold) || math.IsInf(rule.Threshold, 0), "告警阈值无效"},
 		sfRuleCheck{math.IsNaN(rule.Ratio) || math.IsInf(rule.Ratio, 0), "告警越限占比无效"},
 		sfRuleCheck{rule.Repeat != alertRepeatOnce && rule.Repeat != alertRepeatBackoff, fmt.Sprintf("重复提醒仅支持 once 或 backoff（%s）", rule.Repeat)},
-		sfRuleCheck{(rule.Metric == "probe_latency" || rule.Metric == "probe_loss") && rule.ProbeName == "", "探测类指标需要指定探测目标（probe_name）"},
+		sfRuleCheck{(rule.Metric == alertMetricProbeLatency || rule.Metric == alertMetricProbeLoss) && rule.ProbeName == "", "探测类指标需要指定探测目标（probe_name）"},
 	); err != nil {
 		return AlertRule{}, err
 	}
@@ -239,7 +261,7 @@ func normalizeAlertRule(rule AlertRule, offlineSec int64) (AlertRule, error) {
 	return rule, nil
 }
 func normalizeAlertScope(scope AlertScope) (AlertScope, error) {
-	scope.Mode = scDefaultedTrim(scope.Mode, alertScopeAll)
+	scope.Mode = AlertScopeMode(scDefaultedTrim(string(scope.Mode), string(alertScopeAll)))
 	if scope.Mode != alertScopeAll && scope.Mode != alertScopeInclude {
 		return AlertScope{}, fmt.Errorf("规则范围仅支持 all 或 include（%s）", scope.Mode)
 	}
@@ -259,12 +281,18 @@ func cloneAlertRules(rules []AlertRule) []AlertRule {
 }
 func normalizeAlertStates(states map[string]RuleAlertState) map[string]RuleAlertState {
 	out := make(map[string]RuleAlertState, len(states))
-	for key, st := range states {
+	for _, key := range slices.Sorted(maps.Keys(states)) {
+		st := states[key]
 		if nID, rID, ok := parseRuleStateKey(key); !ok {
 			log.Printf("忽略 alert_states 中非法的键: %q", key)
 		} else {
-			st.State = scIf(st.State == ruleStateFiring, ruleStateFiring, ruleStateOK)
-			out[ruleStateKey(nID, rID)] = st
+			if st.State != ruleStateFiring {
+				st.State = ruleStateOK
+			}
+			canonKey := ruleStateKey(nID, rID)
+			if prev, exists := out[canonKey]; !exists || !st.FiringSince.Before(prev.FiringSince) {
+				out[canonKey] = st
+			}
 		}
 	}
 	return out
@@ -293,7 +321,7 @@ func sfCompileScope(scope AlertScope) sfCompiledScope {
 		}
 		return m
 	}
-	cs := sfCompiledScope{include: strings.TrimSpace(scope.Mode) == alertScopeInclude, exclude: toSet(scope.Exclude)}
+	cs := sfCompiledScope{include: AlertScopeMode(strings.TrimSpace(string(scope.Mode))) == alertScopeInclude, exclude: toSet(scope.Exclude)}
 	if cs.include {
 		cs.nodes, cs.groups = toSet(scope.Nodes), sfParseGroupSels(scope.Groups)
 	}
@@ -397,7 +425,7 @@ func sfAlertMetricValueByKind(kind sfMetricKind, probeTrimmed string, st *metric
 	}
 	return v, true
 }
-func sfAlertMetricValue(metric, probeName string, st metrics.NodeStats) (float64, bool) {
+func sfAlertMetricValue(metric AlertMetric, probeName string, st metrics.NodeStats) (float64, bool) {
 	return sfAlertMetricValueByKind(sfMetricKindMap[metric], strings.TrimSpace(probeName), &st)
 }
 
@@ -411,13 +439,25 @@ type ruleSampleWindow struct {
 }
 
 func (w ruleSampleWindow) ratio() float64 {
-	return scIf(w.window <= 0, scIf(w.pending, 1.0, 0.0), float64(w.violated)/float64(max(time.Duration(1), w.window)))
+	if w.window <= 0 {
+		if w.pending {
+			return 1.0
+		}
+		return 0.0
+	}
+	return float64(w.violated) / float64(w.window)
 }
 func (w ruleSampleWindow) exceeds(limit float64) bool {
 	if w.window <= 0 {
 		return w.pending
 	}
-	return scIf(limit >= 1, w.violated >= w.window, scIf(limit <= 0, w.violated > 0, w.violated > time.Duration(float64(w.window)*limit)))
+	if limit >= 1 {
+		return w.violated >= w.window
+	}
+	if limit <= 0 {
+		return w.violated > 0
+	}
+	return w.violated > time.Duration(float64(w.window)*limit)
 }
 func appendRuleSample(samples []ruleSample, at time.Time, violated bool, durationSec int64) []ruleSample {
 	if n := len(samples); n > 0 && at.Before(samples[n-1].endAt) {
@@ -586,12 +626,12 @@ func sfHashAlertRules(rules []AlertRule, offlineSec int64) uint64 {
 		r := &rules[i]
 		rh := maphash.String(scMapHashSeed, r.ID) ^
 			maphash.String(scMapHashSeed, r.Name)*0x9e3779b97f4a7c15 ^
-			maphash.String(scMapHashSeed, r.Metric)*0xbf58476d1ce4e5b9 ^
+			maphash.String(scMapHashSeed, string(r.Metric))*0xbf58476d1ce4e5b9 ^
 			maphash.String(scMapHashSeed, r.Op)*0x94d049bb133111eb ^
 			maphash.String(scMapHashSeed, r.ProbeName)*0x517cc1b727220a95 ^
 			maphash.String(scMapHashSeed, r.Repeat)*0x2545f4914f6cdd1d ^
 			math.Float64bits(r.Threshold) ^ math.Float64bits(r.Ratio)*0x9e3779b97f4a7c15 ^ uint64(r.DurationSec)*0xbf58476d1ce4e5b9 ^
-			maphash.String(scMapHashSeed, r.Scope.Mode)*0x94d049bb133111eb ^
+			maphash.String(scMapHashSeed, string(r.Scope.Mode))*0x94d049bb133111eb ^
 			sfHashStrings(r.Scope.Nodes)*0x517cc1b727220a95 ^ sfHashStrings(r.Scope.Groups)*0x9e3779b97f4a7c15 ^
 			sfHashStrings(r.Scope.Exclude)*0xbf58476d1ce4e5b9 ^ sfHashStrings(r.ChannelIDs)*0x2545f4914f6cdd1d
 		if r.Enabled {
@@ -875,16 +915,20 @@ func (s *Store) sfRecordThresholdFiringLocked(cr *sfCompiledRule, nCompiled int,
 	rule := &cr.rule
 	var curRatio *float64
 	if rule.DurationSec > 0 {
-		curRatio = scPtr(window.ratio())
+		curRatio = new(window.ratio())
 	}
 	evID := sfNewRuleEventID(now)
 	sfPushRuleEvent(alertsByCompiled, nCompiled, cr.compiledIdx, RuleAlertEvent{
 		RuleID: rule.ID, NodeID: nodeID, Display: disp, Value: value,
 		ViolatedRatio: scClonePtr(curRatio), DurationSec: rule.DurationSec, EventID: evID,
 	})
+	var nextRepeatAt time.Time
+	if rule.Repeat == alertRepeatBackoff {
+		nextRepeatAt = now.Add(15 * time.Minute)
+	}
 	s.alertStates[ruleStateKey(nodeID, rule.ID)] = RuleAlertState{
 		State: ruleStateFiring, FiringSince: now, LastNotifiedAt: now,
-		NextRepeatAt: scIf(rule.Repeat == alertRepeatBackoff, now.Add(15*time.Minute), time.Time{}),
+		NextRepeatAt: nextRepeatAt,
 		EventID:      evID, ViolatedRatio: scClonePtr(curRatio),
 	}
 }
@@ -1030,15 +1074,18 @@ func (s *Store) CollectRuleEvents(now time.Time, cadence RuleEvalCadence) []Rule
 					} else if !offline && known && window.ready && rule.Repeat == alertRepeatBackoff && !state.NextRepeatAt.IsZero() && !now.Before(state.NextRepeatAt) {
 						var repRatio *float64
 						if rule.DurationSec > 0 {
-							repRatio = scPtr(window.ratio())
+							repRatio = new(window.ratio())
 						}
 						repID, step := sfNewRuleEventID(now), state.NextRepeatAt.Sub(state.LastNotifiedAt)
+						if step <= 0 {
+							step = 15 * time.Minute
+						}
 						sfPushRuleEvent(&alertsByCompiled, nCompiled, cr.compiledIdx, RuleAlertEvent{
 							RuleID: rule.ID, NodeID: nodeID, Display: disp, Value: value,
 							ViolatedRatio: scClonePtr(repRatio), DurationSec: rule.DurationSec, EventID: repID,
 						})
 						state.EventID, state.ViolatedRatio, state.Delivered, state.RetryCount = repID, scClonePtr(repRatio), nil, 0
-						state.NextRetryAt, state.LastNotifiedAt, state.NextRepeatAt = time.Time{}, now, now.Add(min(scIf(step > 0, step, 15*time.Minute)*2, 24*time.Hour))
+						state.NextRetryAt, state.LastNotifiedAt, state.NextRepeatAt = time.Time{}, now, now.Add(min(step*2, 24*time.Hour))
 						s.alertStates[ruleStateKey(nodeID, rule.ID)] = state
 						needsPersist = true
 					}
@@ -1056,11 +1103,14 @@ func (s *Store) CollectRuleEvents(now time.Time, cadence RuleEvalCadence) []Rule
 						seenLiveSamples++
 					}
 				} else if recovered && isFiring {
-					dur := scIf(state.FiringSince.IsZero(), int64(0), int64(now.Sub(state.FiringSince).Seconds()))
+					var dur int64
+					if !state.FiringSince.IsZero() {
+						dur = int64(now.Sub(state.FiringSince).Seconds())
+					}
 					if rule.NotifyRecover && (state.FiringDelivered || len(state.Delivered) > 0) {
 						var curRatio *float64
 						if rule.DurationSec > 0 {
-							curRatio = scPtr(window.ratio())
+							curRatio = new(window.ratio())
 						}
 						newID := sfNewRuleEventID(now)
 						sfPushRuleEvent(&recsByCompiled, nCompiled, cr.compiledIdx, RuleAlertEvent{
@@ -1069,7 +1119,7 @@ func (s *Store) CollectRuleEvents(now time.Time, cadence RuleEvalCadence) []Rule
 						})
 						s.alertStates[ruleStateKey(nodeID, rule.ID)] = RuleAlertState{
 							State: ruleStateOK, FiringSince: state.FiringSince, LastNotifiedAt: state.LastNotifiedAt,
-							EventID: newID, ViolatedRatio: scClonePtr(curRatio), RecoveryValue: scPtr(value), RecoveryDurationSec: scPtr(dur),
+							EventID: newID, ViolatedRatio: scClonePtr(curRatio), RecoveryValue: new(value), RecoveryDurationSec: new(dur),
 						}
 						needsPersist = true
 					} else {
@@ -1201,7 +1251,10 @@ func (s *Store) sfDropStateLocked(nodeID, ruleID string, dropSample bool) bool {
 func (s *Store) sfEmitEventRule(key string, state RuleAlertState, now time.Time, fresh, canRetry bool, ev RuleAlertEvent, out *[]RuleAlertEvent) bool {
 	if fresh {
 		ev.EventID = sfNewRuleEventID(now)
-		state.State, state.LastNotifiedAt, state.EventID, state.Delivered, state.RetryCount, state.NextRetryAt, state.FiringSince = ruleStateFiring, now, ev.EventID, nil, 0, time.Time{}, scIf(state.FiringSince.IsZero(), now, state.FiringSince)
+		if state.FiringSince.IsZero() {
+			state.FiringSince = now
+		}
+		state.State, state.LastNotifiedAt, state.EventID, state.Delivered, state.RetryCount, state.NextRetryAt = ruleStateFiring, now, ev.EventID, nil, 0, time.Time{}
 	} else if canRetry && sfRetryDue(state, now) {
 		ev.Delivered, ev.EventID, ev.Retry, state.NextRetryAt, state.LastNotifiedAt = cloneNotifyBoolMap(state.Delivered), state.EventID, true, time.Time{}, now
 	} else {
@@ -1293,7 +1346,10 @@ func (s *Store) sfCollectTrafficQuotaCachedLocked(c *sfRuleEvalCache, rule Alert
 		state, _ := sfAlertStateGet(s.alertStates, nodeID, rule.ID)
 		used := trafficUsedBytes(profile)
 		pct := float64(used) / float64(profile.TrafficLimitBytes) * 100
-		step := scIf(pct < startPct, 0.0, min(100.0, startPct+math.Floor((pct-startPct)/5)*5))
+		var step float64
+		if pct >= startPct {
+			step = min(100.0, startPct+math.Floor((pct-startPct)/5)*5)
+		}
 		if step <= 0 {
 			changed = s.sfDropStateLocked(nodeID, rule.ID, false) || changed
 			continue
@@ -1339,7 +1395,10 @@ func (s *Store) reconcileTrafficCounterCycleLocked(nodeID string, profile *NodeP
 	if profile == nil || profile.TrafficCounter == nil {
 		return false
 	}
-	start, next := trafficCycleWindowFor(scIf(now.IsZero(), time.Now(), now), profile.TrafficResetDay)
+	if now.IsZero() {
+		now = time.Now()
+	}
+	start, next := trafficCycleWindowFor(now, profile.TrafficResetDay)
 	reset, clamped := s.sfSyncTrafficCycleLocked(nodeID, profile.TrafficCounter, start, next)
 	if node, ok := s.nodes[nodeID]; reset && ok && (node.Stats.Network.BytesSent > 0 || node.Stats.Network.BytesRecv > 0) {
 		profile.TrafficCounter.LastSent, profile.TrafficCounter.LastRecv = node.Stats.Network.BytesSent, node.Stats.Network.BytesRecv
@@ -1352,12 +1411,14 @@ func trafficUsedBytes(profile *NodeProfile) uint64 {
 	}
 	c := profile.TrafficCounter
 	switch normalizeTrafficLimitType(profile.TrafficLimitType) {
-	case "up":
+	case trafficLimitUp:
 		return c.AccSent
-	case "down":
+	case trafficLimitDown:
 		return c.AccRecv
-	case "max":
+	case trafficLimitMax:
 		return max(c.AccSent, c.AccRecv)
+	case trafficLimitSum:
+		return addUint64Saturating(c.AccSent, c.AccRecv)
 	default:
 		return addUint64Saturating(c.AccSent, c.AccRecv)
 	}
@@ -1366,15 +1427,32 @@ func effectiveTrafficView(profile *NodeProfile, now time.Time) (uint64, int64) {
 	if profile == nil {
 		return 0, 0
 	}
-	now = scIf(now.IsZero(), time.Now(), now)
+	if now.IsZero() {
+		now = time.Now()
+	}
 	start, _ := trafficCycleWindowFor(now, profile.TrafficResetDay)
 	if trafficCounterNeedsCycleReset(profile, now) {
 		return 0, start.Unix()
 	}
-	return trafficUsedBytes(profile), scIf(profile.TrafficLimitBytes > 0 || (profile.TrafficCounter != nil && profile.TrafficCounter.CycleStart > 0), start.Unix(), int64(0))
+	cycleStart := int64(0)
+	if profile.TrafficLimitBytes > 0 || (profile.TrafficCounter != nil && profile.TrafficCounter.CycleStart > 0) {
+		cycleStart = start.Unix()
+	}
+	return trafficUsedBytes(profile), cycleStart
 }
-func normalizeTrafficLimitType(raw string) string {
-	return scIf(slices.Contains([]string{"up", "down", "max"}, strings.TrimSpace(raw)), strings.TrimSpace(raw), "sum")
+func normalizeTrafficLimitType(raw TrafficLimitType) TrafficLimitType {
+	switch TrafficLimitType(strings.TrimSpace(string(raw))) {
+	case trafficLimitUp:
+		return trafficLimitUp
+	case trafficLimitDown:
+		return trafficLimitDown
+	case trafficLimitMax:
+		return trafficLimitMax
+	case trafficLimitSum:
+		return trafficLimitSum
+	default:
+		return trafficLimitSum
+	}
 }
 func (s *Store) clearNodeRuleStatesLocked(nodeID string) {
 	deleteRuleAlertStatesForNode(s.alertStates, nodeID)
@@ -1451,7 +1529,15 @@ func (s *Store) applyTrafficCounterLocked(nodeID string, profile *NodeProfile, s
 		c.LastSent, c.LastRecv = sent, recv
 	}
 	rebooted := prevUptimeSec == 0 || (stats.UptimeSec > 0 && stats.UptimeSec < prevUptimeSec)
-	inc := func(cur, last uint64) uint64 { return scIf(cur >= last, cur-last, scIf(rebooted, cur, uint64(0))) }
+	inc := func(cur, last uint64) uint64 {
+		if cur >= last {
+			return cur - last
+		}
+		if rebooted {
+			return cur
+		}
+		return 0
+	}
 	if incS, incR := inc(sent, c.LastSent), inc(recv, c.LastRecv); incS > 0 || incR > 0 || sent != c.LastSent || recv != c.LastRecv {
 		c.AccSent, c.AccRecv, c.LastSent, c.LastRecv, changed = addUint64Saturating(c.AccSent, incS), addUint64Saturating(c.AccRecv, incR), sent, recv, true
 	}
@@ -1482,11 +1568,14 @@ func deliverRuleBatches(store *Store, batches []RuleNoticeBatch) {
 				log.Printf("告警未发送：规则「%s」没有可用的通知渠道（%d 条事件）", sfRuleDisplayName(batch.Rule), fresh)
 			}
 		} else {
-			results = dispatchNotifyChannels(batch.Channels, func(chID string) (string, bool) {
+			results = dispatchNotifyChannels(batch.Channels, func(chID string) (NotifyMessage, bool) {
 				if owed := slices.DeleteFunc(slices.Clone(batch.Events), func(ev RuleAlertEvent) bool { return ev.Delivered[chID] }); len(owed) > 0 {
-					return buildRuleNoticeMessage(batch, owed), true
+					return NotifyMessage{
+						Text:           buildRuleNoticeMessage(batch, owed),
+						IdempotencyKey: buildRuleNoticeIdempotencyKey(batch.Kind, batch.Rule.ID, chID, owed),
+					}, true
 				}
-				return "", false
+				return NotifyMessage{}, false
 			}, func(chID string, err error) {
 				log.Printf("规则告警发送失败（规则 %s，渠道 %s）: %v", batch.Rule.ID, chID, err)
 			})
@@ -1594,15 +1683,27 @@ func buildRuleNoticeMessage(batch RuleNoticeBatch, events []RuleAlertEvent) stri
 			fmt.Sprintf("【%s】📶 节点流量提醒（%d 台）", siteTitle, len(events)),
 			func(ev RuleAlertEvent) string { return fmt.Sprintf("%s · 本月已用 %s", disp(ev), ft(ev)) },
 		)
+	default:
 	}
 	fmtVal := func(v float64) string {
-		if rule.Metric == "net_in" || rule.Metric == "net_out" {
+		if rule.Metric == alertMetricNetIn || rule.Metric == alertMetricNetOut {
 			return strconv.FormatFloat(v*8/1e6, 'f', 1, 64) + " Mbps"
 		}
-		prec := scIf(slices.Contains([]string{"load1", "load5", "load15"}, rule.Metric), 2, scIf(rule.Metric == "tcp_conn" || rule.Metric == "process_count", 0, 1))
+		prec := 1
+		switch rule.Metric {
+		case alertMetricLoad1, alertMetricLoad5, alertMetricLoad15:
+			prec = 2
+		case alertMetricTCPConn, alertMetricProcessCount:
+			prec = 0
+		default:
+		}
 		return strconv.FormatFloat(v, 'f', prec, 64) + alertRuleMetricTable[rule.Metric].unit
 	}
-	prefix := fmt.Sprintf("【%s】%s · %s", siteTitle, scIf(batch.Kind == ruleNoticeRecovery, "✅ 告警恢复", "⚠️ 告警触发"), ruleTitle)
+	kindLabel := "⚠️ 告警触发"
+	if batch.Kind == ruleNoticeRecovery {
+		kindLabel = "✅ 告警恢复"
+	}
+	prefix := fmt.Sprintf("【%s】%s · %s", siteTitle, kindLabel, ruleTitle)
 	detail := func(ev RuleAlertEvent) string {
 		if batch.Kind == ruleNoticeRecovery {
 			if ev.RecoverySnapshotMissing {
@@ -1614,7 +1715,15 @@ func buildRuleNoticeMessage(batch RuleNoticeBatch, events []RuleAlertEvent) stri
 			}
 			return fmt.Sprintf("当前 %s，持续 %s%s", fmtVal(ev.Value), formatAlertDuration(ev.DurationSec), rt)
 		}
-		op, thresh, valText := scIf(rule.Op == alertOpLT, "<", ">"), fmtVal(rule.Threshold), scIf(ev.ValueUnknown, "当前值未知", "当前 "+fmtVal(ev.Value))
+		op := ">"
+		if rule.Op == alertOpLT {
+			op = "<"
+		}
+		thresh := fmtVal(rule.Threshold)
+		valText := "当前值未知"
+		if !ev.ValueUnknown {
+			valText = "当前 " + fmtVal(ev.Value)
+		}
 		if rule.DurationSec <= 0 {
 			return fmt.Sprintf("%s（阈值 %s%s）", valText, op, thresh)
 		}
@@ -1663,16 +1772,46 @@ func (s *Store) PreviewAlertRule(rule AlertRule, now time.Time) ([]AlertRulePrev
 		switch {
 		case norm.Metric == alertMetricOffline && !node.LastSeen.IsZero():
 			item.Value = max(0.0, now.Sub(node.LastSeen).Seconds())
-			item.State = scIf(item.Value >= offlineThr.Seconds(), rulePreviewFail, rulePreviewPass)
+			if item.Value >= offlineThr.Seconds() {
+				item.State = rulePreviewFail
+			} else {
+				item.State = rulePreviewPass
+			}
 		case norm.Metric == alertMetricExpiry && profile != nil && profile.ExpireAt > 0 && !profile.AutoRenew:
-			d, lead := alertCalendarDaysUntil(now, profile.ExpireAt), scIf(len(norm.LeadDays) > 0, norm.LeadDays, []int{7, 3, 1})
-			item.Value, item.State = float64(d), scIf(d >= 0 && slices.ContainsFunc(lead, func(x int) bool { return d <= x }), rulePreviewFail, rulePreviewPass)
+			d := alertCalendarDaysUntil(now, profile.ExpireAt)
+			lead := defaultExpiryLeadDays
+			if len(norm.LeadDays) > 0 {
+				lead = norm.LeadDays
+			}
+			item.Value = float64(d)
+			if d >= 0 && slices.ContainsFunc(lead, func(x int) bool { return d <= x }) {
+				item.State = rulePreviewFail
+			} else {
+				item.State = rulePreviewPass
+			}
 		case norm.Metric == alertMetricTrafficQuota && profile != nil && profile.TrafficLimitBytes > 0 && profile.TrafficCounter != nil:
-			item.Value = float64(scIf(trafficCounterNeedsCycleReset(profile, now), uint64(0), trafficUsedBytes(profile))) / float64(profile.TrafficLimitBytes) * 100
-			item.State = scIf(item.Value >= scIf(norm.Threshold > 0, norm.Threshold, 80.0), rulePreviewFail, rulePreviewPass)
+			var used uint64
+			if !trafficCounterNeedsCycleReset(profile, now) {
+				used = trafficUsedBytes(profile)
+			}
+			item.Value = float64(used) / float64(profile.TrafficLimitBytes) * 100
+			threshold := norm.Threshold
+			if threshold <= 0 {
+				threshold = 80.0
+			}
+			if item.Value >= threshold {
+				item.State = rulePreviewFail
+			} else {
+				item.State = rulePreviewPass
+			}
 		case norm.Metric != alertMetricOffline && norm.Metric != alertMetricExpiry && norm.Metric != alertMetricTrafficQuota:
 			if val, known := sfAlertMetricValue(norm.Metric, norm.ProbeName, node.Stats); known && now.Sub(node.LastSeen) < offlineThr {
-				item.Value, item.State = val, scIf(sfAlertViolated(norm, val), rulePreviewFail, rulePreviewPass)
+				item.Value = val
+				if sfAlertViolated(norm, val) {
+					item.State = rulePreviewFail
+				} else {
+					item.State = rulePreviewPass
+				}
 			}
 		}
 		items = append(items, item)

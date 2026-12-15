@@ -24,12 +24,7 @@ export interface LogDetailSheetProps {
   onCopyEntry: (entry: AdminLogEntry) => void;
 }
 
-export function LogDetailSheet({
-  entry,
-  copied,
-  onClose,
-  onCopyEntry,
-}: LogDetailSheetProps) {
+export function LogDetailSheet({ entry, copied, onClose, onCopyEntry }: LogDetailSheetProps) {
   const { locale, t } = useI18n();
   const isEn = locale === "en-US";
   const pairs = entry ? extractLogKeyValues(entry.message) : [];
@@ -64,7 +59,7 @@ export function LogDetailSheet({
                 <div className="text-[11px] text-muted-foreground">
                   {isEn ? "ISO-8601 Timestamp" : "ISO-8601 时间戳"}
                 </div>
-                <div className="break-all font-mono text-xs text-foreground tabular-nums">
+                <div className="font-mono text-xs break-all text-foreground tabular-nums">
                   {isoTime}
                 </div>
               </div>
@@ -95,7 +90,7 @@ export function LogDetailSheet({
                       className="grid grid-cols-12 items-baseline gap-3 px-4 py-2.5 font-mono text-xs"
                     >
                       <span className="col-span-4 truncate text-muted-foreground">{pair.key}</span>
-                      <span className="col-span-8 break-all text-right text-foreground tabular-nums">
+                      <span className="col-span-8 text-right break-all text-foreground tabular-nums">
                         {pair.value}
                       </span>
                     </div>
@@ -108,7 +103,7 @@ export function LogDetailSheet({
               <h3 className="text-[12px] font-medium text-muted-foreground">
                 {isEn ? "Message" : "原始日志正文"}
               </h3>
-              <pre className="select-text whitespace-pre-wrap break-words rounded-[6px] bg-card p-4 font-mono text-xs leading-[1.65] text-foreground shadow-[var(--geist-shadow-subtle-2)]">
+              <pre className="rounded-[6px] bg-card p-4 font-mono text-xs leading-[1.65] break-words whitespace-pre-wrap text-foreground shadow-[var(--geist-shadow-subtle-2)] select-text">
                 {entry.message}
               </pre>
             </div>

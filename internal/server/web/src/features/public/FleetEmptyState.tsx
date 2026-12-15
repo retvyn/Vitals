@@ -3,10 +3,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import type { Locale } from "@/lib/types";
 import type { SocketStatus, SocketStatusDetail } from "@/lib/ws";
-import {
-  DEFAULT_GROUP,
-  type PublicStatusFilter,
-} from "./public-helpers";
+import { DEFAULT_GROUP, type PublicStatusFilter } from "./public-helpers";
 
 export interface FleetEmptyProps {
   hasSnapshot: boolean;
@@ -39,7 +36,7 @@ export function resolveFleetEmptyMeta(
     | "socketStatus"
     | "statusDetail"
   >,
-  locale: Locale,
+  locale: Locale
 ): ResolvedEmptyMeta {
   const isConnectionError =
     !props.hasSnapshot &&
@@ -168,9 +165,7 @@ export function FleetEmptyState(props: FleetEmptyProps) {
   return (
     <div className="geist-card flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
       <div className="max-w-md space-y-1.5">
-        <h2 className="text-[18px] font-[450] tracking-[-0.025em] text-foreground">
-          {meta.title}
-        </h2>
+        <h2 className="text-[18px] font-[450] tracking-[-0.025em] text-foreground">{meta.title}</h2>
         <p className="text-[13px] leading-[1.5] text-muted-foreground">{meta.description}</p>
       </div>
       <div className="pt-2">

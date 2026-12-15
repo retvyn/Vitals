@@ -39,6 +39,9 @@ func resolveServerListenAddrs(isDocker bool, listenRaw, publicListenRaw string, 
 		if err != nil {
 			return "", "", err
 		}
+		if pubAddr == addr {
+			return "", "", fmt.Errorf("-public-listen (%s) 不能与 -listen (%s) 相同", pubAddr, addr)
+		}
 		return addr, pubAddr, nil
 	}
 	if !splitPort {
@@ -107,6 +110,6 @@ func main() {
 	cfg.Addr, cfg.PublicAddr = addr, pubAddr
 	run := func(ctx context.Context) error { return server.Run(ctx, cfg) }
 	cmdutil.RunApp(func() (bool, error) {
-		return maybeRunWindowsService("VitalsServer", "服务", 30*time.Second, run)
+		return cmdutil.RunService("VitalsServer", "服务", 30*time.Second, run)
 	}, run, false, "服务启动失败: %v", "服务启动失败: %v")
 }

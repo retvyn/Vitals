@@ -41,7 +41,7 @@ export function ChannelDeleteDialog({
               ? bi(
                   locale,
                   `删除「${channelDisplayName(channel, locale)}」后，将自动从以下 ${referencingRules.length} 条规则中移除该渠道（若某规则仅选此渠道，将回落为投递到全部已启用渠道）：`,
-                  `Deleting "${channelDisplayName(channel, locale)}" will remove it from ${referencingRules.length} rule(s). Rules targeting only this channel will fall back to all enabled channels:`,
+                  `Deleting "${channelDisplayName(channel, locale)}" will remove it from ${referencingRules.length} rule(s). Rules targeting only this channel will fall back to all enabled channels:`
                 )
               : null}
           </AlertDialogDescription>
@@ -55,10 +55,7 @@ export function ChannelDeleteDialog({
         </ul>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={() => channel && onConfirm(channel.id)}
-          >
+          <AlertDialogAction variant="destructive" onClick={() => channel && onConfirm(channel.id)}>
             {bi(locale, "确认删除", "Delete Channel")}
           </AlertDialogAction>
         </AlertDialogFooter>

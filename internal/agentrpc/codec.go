@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/gob"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -18,7 +19,7 @@ const (
 	tagRegisterReq, tagRegisterResp, tagConfigReq, tagConfigResp, tagReportStatsReq, tagReportStatsResp, tagReportUpdateReq, tagReportUpdateResp byte = 1, 2, 3, 4, 5, 6, 7, 8
 )
 
-var errInvalidBin, le, zeroBuf = fmt.Errorf("vtbin: invalid payload"), binary.LittleEndian, [80]byte{}
+var errInvalidBin, le, zeroBuf = errors.New("vtbin: invalid payload"), binary.LittleEndian, [80]byte{}
 
 type GobCodec struct{}
 type BinCodec struct{}

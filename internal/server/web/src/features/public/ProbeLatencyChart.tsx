@@ -1,9 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Activity, AlertCircle, RefreshCw } from "lucide-react";
-import {
-  TelemetryOscilloscope,
-  type OscilloscopeSeries,
-} from "@/components/canvas";
+import { TelemetryOscilloscope } from "@/components/canvas/TelemetryOscilloscope";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -17,7 +14,6 @@ import {
   buildProbeChartSeries,
   mergeProbeHistoryWithLive,
   PUBLIC_HISTORY_RANGES,
-  type LiveProbeSample,
 } from "@/lib/latency";
 import type {
   NetworkTestResult,
@@ -27,13 +23,21 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
+  getLiveProbeSamples,
+  ingestLiveProbeSamples,
   ProbeTargetCards,
   readProbeHistoryCache,
+  subscribeLiveProbeSamples,
   writeProbeHistoryCache,
 } from "./ProbeTargetCards";
 
 const HISTORY_AUTO_SYNC_MS = 15_000;
-const MAX_LIVE_PROBE_SAMPLES = 720;
+const EMPTY_DATASET = {
+  points: [],
+  series: [],
+  rawBySeries: {},
+  lossBySeries: {},
+};
 
 export interface ProbeLatencyChartProps {
   node: NodeView;
@@ -52,13 +56,17 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
     data: PublicNodeHistoryResponse | null;
     error: string | null;
   }>({ requestKey: "", data: null, error: null });
-  const [liveState, setLiveState] = useState<{
-    nodeId: string;
-    samples: Record<string, LiveProbeSample[]>;
-  }>({ nodeId: "", samples: {} });
 
   const cacheKey = `${nodeId}::${range}`;
   const requestKey = `${cacheKey}::${refreshTick}`;
+  const [retainedCache, setRetainedCache] = useState<{
+    cacheKey: string;
+    data: PublicNodeHistoryResponse | null;
+  }>(() => ({ cacheKey, data: readProbeHistoryCache(cacheKey) }));
+
+  if (retainedCache.cacheKey !== cacheKey) {
+    setRetainedCache({ cacheKey, data: readProbeHistoryCache(cacheKey) });
+  }
 
   // Initial fetch + silent periodic TSDB revalidation so history stays in sync without flashing.
   useEffect(() => {
@@ -75,6 +83,7 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
         .then((res) => {
           if (disposed || controller.signal.aborted) return;
           writeProbeHistoryCache(cacheKey, res);
+          setRetainedCache({ cacheKey, data: res });
           setFetchState({ requestKey, data: res, error: null });
         })
         .catch((err: unknown) => {
@@ -88,16 +97,8 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
         });
     };
 
-    const cached = refreshTick === 0 ? readProbeHistoryCache(cacheKey) : null;
-    if (cached) {
-      Promise.resolve().then(() => {
-        if (!disposed) {
-          setFetchState({ requestKey, data: cached, error: null });
-        }
-      });
-    } else {
-      loadHistory(false);
-    }
+    const hasCachedEntry = refreshTick === 0 && Boolean(readProbeHistoryCache(cacheKey));
+    loadHistory(hasCachedEntry);
 
     const timer = window.setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
@@ -123,118 +124,39 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
     };
   }, [cacheKey, nodeId, range, refreshTick, requestKey, t]);
 
-  // Ingest incoming WebSocket probe results immediately into the live tail buffer.
+  // Ingest incoming WebSocket probe results into the live tail store (notifies only when a new sample arrives).
   useEffect(() => {
-    if (!nodeId) return;
-    const tests = node.stats.network_tests;
-    if (!tests || tests.length === 0) return;
-    let active = true;
     const fallbackTs =
       node.stats.timestamp && node.stats.timestamp > 0
         ? Math.floor(node.stats.timestamp)
         : Math.floor(Date.now() / 1000);
-
-    Promise.resolve().then(() => {
-      if (!active) return;
-      setLiveState((prev) => {
-        const base = prev.nodeId === nodeId ? prev.samples : {};
-        let changed = prev.nodeId !== nodeId;
-        const nextSamples: Record<string, LiveProbeSample[]> = { ...base };
-
-        for (const item of tests) {
-          const name = String(item.name || "").trim();
-          if (!name) continue;
-          const ts =
-            item.checked_at && item.checked_at > 0
-              ? Math.floor(item.checked_at)
-              : fallbackTs;
-          if (!Number.isFinite(ts) || ts <= 0) continue;
-
-          const lat =
-            item.status === "ok" &&
-            typeof item.latency_ms === "number" &&
-            Number.isFinite(item.latency_ms) &&
-            item.latency_ms >= 0
-              ? item.latency_ms
-              : null;
-          const loss =
-            typeof item.packet_loss === "number" && Number.isFinite(item.packet_loss)
-              ? item.packet_loss
-              : item.status === "ok"
-                ? 0
-                : 100;
-
-          const existing = nextSamples[name] || [];
-          const tail = existing.length > 0 ? existing[existing.length - 1] : null;
-          if (tail && ts < tail.time) continue;
-          if (tail && ts === tail.time) {
-            if (tail.latency === lat && tail.loss === loss) continue;
-            const copy = existing.slice();
-            copy[copy.length - 1] = { time: ts, latency: lat, loss };
-            nextSamples[name] = copy;
-            changed = true;
-          } else {
-            const copy =
-              existing.length >= MAX_LIVE_PROBE_SAMPLES
-                ? existing.slice(existing.length - MAX_LIVE_PROBE_SAMPLES + 1)
-                : existing.slice();
-            copy.push({ time: ts, latency: lat, loss });
-            nextSamples[name] = copy;
-            changed = true;
-          }
-        }
-
-        return changed ? { nodeId, samples: nextSamples } : prev;
-      });
-    });
-
-    return () => {
-      active = false;
-    };
+    ingestLiveProbeSamples(nodeId, node.stats.network_tests, fallbackTs);
   }, [nodeId, node.stats.network_tests, node.stats.timestamp]);
 
-  const loading = fetchState.requestKey !== requestKey;
-  const history = fetchState.requestKey === requestKey ? fetchState.data : null;
-  const error = fetchState.requestKey === requestKey ? fetchState.error : null;
-
-  const liveSamples = useMemo(
-    () => (liveState.nodeId === nodeId ? liveState.samples : {}),
-    [liveState, nodeId],
+  const liveSamples = useSyncExternalStore(
+    subscribeLiveProbeSamples,
+    () => getLiveProbeSamples(nodeId),
+    () => getLiveProbeSamples("")
   );
+
+  const matchedFetch = fetchState.requestKey === requestKey ? fetchState : null;
+  const cachedHistory =
+    refreshTick === 0 && retainedCache.cacheKey === cacheKey ? retainedCache.data : null;
+  const history = matchedFetch?.data ?? cachedHistory;
+  const error = matchedFetch?.error ?? null;
+  const loading = !history && !error;
 
   const effectiveTests = useMemo(
     () => mergeProbeHistoryWithLive(history?.tests, liveSamples, range),
-    [history, liveSamples, range],
+    [history, liveSamples, range]
   );
 
   const dataset = useMemo(() => {
     if (Object.keys(effectiveTests).length === 0) {
-      return { points: [], series: [], rawBySeries: {} };
+      return EMPTY_DATASET;
     }
     return buildProbeChartSeries(effectiveTests, { clipSpikes, interpolateGaps: true });
   }, [effectiveTests, clipSpikes]);
-
-  const lossBySeries = useMemo(() => {
-    const out: Record<string, Array<number | null>> = {};
-    if (dataset.points.length === 0) return out;
-
-    const timeToIndex = new Map<number, number>();
-    dataset.points.forEach((pt, idx) => timeToIndex.set(pt.time, idx));
-
-    for (const [key, entry] of Object.entries(effectiveTests)) {
-      const aligned: Array<number | null> = new Array(dataset.points.length).fill(null);
-      const times = entry?.times || [];
-      const losses = entry?.loss || [];
-      for (let i = 0; i < times.length; i += 1) {
-        const idx = timeToIndex.get(times[i]);
-        if (idx === undefined) continue;
-        const val = losses[i];
-        aligned[idx] = val === null || val === undefined ? null : Number(val);
-      }
-      out[key] = aligned;
-    }
-    return out;
-  }, [dataset.points, effectiveTests]);
 
   const liveProbeMap = useMemo(() => {
     const map = new Map<string, NetworkTestResult>();
@@ -247,25 +169,9 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
   const activeFocusedProbe =
     focusedProbe && dataset.series.some((s) => s.key === focusedProbe) ? focusedProbe : null;
 
-  const oscilloscopeSeries = useMemo<OscilloscopeSeries[]>(
-    () =>
-      dataset.series.map((s) => ({
-        key: s.key,
-        label: s.label,
-        latestMs: s.latestMs,
-        avgMs: s.avgMs,
-        p95Ms: s.p95Ms,
-        lossPct: s.lossPct,
-        clippedCount: s.clippedCount,
-      })),
-    [dataset.series],
-  );
-
   const hiddenSeries = useMemo(() => {
     if (!activeFocusedProbe) return [];
-    return dataset.series
-      .filter((item) => item.key !== activeFocusedProbe)
-      .map((item) => item.key);
+    return dataset.series.filter((item) => item.key !== activeFocusedProbe).map((item) => item.key);
   }, [activeFocusedProbe, dataset.series]);
 
   const totalClipped = dataset.series.reduce((sum, item) => sum + item.clippedCount, 0);
@@ -275,7 +181,7 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
       {/* Range & Quiet Spike-Clipping Control Row */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div
-          role="radiogroup"
+          role="group"
           aria-label={locale === "en-US" ? "History time range" : "历史时间范围"}
           className="inline-flex items-center rounded-[6px] bg-card p-0.5 shadow-[var(--geist-shadow-subtle-2)]"
         >
@@ -285,14 +191,13 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
               <button
                 key={key}
                 type="button"
-                role="radio"
-                aria-checked={active}
+                aria-pressed={active}
                 onClick={() => setRange(key)}
                 className={cn(
-                  "rounded-[4px] px-2.5 py-1 font-mono text-[11px] uppercase transition-colors",
+                  "rounded-[4px] px-2.5 py-1 font-mono text-[11px] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                   active
                     ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                    : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 {key.toUpperCase()}
@@ -345,7 +250,10 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
       </div>
 
       {error ? (
-        <Alert variant="destructive" className="rounded-[6px] shadow-[var(--geist-shadow-subtle-2)]">
+        <Alert
+          variant="destructive"
+          className="rounded-[6px] shadow-[var(--geist-shadow-subtle-2)]"
+        >
           <AlertCircle className="size-4" />
           <AlertTitle className="text-xs font-medium">{t("public.drawer.historyError")}</AlertTitle>
           <AlertDescription className="flex items-center justify-between gap-2 text-xs">
@@ -372,9 +280,9 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
         <>
           <TelemetryOscilloscope
             points={dataset.points}
-            series={oscilloscopeSeries}
+            series={dataset.series}
             rawBySeries={dataset.rawBySeries}
-            lossBySeries={lossBySeries}
+            lossBySeries={dataset.lossBySeries}
             hiddenSeries={hiddenSeries}
             height={244}
             unit="ms"

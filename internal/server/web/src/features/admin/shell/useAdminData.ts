@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
   AdminApiError,
@@ -11,7 +11,7 @@ import {
   saveNodeProfile,
   saveSettings,
 } from "@/lib/api";
-import { getErrorMessage } from "@/lib/format";
+import { getErrorMessage, resolveNodeId } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type {
   AdminPage,
@@ -19,6 +19,7 @@ import type {
   ConfigImportResponse,
   NodeDeleteResponse,
   NodeProfilePayload,
+  NodeView,
   PublicSettings,
   SettingsUpdate,
   SettingsView,
@@ -41,10 +42,25 @@ export interface ImportRecoveryNotice {
 
 const BOOT_PAYLOAD = readAdminBootPayload();
 const DISCONNECT_GRACE_MS = 3000;
+const EMPTY_ADMIN_NODES: NodeView[] = [];
+
+function subscribeBrowserOffline(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("offline", onChange);
+  window.addEventListener("online", onChange);
+  return () => {
+    window.removeEventListener("offline", onChange);
+    window.removeEventListener("online", onChange);
+  };
+}
+
+function getBrowserOfflineSnapshot(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
 
 function mergePublicSettings(
   settings: SettingsView | null,
-  current: BootPublicSettings | null,
+  current: BootPublicSettings | null
 ): BootPublicSettings | null {
   if (!settings) return current;
   return {
@@ -60,25 +76,61 @@ function mergePublicSettings(
   };
 }
 
+function applyOptimisticNodePatch(node: NodeView, payload: NodeProfilePayload): NodeView {
+  const next: NodeView = { ...node };
+  if (payload.alias !== undefined) next.alias = payload.alias;
+  if (payload.group !== undefined) next.group = payload.group;
+  if (payload.tags !== undefined) next.tags = payload.tags;
+  if (payload.groups !== undefined) next.groups = payload.groups;
+  if (payload.region !== undefined) next.region = payload.region;
+  if (payload.hide_from_cr !== undefined) next.hidden_from_cr = payload.hide_from_cr;
+  if (payload.hide_from_all !== undefined) next.hidden_from_all = payload.hide_from_all;
+  if (payload.hidden_disks !== undefined) next.hidden_disks = payload.hidden_disks;
+  if (payload.virtualization !== undefined) next.virtualization = payload.virtualization;
+  if (payload.disk_type !== undefined) next.disk_type = payload.disk_type;
+  if (payload.disk_check_interval_sec !== undefined) {
+    next.disk_check_interval_sec = payload.disk_check_interval_sec;
+  }
+  if (payload.net_speed_mbps !== undefined) next.net_speed_mbps = payload.net_speed_mbps;
+  if (payload.expire_at !== undefined) next.expire_at = payload.expire_at;
+  if (payload.auto_renew !== undefined) next.auto_renew = payload.auto_renew;
+  if (payload.renew_interval_sec !== undefined) {
+    next.renew_interval_sec = payload.renew_interval_sec;
+  }
+  if (payload.test_interval_sec !== undefined) next.test_interval_sec = payload.test_interval_sec;
+  if (payload.test_selections !== undefined) next.test_selections = payload.test_selections;
+  if (payload.alert_enabled !== undefined) next.alert_enabled = payload.alert_enabled;
+  if (payload.traffic_limit_bytes !== undefined) {
+    next.traffic_limit_bytes = payload.traffic_limit_bytes;
+  }
+  if (payload.traffic_limit_type !== undefined && payload.traffic_limit_type !== "") {
+    next.traffic_limit_type = payload.traffic_limit_type;
+  }
+  if (payload.traffic_reset_day !== undefined) next.traffic_reset_day = payload.traffic_reset_day;
+  return next;
+}
+
 export function useAdminData({ onSessionCleared }: { onSessionCleared: () => void }) {
   const { locale } = useI18n();
   const isEn = locale === "en-US";
 
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [publicSettings, setPublicSettings] = useState<BootPublicSettings | null>(
-    () => BOOT_PAYLOAD.settings || null,
+    () => BOOT_PAYLOAD.settings || null
   );
   const [restNodesLoaded, setRestNodesLoaded] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshingNodes, setRefreshingNodes] = useState(false);
   const [savingPage, setSavingPage] = useState<AdminPage | null>(null);
   const [importRecoveryNotice, setImportRecoveryNotice] = useState<ImportRecoveryNotice | null>(
-    null,
+    null
   );
-  const [showDisconnectBanner, setShowDisconnectBanner] = useState(false);
-  const [browserOffline, setBrowserOffline] = useState(
-    () => typeof navigator !== "undefined" && navigator.onLine === false,
+  const [graceBannerReached, setGraceBannerReached] = useState(false);
+  const browserOffline = useSyncExternalStore(
+    subscribeBrowserOffline,
+    getBrowserOfflineSnapshot,
+    () => false
   );
 
   const loadReqRef = useRef(0);
@@ -94,9 +146,10 @@ export function useAdminData({ onSessionCleared }: { onSessionCleared: () => voi
     setRestNodesLoaded(false);
     resetUpdateRef.current();
     setImportRecoveryNotice(null);
-    setLoading(false);
+    setRetrying(false);
     setLoadError(null);
     setSavingPage(null);
+    setGraceBannerReached(false);
     onSessionCleared();
   }, [onSessionCleared]);
 
@@ -121,13 +174,16 @@ export function useAdminData({ onSessionCleared }: { onSessionCleared: () => voi
   }, [systemUpdate.resetSystemUpdate]);
 
   const socket = useMonitorSocket({ scope: "admin", enabled: auth.authenticated });
-  const { applySnapshot } = socket;
+  const { applySnapshot, snapshot: socketSnapshot } = socket;
+  const socketSnapshotRef = useRef(socketSnapshot);
 
-  const loadAll = useCallback(async () => {
+  useEffect(() => {
+    socketSnapshotRef.current = socketSnapshot;
+  }, [socketSnapshot]);
+
+  const fetchInitialAdminState = useCallback(async () => {
     const reqId = ++loadReqRef.current;
     const isCurrent = () => loadReqRef.current === reqId;
-    setLoading(true);
-    setLoadError(null);
 
     const nodesPromise = fetchNodes()
       .then((snap) => ({ snap }))
@@ -137,8 +193,9 @@ export function useAdminData({ onSessionCleared }: { onSessionCleared: () => voi
       const settingsData = await fetchSettings();
       if (!isCurrent()) return;
       setSettings(settingsData);
+      setLoadError(null);
       setPublicSettings((prev) => mergePublicSettings(settingsData, prev));
-      setLoading(false);
+      setRetrying(false);
 
       const nodesResult = await nodesPromise;
       if (!isCurrent()) return;
@@ -155,50 +212,48 @@ export function useAdminData({ onSessionCleared }: { onSessionCleared: () => voi
       if (error instanceof AdminApiError && error.status === 401) return;
       const msg = getErrorMessage(
         error,
-        isEn ? "Failed to load admin settings" : "初始化后台数据失败",
+        isEn ? "Failed to load admin settings" : "初始化后台数据失败"
       );
       setLoadError(msg);
       toast.error(msg);
-      setLoading(false);
+      setRetrying(false);
     }
   }, [applySnapshot, isEn]);
 
+  const loadAll = useCallback(async () => {
+    setRetrying(true);
+    setLoadError(null);
+    await fetchInitialAdminState();
+  }, [fetchInitialAdminState]);
+
   useEffect(() => {
     if (!auth.authenticated) return;
-    const timer = window.setTimeout(() => {
-      void loadAll();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [auth.authenticated, loadAll]);
-
-  useEffect(() => {
-    const onOffline = () => setBrowserOffline(true);
-    const onOnline = () => setBrowserOffline(false);
-    window.addEventListener("offline", onOffline);
-    window.addEventListener("online", onOnline);
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        void fetchInitialAdminState();
+      }
+    });
     return () => {
-      window.removeEventListener("offline", onOffline);
-      window.removeEventListener("online", onOnline);
+      cancelled = true;
     };
-  }, []);
+  }, [auth.authenticated, fetchInitialAdminState]);
+
+  const socketDisconnected =
+    auth.authenticated &&
+    socket.status !== "open" &&
+    socket.status !== "connecting" &&
+    socket.status !== "idle";
+  const immediateDisconnectBanner = browserOffline || Boolean(socket.statusDetail.reconnectFailed);
 
   useEffect(() => {
-    if (
-      !auth.authenticated ||
-      socket.status === "open" ||
-      socket.status === "connecting" ||
-      socket.status === "idle"
-    ) {
-      const resetTimer = window.setTimeout(() => setShowDisconnectBanner(false), 0);
-      return () => window.clearTimeout(resetTimer);
-    }
-    if (browserOffline || socket.statusDetail.reconnectFailed) {
-      const immediateTimer = window.setTimeout(() => setShowDisconnectBanner(true), 0);
-      return () => window.clearTimeout(immediateTimer);
-    }
-    const timer = window.setTimeout(() => setShowDisconnectBanner(true), DISCONNECT_GRACE_MS);
-    return () => window.clearTimeout(timer);
-  }, [auth.authenticated, browserOffline, socket.status, socket.statusDetail.reconnectFailed]);
+    if (!socketDisconnected || immediateDisconnectBanner) return;
+    const timer = window.setTimeout(() => setGraceBannerReached(true), DISCONNECT_GRACE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setGraceBannerReached(false);
+    };
+  }, [socketDisconnected, immediateDisconnectBanner]);
 
   const refreshNodesAfterMutation = useCallback(
     async (label: string) => {
@@ -214,7 +269,7 @@ export function useAdminData({ onSessionCleared }: { onSessionCleared: () => voi
         toast.warning(`${label}: ${getErrorMessage(error, "node refresh failed")}`);
       }
     },
-    [applySnapshot],
+    [applySnapshot]
   );
 
   const updateSettings = useCallback(
@@ -238,7 +293,7 @@ export function useAdminData({ onSessionCleared }: { onSessionCleared: () => voi
         setSavingPage(null);
       }
     },
-    [isEn, refreshNodesAfterMutation],
+    [isEn, refreshNodesAfterMutation]
   );
 
   const handleExport = useCallback(async () => {
@@ -260,7 +315,7 @@ export function useAdminData({ onSessionCleared }: { onSessionCleared: () => voi
           setImportRecoveryNotice(
             channelsMessage || hasImportedSecretsRecovery(summary)
               ? { channelsMessage, summary }
-              : null,
+              : null
           );
         }
         void refreshNodesAfterMutation(isEn ? "Config imported" : "配置已导入");
@@ -269,7 +324,7 @@ export function useAdminData({ onSessionCleared }: { onSessionCleared: () => voi
         setSavingPage(null);
       }
     },
-    [isEn, refreshNodesAfterMutation],
+    [isEn, refreshNodesAfterMutation]
   );
 
   const handleRefreshNodes = useCallback(async () => {
@@ -288,37 +343,70 @@ export function useAdminData({ onSessionCleared }: { onSessionCleared: () => voi
   const handleSaveNode = useCallback(
     async (nodeID: string, payload: NodeProfilePayload) => {
       await saveNodeProfile(nodeID, payload);
+      const currentSnap = socketSnapshotRef.current;
+      if (currentSnap) {
+        applySnapshot({
+          ...currentSnap,
+          nodes: currentSnap.nodes.map((node) =>
+            resolveNodeId(node) === nodeID || node.server_id === nodeID
+              ? applyOptimisticNodePatch(node, payload)
+              : node
+          ),
+        });
+      }
       void refreshNodesAfterMutation(isEn ? "Node saved" : "节点配置已保存");
     },
-    [isEn, refreshNodesAfterMutation],
+    [applySnapshot, isEn, refreshNodesAfterMutation]
   );
 
   const handleDeleteNode = useCallback(
     async (nodeID: string): Promise<NodeDeleteResponse> => {
       const result = await deleteNodeProfile(nodeID);
+      const currentSnap = socketSnapshotRef.current;
+      if (currentSnap) {
+        applySnapshot({
+          ...currentSnap,
+          nodes: currentSnap.nodes.filter(
+            (node) => resolveNodeId(node) !== nodeID && node.server_id !== nodeID
+          ),
+        });
+      }
       void refreshNodesAfterMutation(isEn ? "Node deleted" : "节点已删除");
       if (result.history_error) toast.warning(result.history_error);
       return result;
     },
-    [isEn, refreshNodesAfterMutation],
+    [applySnapshot, isEn, refreshNodesAfterMutation]
   );
+
+  const dismissImportRecoveryNotice = useCallback(() => {
+    setImportRecoveryNotice(null);
+  }, []);
+
+  const socketPublicSettings = socket.snapshot?.settings;
+  const effectivePublicSettings = useMemo(
+    () => (socketPublicSettings ? { ...publicSettings, ...socketPublicSettings } : publicSettings),
+    [publicSettings, socketPublicSettings]
+  );
+
+  const loading = retrying || (auth.authenticated && settings === null && loadError === null);
+  const disconnectBannerVisible =
+    auth.authenticated &&
+    (browserOffline || (socketDisconnected && (immediateDisconnectBanner || graceBannerReached)));
 
   return {
     ...auth,
     ...systemUpdate,
     settings,
-    publicSettings: socket.snapshot?.settings
-      ? { ...publicSettings, ...socket.snapshot.settings }
-      : publicSettings,
-    nodes: auth.authenticated ? socket.nodes : [],
+    publicSettings: effectivePublicSettings,
+    nodes: auth.authenticated ? socket.nodes : EMPTY_ADMIN_NODES,
     nodesLoaded: auth.authenticated && (restNodesLoaded || socket.snapshot !== null),
     loading,
     loadError,
     refreshingNodes,
     savingPage,
     importRecoveryNotice,
-    dismissImportRecoveryNotice: () => setImportRecoveryNotice(null),
-    disconnectBannerVisible: auth.authenticated && (browserOffline || showDisconnectBanner),
+    dismissImportRecoveryNotice,
+    disconnectBannerVisible,
     socketStatus: socket.status,
     socketDetail: socket.statusDetail,
     reconnectSocket: socket.reconnect,

@@ -133,6 +133,21 @@ func BenchmarkMetricSeriesRaw20k(b *testing.B) {
 	}
 }
 
+func (m *metricSeries) valueAt(ts int64) *float64 {
+	if v, ok := m.valueAtFloat(ts); ok {
+		return &v
+	}
+	return nil
+}
+
+func cloneHistorySeriesValues(series *metricSeries, times []int64) []*float64 {
+	values := make([]*float64, len(times))
+	if series != nil && len(times) > 0 {
+		fillSeriesColumn(series, times, make([]float64, len(times)), values)
+	}
+	return values
+}
+
 func BenchmarkBuildResourceHistoryEntry7d(b *testing.B) {
 	const (
 		points  = 20160 // 7d @ 30s

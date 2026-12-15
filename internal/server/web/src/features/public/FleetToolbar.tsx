@@ -1,6 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Compass, LayoutGrid, Search, Table2, X } from "lucide-react";
-import { motion } from "motion/react";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -25,13 +24,9 @@ export interface FleetToolbarProps {
   searchInputRef: RefObject<HTMLInputElement | null>;
   viewMode: PublicViewMode;
   onViewModeChange: (nextMode: PublicViewMode) => void;
-  visibleCount: number;
-  groupTotalCount: number;
   hasActiveFilters: boolean;
   onResetFilters: () => void;
 }
-
-const SPRING_TRANSITION = { type: "spring", stiffness: 440, damping: 36 } as const;
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -107,7 +102,7 @@ export function FleetToolbar({
         {/* Left: Clean Group Tabs + Optional Inline Status Switch */}
         <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-4 overflow-x-auto">
           <div
-            role="tablist"
+            role="group"
             aria-label={locale === "en-US" ? "Server groups" : "节点分组"}
             className="flex shrink-0 items-center gap-5"
           >
@@ -117,14 +112,13 @@ export function FleetToolbar({
                 <button
                   key={tab.id}
                   type="button"
-                  role="tab"
-                  aria-selected={isSelected}
+                  aria-pressed={isSelected}
                   onClick={() => onSelectGroup(tab.id)}
                   className={cn(
-                    "relative inline-flex h-[44px] shrink-0 items-center gap-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                    "relative inline-flex h-[44px] shrink-0 items-center gap-1.5 text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                     isSelected
                       ? "font-medium text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
+                      : "text-muted-foreground hover:text-foreground"
                   )}
                 >
                   <span>{tab.label}</span>
@@ -132,10 +126,9 @@ export function FleetToolbar({
                     {tab.count}
                   </span>
                   {isSelected ? (
-                    <motion.span
-                      layoutId="public-group-underline"
-                      transition={SPRING_TRANSITION}
-                      className="absolute inset-x-0 bottom-0 h-[1.5px] bg-[#171717] dark:bg-[#ededed]"
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 bottom-0 h-[1.5px] bg-foreground"
                     />
                   ) : null}
                 </button>
@@ -147,7 +140,7 @@ export function FleetToolbar({
             <>
               <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border" />
               <div
-                role="radiogroup"
+                role="group"
                 aria-label={locale === "en-US" ? "Filter by status" : "按状态筛选"}
                 className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-muted/60 p-0.5"
               >
@@ -157,14 +150,13 @@ export function FleetToolbar({
                     <button
                       key={opt.key}
                       type="button"
-                      role="radio"
-                      aria-checked={active}
+                      aria-pressed={active}
                       onClick={() => onStatusFilterChange(opt.key)}
                       className={cn(
-                        "rounded-full px-2.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                        "rounded-full px-2.5 py-0.5 text-[11px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                         active
                           ? "bg-foreground font-medium text-background"
-                          : "text-muted-foreground hover:text-foreground",
+                          : "text-muted-foreground hover:text-foreground"
                       )}
                     >
                       {opt.label}
@@ -255,7 +247,7 @@ export function FleetToolbar({
           </div>
 
           <div
-            role="radiogroup"
+            role="group"
             aria-label={locale === "en-US" ? "Fleet view mode" : "视图切换"}
             className="inline-flex items-center rounded-[6px] bg-card p-0.5 shadow-[var(--geist-shadow-subtle-2)]"
           >
@@ -266,25 +258,17 @@ export function FleetToolbar({
                 <button
                   key={opt.key}
                   type="button"
-                  role="radio"
-                  aria-checked={active}
+                  aria-pressed={active}
                   onClick={() => onViewModeChange(opt.key)}
                   className={cn(
-                    "relative inline-flex h-6 items-center gap-1 rounded-[4px] px-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                    "relative inline-flex h-6 items-center gap-1 rounded-[4px] px-2 text-[11px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                     active
-                      ? "font-medium text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground",
+                      ? "bg-primary font-medium text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  {active ? (
-                    <motion.span
-                      layoutId="public-view-pill"
-                      transition={SPRING_TRANSITION}
-                      className="absolute inset-0 rounded-[4px] bg-primary"
-                    />
-                  ) : null}
-                  <Icon aria-hidden="true" className="relative z-10 size-3 shrink-0" />
-                  <span className="relative z-10 hidden sm:inline">{opt.label}</span>
+                  <Icon aria-hidden="true" className="size-3 shrink-0" />
+                  <span className="hidden sm:inline">{opt.label}</span>
                 </button>
               );
             })}
@@ -295,7 +279,7 @@ export function FleetToolbar({
       {/* Slim Sub-Tag / Region Children Row (only shown when active tab has nested children) */}
       {activeTab && activeTab.children.length > 0 ? (
         <div
-          role="tablist"
+          role="group"
           aria-label={
             activeTab.id === REGION_GROUP
               ? locale === "en-US"
@@ -309,18 +293,17 @@ export function FleetToolbar({
         >
           <button
             type="button"
-            role="tab"
-            aria-selected={!childValue}
+            aria-pressed={!childValue}
             onClick={() => onSelectGroup(activeTab.id)}
             className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+              "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
               !childValue
                 ? "bg-foreground font-medium text-background"
-                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
             )}
           >
             <span>{t("common.all")}</span>
-            <span className="font-mono text-[10px] opacity-75 tabular-nums">{activeTab.count}</span>
+            <span className="font-mono text-[10px] tabular-nums opacity-75">{activeTab.count}</span>
           </button>
           {activeTab.children.map((child) => {
             const isChildSelected = selectedGroup === child.id;
@@ -328,21 +311,20 @@ export function FleetToolbar({
               <button
                 key={child.id}
                 type="button"
-                role="tab"
-                aria-selected={isChildSelected}
+                aria-pressed={isChildSelected}
                 onClick={() => onSelectGroup(child.id)}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                   isChildSelected
                     ? "bg-foreground font-medium text-background"
-                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                 )}
               >
                 {child.code ? (
                   <span className="font-mono text-[10px] opacity-75">{child.code}</span>
                 ) : null}
                 <span>{child.label}</span>
-                <span className="font-mono text-[10px] opacity-75 tabular-nums">{child.count}</span>
+                <span className="font-mono text-[10px] tabular-nums opacity-75">{child.count}</span>
               </button>
             );
           })}

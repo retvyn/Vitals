@@ -9,14 +9,7 @@ import type {
 } from "./types-telemetry.ts";
 
 export type AdminPage =
-  | "dashboard"
-  | "servers"
-  | "groups"
-  | "probes"
-  | "settings"
-  | "alerts"
-  | "ai"
-  | "logs";
+  "dashboard" | "servers" | "groups" | "probes" | "settings" | "alerts" | "ai" | "logs";
 
 export interface ApiErrorPayload {
   error?: string;
@@ -113,13 +106,7 @@ export interface AISettings {
 }
 
 export type NotifyChannelType =
-  | "telegram"
-  | "feishu"
-  | "bark"
-  | "slack"
-  | "dingtalk"
-  | "wecom"
-  | "email";
+  "telegram" | "feishu" | "bark" | "slack" | "dingtalk" | "wecom" | "email";
 
 export interface ChannelTestResult {
   at: number;
@@ -415,6 +402,7 @@ export interface NodeProfilePayload {
   region?: string;
   hide_from_cr?: boolean;
   hide_from_all?: boolean;
+  hidden_disks?: string[];
   virtualization?: string;
   disk_type?: string;
   disk_check_interval_sec?: number;

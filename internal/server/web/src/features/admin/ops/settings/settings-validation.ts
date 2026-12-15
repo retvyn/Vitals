@@ -8,11 +8,7 @@ import {
   validatePublicSiteURLInput,
 } from "@/lib/validation";
 import { bi } from "../ops-shared";
-import {
-  parseListValue,
-  type AdminAuthDraft,
-  type BasicSettingsDraft,
-} from "./settings-model";
+import { parseListValue, type AdminAuthDraft, type BasicSettingsDraft } from "./settings-model";
 
 export type BasicErrorField =
   | "adminPath"
@@ -68,7 +64,10 @@ function parseStrictInt(raw: string): number | null {
   return Number.isSafeInteger(val) ? val : null;
 }
 
-export function isOAuthProviderReady(auth: AdminAuthDraft): boolean {
+export function isOAuthProviderReady(
+  auth: AdminAuthDraft,
+  settings?: SettingsView | null
+): boolean {
   const ghAllow =
     parseListValue(auth.githubAllowedLogins).length > 0 ||
     parseListValue(auth.githubAllowedEmails).length > 0 ||
@@ -77,11 +76,31 @@ export function isOAuthProviderReady(auth: AdminAuthDraft): boolean {
     parseListValue(auth.oidcAllowedSubjects).length > 0 ||
     parseListValue(auth.oidcAllowedEmails).length > 0 ||
     parseListValue(auth.oidcAllowedEmailDomains).length > 0;
-  const ghReady = auth.githubEnabled && Boolean(auth.githubClientID.trim()) && ghAllow;
+  const savedGhClientID = (settings?.admin_auth?.github?.client_id || "").trim();
+  const ghHasSecret =
+    Boolean(auth.githubClientSecret.trim()) ||
+    Boolean(
+      settings?.admin_auth?.github?.enabled &&
+      savedGhClientID &&
+      auth.githubClientID.trim() === savedGhClientID
+    );
+  const savedOidcClientID = (settings?.admin_auth?.oidc?.client_id || "").trim();
+  const savedOidcIssuer = (settings?.admin_auth?.oidc?.issuer_url || "").trim();
+  const oidcHasSecret =
+    Boolean(auth.oidcClientSecret.trim()) ||
+    Boolean(
+      settings?.admin_auth?.oidc?.enabled &&
+      savedOidcClientID &&
+      auth.oidcClientID.trim() === savedOidcClientID &&
+      auth.oidcIssuerURL.trim() === savedOidcIssuer
+    );
+  const ghReady =
+    auth.githubEnabled && Boolean(auth.githubClientID.trim()) && ghHasSecret && ghAllow;
   const oidcReady =
     auth.oidcEnabled &&
     isValidOIDCIssuerURL(auth.oidcIssuerURL.trim()) &&
     Boolean(auth.oidcClientID.trim()) &&
+    oidcHasSecret &&
     oidcAllow;
   return ghReady || oidcReady;
 }
@@ -96,19 +115,34 @@ export interface SettingsValidationFailure {
 export function validateBasicSettings(
   draft: BasicSettingsDraft,
   settings: SettingsView | null,
-  locale: Locale,
+  locale: Locale
 ): SettingsValidationFailure | null {
   const pathErr = validateAdminPathInput(draft.adminPath);
   if (pathErr) {
-    return { error: pathErr, section: "credentials", fieldErrors: { adminPath: pathErr }, firstField: "adminPath" };
+    return {
+      error: pathErr,
+      section: "credentials",
+      fieldErrors: { adminPath: pathErr },
+      firstField: "adminPath",
+    };
   }
   if (!draft.adminUser.trim()) {
     const error = bi(locale, "管理员账号不能为空。", "Admin username cannot be empty.");
-    return { error, section: "credentials", fieldErrors: { adminUser: error }, firstField: "adminUser" };
+    return {
+      error,
+      section: "credentials",
+      fieldErrors: { adminUser: error },
+      firstField: "adminUser",
+    };
   }
   if (draft.adminPass && draft.adminPass !== draft.adminPassConfirm) {
     const error = bi(locale, "两次输入的新密码不一致。", "Passwords do not match.");
-    return { error, section: "credentials", fieldErrors: { adminPassConfirm: error }, firstField: "adminPassConfirm" };
+    return {
+      error,
+      section: "credentials",
+      fieldErrors: { adminPassConfirm: error },
+      firstField: "adminPassConfirm",
+    };
   }
 
   const auth = draft.adminAuth;
@@ -123,30 +157,77 @@ export function validateBasicSettings(
 
   if (auth.githubEnabled) {
     if (!auth.githubClientID.trim()) {
-      const error = bi(locale, "启用 GitHub OAuth 时必须填写 Client ID。", "GitHub OAuth requires a Client ID.");
-      return { error, section: "security", fieldErrors: { githubClientID: error }, firstField: "githubClientID" };
+      const error = bi(
+        locale,
+        "启用 GitHub OAuth 时必须填写 Client ID。",
+        "GitHub OAuth requires a Client ID."
+      );
+      return {
+        error,
+        section: "security",
+        fieldErrors: { githubClientID: error },
+        firstField: "githubClientID",
+      };
     }
     const savedClientID = (settings?.admin_auth?.github?.client_id || "").trim();
     const secretRequired =
-      !savedClientID || !settings?.admin_auth?.github?.enabled || auth.githubClientID.trim() !== savedClientID;
+      !savedClientID ||
+      !settings?.admin_auth?.github?.enabled ||
+      auth.githubClientID.trim() !== savedClientID;
     if (secretRequired && !auth.githubClientSecret.trim()) {
-      const error = bi(locale, "启用 GitHub OAuth 时必须填写 Client Secret。", "GitHub OAuth requires a Client Secret.");
-      return { error, section: "security", fieldErrors: { githubClientSecret: error }, firstField: "githubClientSecret" };
+      const error = bi(
+        locale,
+        "启用 GitHub OAuth 时必须填写 Client Secret。",
+        "GitHub OAuth requires a Client Secret."
+      );
+      return {
+        error,
+        section: "security",
+        fieldErrors: { githubClientSecret: error },
+        firstField: "githubClientSecret",
+      };
     }
     if (!ghAllow) {
-      const error = bi(locale, "启用 GitHub OAuth 时至少填写一个允许的用户名、邮箱或邮箱域名。", "Add at least one allowed login, email, or domain for GitHub OAuth.");
-      return { error, section: "security", fieldErrors: { githubAllowlist: error }, firstField: "githubAllowlist" };
+      const error = bi(
+        locale,
+        "启用 GitHub OAuth 时至少填写一个允许的用户名、邮箱或邮箱域名。",
+        "Add at least one allowed login, email, or domain for GitHub OAuth."
+      );
+      return {
+        error,
+        section: "security",
+        fieldErrors: { githubAllowlist: error },
+        firstField: "githubAllowlist",
+      };
     }
   }
 
   if (auth.oidcEnabled) {
     if (!isValidOIDCIssuerURL(auth.oidcIssuerURL.trim())) {
-      const error = bi(locale, "Issuer URL 需为公网 https:// 地址（不含查询参数或锚点）。", "Issuer URL must be a public https:// URL without query or fragment.");
-      return { error, section: "security", fieldErrors: { oidcIssuerURL: error }, firstField: "oidcIssuerURL" };
+      const error = bi(
+        locale,
+        "Issuer URL 需为公网 https:// 地址（不含查询参数或锚点）。",
+        "Issuer URL must be a public https:// URL without query or fragment."
+      );
+      return {
+        error,
+        section: "security",
+        fieldErrors: { oidcIssuerURL: error },
+        firstField: "oidcIssuerURL",
+      };
     }
     if (!auth.oidcClientID.trim()) {
-      const error = bi(locale, "启用自定义 OIDC 时必须填写 Client ID。", "OIDC requires a Client ID.");
-      return { error, section: "security", fieldErrors: { oidcClientID: error }, firstField: "oidcClientID" };
+      const error = bi(
+        locale,
+        "启用自定义 OIDC 时必须填写 Client ID。",
+        "OIDC requires a Client ID."
+      );
+      return {
+        error,
+        section: "security",
+        fieldErrors: { oidcClientID: error },
+        firstField: "oidcClientID",
+      };
     }
     const savedIssuer = (settings?.admin_auth?.oidc?.issuer_url || "").trim();
     const savedClientID = (settings?.admin_auth?.oidc?.client_id || "").trim();
@@ -156,34 +237,83 @@ export function validateBasicSettings(
       auth.oidcClientID.trim() !== savedClientID ||
       auth.oidcIssuerURL.trim() !== savedIssuer;
     if (secretRequired && !auth.oidcClientSecret.trim()) {
-      const error = bi(locale, "启用自定义 OIDC 时必须填写 Client Secret。", "OIDC requires a Client Secret.");
-      return { error, section: "security", fieldErrors: { oidcClientSecret: error }, firstField: "oidcClientSecret" };
+      const error = bi(
+        locale,
+        "启用自定义 OIDC 时必须填写 Client Secret。",
+        "OIDC requires a Client Secret."
+      );
+      return {
+        error,
+        section: "security",
+        fieldErrors: { oidcClientSecret: error },
+        firstField: "oidcClientSecret",
+      };
     }
     if (!oidcAllow) {
-      const error = bi(locale, "启用自定义 OIDC 时至少填写一个允许的 Subject、邮箱或邮箱域名。", "Add at least one allowed subject, email, or domain for OIDC.");
-      return { error, section: "security", fieldErrors: { oidcAllowlist: error }, firstField: "oidcAllowlist" };
+      const error = bi(
+        locale,
+        "启用自定义 OIDC 时至少填写一个允许的 Subject、邮箱或邮箱域名。",
+        "Add at least one allowed subject, email, or domain for OIDC."
+      );
+      return {
+        error,
+        section: "security",
+        fieldErrors: { oidcAllowlist: error },
+        firstField: "oidcAllowlist",
+      };
     }
   }
 
   if (!auth.passwordLoginEnabled && !auth.githubEnabled && !auth.oidcEnabled) {
-    const error = bi(locale, "已关闭密码登录且未启用任何 OAuth / OIDC，请至少保留一种登录方式。", "At least one login method (password, GitHub OAuth, or OIDC) must remain enabled.");
+    const error = bi(
+      locale,
+      "已关闭密码登录且未启用任何 OAuth / OIDC，请至少保留一种登录方式。",
+      "At least one login method (password, GitHub OAuth, or OIDC) must remain enabled."
+    );
     return { error, section: "security", fieldErrors: {} };
   }
 
   const failLimit = parseStrictInt(draft.loginFailLimit);
   if (failLimit === null || failLimit < 0) {
-    const error = bi(locale, "最大失败次数需为大于或等于 0 的整数。", "Max failed attempts must be an integer >= 0.");
-    return { error, section: "security", fieldErrors: { loginFailLimit: error }, firstField: "loginFailLimit" };
+    const error = bi(
+      locale,
+      "最大失败次数需为大于或等于 0 的整数。",
+      "Max failed attempts must be an integer >= 0."
+    );
+    return {
+      error,
+      section: "security",
+      fieldErrors: { loginFailLimit: error },
+      firstField: "loginFailLimit",
+    };
   }
   const failWin = parseStrictInt(draft.loginFailWindow);
   if (failWin === null || failWin < 1 || failWin > MAX_LOGIN_DURATION_MINUTES) {
-    const error = bi(locale, "统计窗口需为 1 - 43200 分钟之间的整数。", "Window must be an integer between 1 and 43200 minutes.");
-    return { error, section: "security", fieldErrors: { loginFailWindow: error }, firstField: "loginFailWindow" };
+    const error = bi(
+      locale,
+      "统计窗口需为 1 - 43200 分钟之间的整数。",
+      "Window must be an integer between 1 and 43200 minutes."
+    );
+    return {
+      error,
+      section: "security",
+      fieldErrors: { loginFailWindow: error },
+      firstField: "loginFailWindow",
+    };
   }
   const lockMin = parseStrictInt(draft.loginLockMinutes);
   if (lockMin === null || lockMin < 1 || lockMin > MAX_LOGIN_DURATION_MINUTES) {
-    const error = bi(locale, "锁定时长需为 1 - 43200 分钟之间的整数。", "Lockout duration must be an integer between 1 and 43200 minutes.");
-    return { error, section: "security", fieldErrors: { loginLockMinutes: error }, firstField: "loginLockMinutes" };
+    const error = bi(
+      locale,
+      "锁定时长需为 1 - 43200 分钟之间的整数。",
+      "Lockout duration must be an integer between 1 and 43200 minutes."
+    );
+    return {
+      error,
+      section: "security",
+      fieldErrors: { loginLockMinutes: error },
+      firstField: "loginLockMinutes",
+    };
   }
 
   const savedSiteKey = (settings?.turnstile_site_key || "").trim();
@@ -191,18 +321,45 @@ export function validateBasicSettings(
   const nextSecretKey = draft.turnstileSecretKey.trim();
   if (nextSiteKey && !nextSecretKey && (!savedSiteKey || nextSiteKey !== savedSiteKey)) {
     const error = !savedSiteKey
-      ? bi(locale, "启用 Turnstile 时必须同时填写 Secret Key。", "Turnstile Secret Key is required when enabling Turnstile.")
-      : bi(locale, "更换 Site Key 时必须同时填写新的 Secret Key。", "Enter a new Secret Key when changing Turnstile Site Key.");
-    return { error, section: "security", fieldErrors: { turnstileSecretKey: error }, firstField: "turnstileSecretKey" };
+      ? bi(
+          locale,
+          "启用 Turnstile 时必须同时填写 Secret Key。",
+          "Turnstile Secret Key is required when enabling Turnstile."
+        )
+      : bi(
+          locale,
+          "更换 Site Key 时必须同时填写新的 Secret Key。",
+          "Enter a new Secret Key when changing Turnstile Site Key."
+        );
+    return {
+      error,
+      section: "security",
+      fieldErrors: { turnstileSecretKey: error },
+      firstField: "turnstileSecretKey",
+    };
   }
   if (!nextSiteKey && nextSecretKey) {
-    const error = bi(locale, "填写 Secret Key 时必须同时填写 Site Key。", "Turnstile Site Key is required when Secret Key is provided.");
-    return { error, section: "security", fieldErrors: { turnstileSiteKey: error }, firstField: "turnstileSiteKey" };
+    const error = bi(
+      locale,
+      "填写 Secret Key 时必须同时填写 Site Key。",
+      "Turnstile Site Key is required when Secret Key is provided."
+    );
+    return {
+      error,
+      section: "security",
+      fieldErrors: { turnstileSiteKey: error },
+      firstField: "turnstileSiteKey",
+    };
   }
 
   const endpointErr = validateAgentEndpointInput(draft.agentEndpoint);
   if (endpointErr) {
-    return { error: endpointErr, section: "agent", fieldErrors: { agentEndpoint: endpointErr }, firstField: "agentEndpoint" };
+    return {
+      error: endpointErr,
+      section: "agent",
+      fieldErrors: { agentEndpoint: endpointErr },
+      firstField: "agentEndpoint",
+    };
   }
 
   const siteErrors: BasicFieldErrors = {};

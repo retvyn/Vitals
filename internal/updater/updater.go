@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -70,6 +71,8 @@ type (
 )
 
 var (
+	ErrUpdateInProgress        = errors.New("更新任务正在执行中")
+	applyExecMu                sync.Mutex
 	resolveExecutablePathFn    = resolveExecutablePath
 	verifyBinaryFn             = verifyBinaryVersion
 	replacedExeMu              sync.Mutex
@@ -130,9 +133,9 @@ func resolveBuildMeta(compiled, envValue, fallback string) string {
 }
 func ResolveRuntimeVersion(c, env string) string { return resolveBuildMeta(c, env, "dev") }
 func ResolveRuntimeCommit(c, env string) string  { return resolveBuildMeta(c, env, "none") }
-func CanSelfUpdate() bool                        { return DetectDeployMode() == DeployModeBinary }
-func CanAgentSelfUpdate() bool                   { return CanSelfUpdate() || CanInContainerSelfUpdate() }
-func CanInContainerSelfUpdate() bool {
+func canSelfUpdate() bool                        { return DetectDeployMode() == DeployModeBinary }
+func CanAgentSelfUpdate() bool                   { return canSelfUpdate() || canInContainerSelfUpdate() }
+func canInContainerSelfUpdate() bool {
 	if runtime.GOOS == "windows" || DetectDeployMode() != DeployModeDocker {
 		return false
 	}
@@ -170,7 +173,7 @@ func DefaultUnsupportedUpdateMessage() string {
 	return ""
 }
 func DefaultAgentUnsupportedUpdateMessage() string {
-	if DetectDeployMode() == DeployModeDocker && !CanInContainerSelfUpdate() {
+	if DetectDeployMode() == DeployModeDocker && !canInContainerSelfUpdate() {
 		return "Docker Agent 容器内二进制目录不可写，请保持 /app 可写以启用容器内原地热更新"
 	}
 	return ""
@@ -194,7 +197,7 @@ func (c *Client) checkLatestGitHub(ctx context.Context) (ReleaseInfo, error) {
 	}
 	tag := strings.TrimSpace(rel.TagName)
 	latest := strings.TrimPrefix(tag, "v")
-	info := ReleaseInfo{CurrentVersion: c.CurrentVersion, LatestVersion: latest, Tag: tag, HTMLURL: strings.TrimSpace(rel.HTMLURL), PublishedAt: strings.TrimSpace(rel.PublishedAt), HasUpdate: HasVersionUpdate(c.CurrentVersion, latest), AssetName: AssetNameFor(c.Kind, c.GOOS, c.GOARCH), Assets: make([]ReleaseAsset, 0, len(rel.Assets))}
+	info := ReleaseInfo{CurrentVersion: c.CurrentVersion, LatestVersion: latest, Tag: tag, HTMLURL: strings.TrimSpace(rel.HTMLURL), PublishedAt: strings.TrimSpace(rel.PublishedAt), HasUpdate: HasVersionUpdate(c.CurrentVersion, latest), AssetName: assetNameFor(c.Kind, c.GOOS, c.GOARCH), Assets: make([]ReleaseAsset, 0, len(rel.Assets))}
 	for _, a := range rel.Assets {
 		info.Assets = append(info.Assets, ReleaseAsset{Name: a.Name, DownloadURL: a.BrowserDownloadURL, Size: a.Size})
 		if a.Name == info.AssetName {
@@ -218,7 +221,11 @@ func (c *Client) releaseAssetURLPair(tag, assetName string) releaseAssetPair {
 	}
 }
 func (c *Client) ApplyReleaseAsset(ctx context.Context, expectedVersion, downloadURL, checksumURL string) error {
-	if !CanSelfUpdate() && !(c.Kind == KindAgent && CanInContainerSelfUpdate()) {
+	if !applyExecMu.TryLock() {
+		return ErrUpdateInProgress
+	}
+	defer applyExecMu.Unlock()
+	if !canSelfUpdate() && !(c.Kind == KindAgent && canInContainerSelfUpdate()) {
 		return fmt.Errorf("当前平台暂不支持自更新")
 	}
 	expectedVersion, downloadURL, checksumURL = strings.TrimSpace(expectedVersion), strings.TrimSpace(downloadURL), strings.TrimSpace(checksumURL)
@@ -251,7 +258,7 @@ func (c *Client) ApplyReleaseAsset(ctx context.Context, expectedVersion, downloa
 		return fmt.Errorf("创建更新临时目录失败: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
-	assetName := AssetNameFor(c.Kind, c.GOOS, c.GOARCH)
+	assetName := assetNameFor(c.Kind, c.GOOS, c.GOARCH)
 	pair := c.releaseAssetURLPair(dlTag, assetName)
 	tmpBinary := filepath.Join(tmpDir, filepath.Base(exePath))
 	sum := sha256.New()
@@ -309,15 +316,23 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func smokeTestEnv() []string {
-	env := make([]string, 0, len(os.Environ()))
-	for _, e := range os.Environ() {
+func filteredExecEnv(extra ...string) []string {
+	raw := os.Environ()
+	env := make([]string, 0, len(raw)+len(extra))
+	for _, e := range raw {
 		k, _, ok := strings.Cut(e, "=")
-		if !ok || (k != containerVersionEnvKey && k != containerCommitEnvKey && !strings.HasPrefix(k, "VITALS_WINDOWS_RESTART_")) {
+		if !ok || (!strings.EqualFold(k, containerVersionEnvKey) && !strings.EqualFold(k, containerCommitEnvKey) && !strings.HasPrefix(strings.ToUpper(k), "VITALS_WINDOWS_RESTART_")) {
 			env = append(env, e)
 		}
 	}
-	return env
+	return append(env, extra...)
+}
+
+func targetExecutableForRestart() (string, error) {
+	if exePath := rememberedReplacedExecutablePath(); exePath != "" {
+		return exePath, nil
+	}
+	return resolveExecutablePathFn()
 }
 
 func parseBinaryVersionFromOutput(output string) (string, bool) {
@@ -341,7 +356,7 @@ func verifyBinaryVersion(ctx context.Context, path, expectedVersion string) erro
 	smokeCtx, cancel := context.WithTimeout(ctx, binarySmokeTestTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(smokeCtx, path, "-version")
-	cmd.Env = smokeTestEnv()
+	cmd.Env = filteredExecEnv()
 	out := &boundedBuffer{max: maxSmokeOutputBytes}
 	cmd.Stdout = out
 	cmd.Stderr = out
@@ -356,7 +371,11 @@ func verifyBinaryVersion(ctx context.Context, path, expectedVersion string) erro
 		return fmt.Errorf("新二进制预检失败: -version 输出为空")
 	}
 	if expected := strings.TrimSpace(expectedVersion); expected != "" && ValidReleaseVersion(expected) {
-		if gotVer, ok := parseBinaryVersionFromOutput(output); ok && !VersionsEqual(gotVer, expected) {
+		gotVer, ok := parseBinaryVersionFromOutput(output)
+		if !ok {
+			return fmt.Errorf("新二进制预检失败: 无法从 -version 输出解析版本号 (%q)", output)
+		}
+		if !VersionsEqual(gotVer, expected) {
 			return fmt.Errorf("新二进制预检版本不匹配: 实际 %s, 期望 %s", gotVer, expected)
 		}
 	}
@@ -367,7 +386,7 @@ func (c *Client) ValidateReleaseAssetURLs(expectedVersion, downloadURL, checksum
 	return err
 }
 func (c *Client) validateReleaseAssetURLs(expectedVersion, downloadURL, checksumURL string) (string, error) {
-	dlTag, err := c.parseReleaseAssetTag(downloadURL, AssetNameFor(c.Kind, c.GOOS, c.GOARCH))
+	dlTag, err := c.parseReleaseAssetTag(downloadURL, assetNameFor(c.Kind, c.GOOS, c.GOARCH))
 	if err != nil {
 		return "", fmt.Errorf("拒绝更新下载地址: %w", err)
 	}
@@ -570,7 +589,7 @@ func resolveExecutablePath() (string, error) {
 		return filepath.EvalSymlinks(exePath)
 	}
 }
-func AssetNameFor(kind Kind, goos, goarch string) string {
+func assetNameFor(kind Kind, goos, goarch string) string {
 	goos, goarch = strings.ToLower(cmp.Or(strings.TrimSpace(goos), runtime.GOOS)), strings.ToLower(cmp.Or(strings.TrimSpace(goarch), runtime.GOARCH))
 	if goarch == "arm" {
 		goarch = "armv7"

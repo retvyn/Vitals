@@ -1,9 +1,23 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import {
+  createTable,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+} from "@tanstack/react-table";
+import {
+  buildPaginationResetToken,
+  clampPaginationState,
+  computeMaxPageIndex,
+  resolveDataTablePaginationOptions,
+} from "../src/components/shared/data-table-pagination.ts";
 import {
   MBPS_TO_BYTES_PER_SEC,
   alertInputToThreshold,
@@ -20,6 +34,7 @@ import {
 } from "../src/lib/agent-install.ts";
 import {
   VITALS_GITHUB_URL,
+  normalizePublicIconURL,
   resolvePublicHomeSubtitle,
   resolvePublicHomeTitle,
 } from "../src/lib/format.ts";
@@ -30,9 +45,21 @@ import {
   clipLatencySpikes,
   interpolateLatencyGaps,
   mergeProbeHistoryWithLive,
+  toProbeSeriesKey,
 } from "../src/lib/latency.ts";
 import { resolvePublicMonitorURL } from "../src/lib/api-core.ts";
 import { resolveNodeGeo } from "../src/components/canvas/geo-data.ts";
+import {
+  computeOscPointFrac,
+  findNearestOscPointIndex,
+} from "../src/components/canvas/oscilloscope-renderer.ts";
+import {
+  filterNodesBySearch,
+  isDiskHiddenByList,
+  isSensitivePublicDiskModel,
+  normalizeHiddenDisks,
+  toggleHiddenDisk,
+} from "../src/lib/node-helpers.ts";
 import {
   buildChannelPayload,
   makeChannelDraft,
@@ -303,6 +330,7 @@ test("mergeNodeDelta and agent install command builders behave safely", () => {
   assert.doesNotMatch(unixCmd, /--mirror/);
   assert.match(unixCmd, /'tok'\\''123'/);
   const winCmd = buildAgentWindowsInstallCommand("https://m.example.com", "tok'123", "n1");
+  assert.match(winCmd, /if \(\[Net\.ServicePointManager\]::SecurityProtocol -ne 0\)/);
   assert.match(winCmd, /raw\.githubusercontent\.com\/retvyn\/Vitals\/main\/scripts\/one-click\.ps1/);
   assert.doesNotMatch(winCmd, /-Mirror/);
   assert.match(winCmd, /-AgentToken 'tok''123'/);
@@ -609,4 +637,606 @@ test("v0.0.3: public URL fallback priority, IPv6 URL normalization, and CN -> CH
   });
   assert.equal(geo.iso, "CN");
   assert.equal(geo.city, "China");
+});
+
+test("DataTable pagination stays on page 2 across live telemetry updates and clamps/resets safely", async () => {
+  const makeNodes = (count, cpuBase = 10) =>
+    Array.from({ length: count }, (_, idx) => ({
+      id: `node-${idx}`,
+      cpu: cpuBase + idx,
+    }));
+
+  const columns = [
+    { id: "id", accessorKey: "id" },
+    { id: "cpu", accessorKey: "cpu" },
+  ];
+
+  let pagination = { pageIndex: 0, pageSize: 20 };
+  const updatePagination = (updater) => {
+    pagination = typeof updater === "function" ? updater(pagination) : updater;
+    table.setOptions((prev) => ({
+      ...prev,
+      state: {
+        ...prev.state,
+        pagination,
+      },
+    }));
+  };
+
+  const table = createTable({
+    data: makeNodes(25, 10),
+    columns,
+    getRowId: (row) => row.id,
+    ...resolveDataTablePaginationOptions(true),
+    state: {
+      pagination,
+    },
+    onStateChange: () => {},
+    onPaginationChange: updatePagination,
+    renderFallbackValue: null,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
+  // Initial mount reads row model and registers TanStack Table's internal reset hook.
+  assert.equal(table.getRowModel().rows.length, 20);
+  await Promise.resolve();
+
+  // Navigate to page 2 (nodes 20..24).
+  table.nextPage();
+  assert.equal(pagination.pageIndex, 1);
+  assert.deepEqual(
+    table.getRowModel().rows.map((r) => r.id),
+    ["node-20", "node-21", "node-22", "node-23", "node-24"],
+  );
+
+  // Simulate multiple live WebSocket node_delta frames producing fresh data array references.
+  for (let tick = 1; tick <= 5; tick += 1) {
+    table.setOptions((prev) => ({
+      ...prev,
+      data: makeNodes(25, 10 + tick),
+    }));
+    const pageRows = table.getRowModel().rows;
+    await Promise.resolve();
+    assert.equal(pagination.pageIndex, 1, `pageIndex should stay on page 2 after live tick ${tick}`);
+    assert.deepEqual(
+      pageRows.map((r) => r.id),
+      ["node-20", "node-21", "node-22", "node-23", "node-24"],
+    );
+  }
+
+  // Verify pagination reset token stays stable without filter/sort changes and changes on any reset input.
+  const baseToken = buildPaginationResetToken({
+    enablePagination: true,
+    pageSize: 20,
+    globalFilter: "",
+    sorting: [],
+    paginationResetKey: "all\0__all__\0",
+  });
+  assert.equal(
+    buildPaginationResetToken({
+      enablePagination: true,
+      pageSize: 20,
+      globalFilter: "",
+      sorting: [],
+      paginationResetKey: "all\0__all__\0",
+    }),
+    baseToken,
+  );
+  assert.notEqual(
+    buildPaginationResetToken({
+      enablePagination: true,
+      pageSize: 20,
+      globalFilter: "",
+      sorting: [],
+      paginationResetKey: "offline\0__all__\0",
+    }),
+    baseToken,
+  );
+  assert.notEqual(
+    buildPaginationResetToken({
+      enablePagination: true,
+      pageSize: 20,
+      globalFilter: "hk",
+      sorting: [],
+      paginationResetKey: "all\0__all__\0",
+    }),
+    baseToken,
+  );
+  assert.notEqual(
+    buildPaginationResetToken({
+      enablePagination: true,
+      pageSize: 20,
+      globalFilter: "",
+      sorting: [{ id: "cpu", desc: true }],
+      paginationResetKey: "all\0__all__\0",
+    }),
+    baseToken,
+  );
+  assert.notEqual(
+    buildPaginationResetToken({
+      enablePagination: true,
+      pageSize: 50,
+      globalFilter: "",
+      sorting: [],
+      paginationResetKey: "all\0__all__\0",
+    }),
+    baseToken,
+  );
+  assert.notEqual(
+    buildPaginationResetToken({
+      enablePagination: false,
+      pageSize: 20,
+      globalFilter: "",
+      sorting: [],
+      paginationResetKey: "all\0__all__\0",
+    }),
+    baseToken,
+  );
+
+  // Verify out-of-bounds clamping preserves object identity when valid and clamps when rows shrink.
+  assert.equal(computeMaxPageIndex(25, 20), 1);
+  assert.equal(computeMaxPageIndex(20, 20), 0);
+  assert.equal(computeMaxPageIndex(0, 20), 0);
+
+  const page2State = { pageIndex: 1, pageSize: 20 };
+  assert.equal(clampPaginationState(page2State, 25, 20), page2State);
+  assert.deepEqual(clampPaginationState(page2State, 20, 20), { pageIndex: 0, pageSize: 20 });
+  assert.deepEqual(clampPaginationState(page2State, 0, 20), { pageIndex: 0, pageSize: 20 });
+
+  // Verify disabling pagination dynamically on the same table instance does not truncate rows to 10.
+  pagination = { pageIndex: 0, pageSize: 20 };
+  table.setOptions((prev) => ({
+    ...prev,
+    data: makeNodes(15, 30),
+    ...resolveDataTablePaginationOptions(false),
+    state: {
+      ...prev.state,
+      pagination,
+    },
+  }));
+  assert.equal(table.getRowModel().rows.length, 15);
+});
+
+test("public NodeCompactTable disables pagination and shows all nodes directly", () => {
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const tableSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/public/NodeCompactTable.tsx"),
+    "utf8",
+  );
+  assert.match(tableSrc, /enablePagination=\{false\}/);
+  assert.doesNotMatch(tableSrc, /\bpageSize=\{25\}/);
+  assert.deepEqual(resolveDataTablePaginationOptions(false), {
+    manualPagination: true,
+    autoResetPageIndex: false,
+  });
+
+  const allNodes = Array.from({ length: 65 }, (_, i) => ({
+    id: `pub-${String(i + 1).padStart(2, "0")}`,
+  }));
+  const table = createTable({
+    data: allNodes,
+    columns: [{ accessorKey: "id", header: "ID" }],
+    state: { pagination: { pageIndex: 0, pageSize: 20 } },
+    onStateChange: () => {},
+    renderFallbackValue: null,
+    getCoreRowModel: getCoreRowModel(),
+    ...resolveDataTablePaginationOptions(false),
+  });
+  assert.equal(table.getRowModel().rows.length, 65);
+});
+
+test("oscilloscope protects against probe named 'time' and maps uneven timestamps proportionally", () => {
+  const chart = buildProbeChartSeries({
+    time: {
+      times: [1000, 1060, 2000],
+      latency: [12.5, 14.0, 20.0],
+      loss: [0, 0, 0],
+      last_at: 2000,
+      min_interval_sec: 60,
+    },
+  });
+  assert.equal(chart.series.length, 1);
+  assert.equal(chart.series[0].label, "time");
+  assert.equal(chart.series[0].key, toProbeSeriesKey("time"));
+  assert.equal(chart.points[0].time, 1000);
+  assert.equal(chart.points[1].time, 1060);
+  assert.equal(chart.points[2].time, 2000);
+  assert.equal(chart.points[0][chart.series[0].key], 12.5);
+
+  // Middle point at t=1060 sits at 6% of [1000, 2000], not 50%.
+  assert.ok(Math.abs(computeOscPointFrac(chart.points, 1) - 0.06) < 1e-6);
+  assert.equal(findNearestOscPointIndex(chart.points, 0.05), 1);
+  assert.equal(findNearestOscPointIndex(chart.points, 0.8), 2);
+});
+
+test("filterNodesBySearch indexes public_ipv6, legacy group, and tags", () => {
+  const nodes = [
+    {
+      status: "online",
+      alias: "Edge Alpha",
+      group: "LegacyGroup",
+      tags: ["EdgeTag"],
+      stats: {
+        node_id: "n-v6",
+        hostname: "alpha.internal",
+        public_ipv6: "2001:db8:abcd::42",
+      },
+    },
+  ];
+  assert.equal(filterNodesBySearch(nodes, "2001:db8:abcd::42").length, 1);
+  assert.equal(filterNodesBySearch(nodes, "2001:db8:abcd::42", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "legacygroup").length, 1);
+  assert.equal(filterNodesBySearch(nodes, "edgetag").length, 1);
+  assert.equal(filterNodesBySearch(nodes, "nonexistent").length, 0);
+  assert.equal(normalizePublicIconURL("https://cdn.example.com/icon.svg"), "https://cdn.example.com/icon.svg");
+  assert.equal(normalizePublicIconURL("/assets/icon.svg"), "/assets/icon.svg");
+  assert.equal(normalizePublicIconURL("assets/logo.png"), "assets/logo.png");
+  assert.equal(normalizePublicIconURL("http:evil.com"), "");
+  assert.equal(normalizePublicIconURL("http://[bad"), "");
+  assert.equal(normalizePublicIconURL("javascript:alert(1)"), "");
+  assert.equal(normalizePublicIconURL("//evil.example.com/icon.svg"), "");
+  assert.equal(resolvePublicMonitorURL({ public_url: "assets/logo.png" }), "/");
+  assert.equal(resolvePublicMonitorURL({ public_url: "http:evil.com" }), "/");
+  assert.equal(resolvePublicMonitorURL({ public_url: "http://[bad" }), "/");
+});
+
+test("public storage search redacts mountpoints, devices, and path-like disk names; hidden_disks helpers normalize and expand wildcards", () => {
+  const nodes = [
+    {
+      status: "online",
+      alias: "NAS Host",
+      stats: {
+        node_id: "n-nas",
+        hostname: "nas.internal",
+        disk: [
+          {
+            device: "/dev/mapper/vg-secret",
+            mountpoint: "/mnt/secret-nas",
+            fstype: "zfs",
+            total: 1000,
+            used: 400,
+          },
+        ],
+        disk_details: [
+          { name: "nvme0n1", model: "Samsung 990 Pro", type: "NVMe" },
+          { name: "/mnt/private-share", model: "10.0.0.10:/volume1/media", type: "Network" },
+          { name: "/mnt/s3", model: "rclone-s3:prod-backups", type: "Cloud" },
+          { name: "Z:", model: "\\\\10.0.0.10\\private · Vault · NTFS", type: "Network" },
+          { name: "dav", model: "https://dav.internal/secret", type: "FUSE" },
+          { name: "Y:", model: "Synology Vault", type: "Network" },
+        ],
+      },
+    },
+  ];
+
+  // Admin search (includePublicIPs=true default) still indexes mountpoints/devices/paths/remote models.
+  assert.equal(filterNodesBySearch(nodes, "/mnt/secret-nas").length, 1);
+  assert.equal(filterNodesBySearch(nodes, "vg-secret").length, 1);
+  assert.equal(filterNodesBySearch(nodes, "zfs").length, 1);
+  assert.equal(filterNodesBySearch(nodes, "/mnt/private-share").length, 1);
+  assert.equal(filterNodesBySearch(nodes, "volume1/media").length, 1);
+  assert.equal(filterNodesBySearch(nodes, "prod-backups").length, 1);
+
+  // Public search (includePublicIPs=false) excludes mountpoints, devices, fstypes, path-like names, and remote models.
+  assert.equal(filterNodesBySearch(nodes, "/mnt/secret-nas", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "vg-secret", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "zfs", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "/mnt/private-share", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "z:", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "volume1/media", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "prod-backups", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "10.0.0.10", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "dav.internal", { includePublicIPs: false }).length, 0);
+
+  // Public search still matches safe disk names, clean models, and types.
+  assert.equal(filterNodesBySearch(nodes, "nvme0n1", { includePublicIPs: false }).length, 1);
+  assert.equal(filterNodesBySearch(nodes, "Samsung 990", { includePublicIPs: false }).length, 1);
+  assert.equal(filterNodesBySearch(nodes, "Synology Vault", { includePublicIPs: false }).length, 1);
+  assert.equal(filterNodesBySearch(nodes, "NVMe", { includePublicIPs: false }).length, 1);
+
+  // isSensitivePublicDiskModel catches remote/path-like models while preserving clean hardware/volume labels.
+  assert.equal(isSensitivePublicDiskModel("10.0.0.10:/volume1/media", "/mnt/media", "Network"), true);
+  assert.equal(isSensitivePublicDiskModel("rclone-s3:prod-backups", "/mnt/s3", "Cloud"), true);
+  assert.equal(isSensitivePublicDiskModel("\\\\10.0.0.10\\private · Vault · NTFS", "Z:", "Network"), true);
+  assert.equal(isSensitivePublicDiskModel("https://dav.internal/secret", "dav", "FUSE"), true);
+  assert.equal(isSensitivePublicDiskModel("//nas/share", "nas", "HDD"), true);
+  assert.equal(isSensitivePublicDiskModel("/dev/mapper/vg0", "dm-0", "SSD"), true);
+  assert.equal(isSensitivePublicDiskModel("Samsung 990 PRO", "nvme0n1", "NVMe"), false);
+  assert.equal(isSensitivePublicDiskModel("Synology Vault", "Z:", "Network"), false);
+  assert.equal(isSensitivePublicDiskModel("OpenList · NTFS", "Z:", "Network"), false);
+  assert.equal(isSensitivePublicDiskModel("WD Red (SATA 6Gb/s)", "sda", "HDD"), false);
+
+  // normalizeHiddenDisks trims, dedups, sorts deterministically, and caps at 128.
+  assert.deepEqual(normalizeHiddenDisks([" sda ", "", "nvme0n1", "sda", "  "]), ["nvme0n1", "sda"]);
+  const oversized = Array.from({ length: 150 }, (_, i) => `disk-${String(i).padStart(3, "0")}`);
+  assert.equal(normalizeHiddenDisks(oversized).length, 128);
+
+  // isDiskHiddenByList matches backend canonicalDiskMatchKey (wildcard, Windows drive/subpath, UNC, Unix path.Clean).
+  assert.equal(isDiskHiddenByList("nvme0n1", ["*"]), true);
+  assert.equal(isDiskHiddenByList("Z:", ["z:\\"]), true);
+  assert.equal(isDiskHiddenByList("C:\\mount\\", ["c:/mount"]), true);
+  assert.equal(isDiskHiddenByList("c:/a/./b/../mount/", ["C:\\A\\Mount\\"]), true);
+  assert.equal(isDiskHiddenByList("\\\\NAS\\share\\", ["\\\\nas\\share"]), true);
+  assert.equal(isDiskHiddenByList("/mnt/./nas/", ["/mnt/nas"]), true);
+  assert.equal(isDiskHiddenByList("/mnt/a/../nas", ["/mnt/nas/"]), true);
+  assert.equal(isDiskHiddenByList("nvme0n1", ["sda"]), false);
+
+  // toggleHiddenDisk expands "*" to all OTHER disks and removes canonical matches cleanly.
+  assert.deepEqual(toggleHiddenDisk(["*"], "sda", false, ["nvme0n1", "sda", "sdb"]), [
+    "nvme0n1",
+    "sdb",
+  ]);
+  assert.deepEqual(toggleHiddenDisk(["*"], "nvme0n1", false, ["nvme0n1"]), []);
+  assert.deepEqual(toggleHiddenDisk(["z:"], "Z:\\", false, ["Z:\\", "C:\\"]), []);
+  assert.deepEqual(toggleHiddenDisk(["c:/mount"], "C:\\mount\\", false, ["C:\\mount\\"]), []);
+  assert.deepEqual(toggleHiddenDisk(["\\\\nas\\share"], "\\\\NAS\\share\\", false, ["\\\\NAS\\share\\"]), []);
+  assert.deepEqual(toggleHiddenDisk(["/mnt/./nas/"], "/mnt/nas", false, ["/mnt/nas"]), []);
+  assert.deepEqual(toggleHiddenDisk(["nvme0n1"], "sda", true, ["nvme0n1", "sda"]), [
+    "nvme0n1",
+    "sda",
+  ]);
+
+  // Verify public storage component removes mounted partitions and admin form wires hidden_disks.
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const storageSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/public/NodeStorageGpu.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(storageSrc, /public\.drawer\.partitions/);
+  assert.doesNotMatch(storageSrc, /\bmountpoint\b/);
+  assert.doesNotMatch(storageSrc, /\bfstype\b/);
+  const formSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/fleet/servers/node-form-utils.ts"),
+    "utf8",
+  );
+  assert.match(formSrc, /hiddenDisks:\s*normalizeHiddenDisks\(node\.hidden_disks\)/);
+  assert.match(formSrc, /hidden_disks:\s*normalizeHiddenDisks\(form\.hiddenDisks\)/);
+});
+
+test("one-click.sh parses top-level JSON fields, validates URLs, and round-trips special characters", () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const scriptPath = path.join(repoRoot, "scripts/one-click.sh");
+  const multiJson = JSON.stringify(
+    {
+      body: 'Release notes with "tag_name": "v0.0.1"',
+      assets: [{ name: "bin", tag_name: "v0.0.2" }],
+      tag_name: "v1.4.2",
+      error: 'bad "quote" \\ / & ok',
+    },
+    null,
+    2,
+  ).replace("&", "\\u0026");
+  const confVal = 'a&b\\c"d$e`f';
+  const out = execFileSync(
+    "bash",
+    [
+      "-c",
+      `
+set -euo pipefail
+source "$1"
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+
+printf '{"agent_token":"node-tok-42"}' > "$tmp"
+[[ "$(read_json_string_field "$tmp" agent_token)" == "node-tok-42" ]]
+
+printf '%s\n' "$TEST_MULTI_JSON" > "$tmp"
+[[ "$(read_json_string_field "$tmp" tag_name)" == "v1.4.2" ]]
+[[ "$(read_json_string_field "$tmp" error)" == "$TEST_WANT_ERR" ]]
+
+[[ "$(normalize_server_url "  https://demo.demo.com/vitals/  ")" == "https://demo.demo.com/vitals" ]]
+[[ "$(normalize_server_url "http://2001:db8::1:25012")" == "http://[2001:db8::1]:25012" ]]
+validate_server_url "https://demo.demo.com"
+validate_server_url "https://demo.demo.com/vitals"
+if (validate_server_url "demo.demo.com:25012" 2>/dev/null); then exit 1; fi
+if (validate_server_url "https://demo.demo.com?a=1" 2>/dev/null); then exit 1; fi
+if (validate_server_url "https://user:pass@demo.demo.com" 2>/dev/null); then exit 1; fi
+
+OS="linux"
+write_conf "$tmp" "VAL=$TEST_CONF_VAL"
+[[ "$(read_conf "$tmp" VAL)" == "$TEST_CONF_VAL" ]]
+[[ "$(xml_escape "$TEST_XML_IN")" == "a&amp;b&lt;c&gt;&quot;d&apos;e" ]]
+echo "OK"
+      `,
+      "_",
+      scriptPath,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        VITALS_ONE_CLICK_SOURCE_ONLY: "1",
+        TEST_MULTI_JSON: multiJson,
+        TEST_WANT_ERR: 'bad "quote" \\ / & ok',
+        TEST_CONF_VAL: confVal,
+        TEST_XML_IN: `a&b<c>"d'e`,
+      },
+    },
+  );
+  assert.equal(out.trim(), "OK");
+});
+
+test("one-click.ps1 is pure ASCII, delimiter-balanced, and implements 3-tier TLS registration without bypassing cert trust", () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const ps1Path = path.join(repoRoot, "scripts/one-click.ps1");
+  const rawBytes = fs.readFileSync(ps1Path);
+  for (let i = 0; i < rawBytes.length; i += 1) {
+    assert.ok(rawBytes[i] <= 127, `non-ASCII byte 0x${rawBytes[i].toString(16)} at offset ${i}`);
+  }
+  const src = rawBytes.toString("ascii");
+
+  // Preserves SystemDefault (0) on startup and retries SystemDefault / Tls12|Tls13 on SecureChannelFailure.
+  assert.match(src, /if \(\[int\]\[Net\.ServicePointManager\]::SecurityProtocol -ne 0\)/);
+  assert.match(src, /SecureChannelFailure/);
+  assert.match(src, /TrustFailure/);
+  assert.match(src, /Get-Command curl\.exe/);
+  assert.match(src, /Resolve-NodeTokenViaAgentBinary/);
+  assert.match(src, /-register -server-url/);
+
+  // Must never bypass TLS certificate validation.
+  assert.doesNotMatch(src, /ServerCertificateValidationCallback/);
+  assert.doesNotMatch(src, /\bcurl\.exe\b[^\n]*\s(?:-k|--insecure)\b/);
+
+  // Verify balanced braces/parens/brackets outside comments and single/double-quoted strings.
+  const stack = [];
+  const pairs = { "{": "}", "(": ")", "[": "]" };
+  const closers = new Set(["}", ")", "]"]);
+  let mode = "code"; // "code" | "single" | "double" | "comment"
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    const next = src[i + 1] || "";
+    if (mode === "comment") {
+      if (ch === "\n") mode = "code";
+      continue;
+    }
+    if (mode === "single") {
+      if (ch === "'" && next === "'") {
+        i += 1;
+      } else if (ch === "'") {
+        mode = "code";
+      }
+      continue;
+    }
+    if (mode === "double") {
+      if (ch === "`") {
+        i += 1;
+      } else if (ch === '"') {
+        mode = "code";
+      }
+      continue;
+    }
+    if (ch === "#") {
+      mode = "comment";
+      continue;
+    }
+    if (ch === "'") {
+      mode = "single";
+      continue;
+    }
+    if (ch === '"') {
+      mode = "double";
+      continue;
+    }
+    if (ch in pairs) {
+      stack.push(pairs[ch]);
+    } else if (closers.has(ch)) {
+      const want = stack.pop();
+      assert.equal(ch, want, `unmatched delimiter '${ch}' at index ${i}`);
+    }
+  }
+  assert.equal(mode, "code", `unterminated string/comment mode=${mode}`);
+  assert.deepEqual(stack, [], `unclosed delimiters in one-click.ps1: ${stack.join(", ")}`);
+});
+
+test("every i18n key in zh-CN.ts and en-US.ts is referenced in src/", () => {
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const srcRoot = path.join(webRoot, "src");
+  const i18nDir = path.join(srcRoot, "lib", "i18n");
+
+  const sourceFiles = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (fullPath === i18nDir) continue;
+        walk(fullPath);
+      } else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
+        sourceFiles.push(fullPath);
+      }
+    }
+  };
+  walk(srcRoot);
+
+  const combinedSrc = sourceFiles.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+  const unusedKeys = Object.keys(zhCN).filter(
+    (key) => !combinedSrc.includes(`"${key}"`) && !combinedSrc.includes(`'${key}'`),
+  );
+  assert.deepEqual(unusedKeys, [], `unused i18n keys found: ${unusedKeys.join(", ")}`);
+  assert.deepEqual(Object.keys(enUS).sort(), Object.keys(zhCN).sort());
+});
+
+test("every export in src/lib and src/components (excluding wire types) is referenced by a consumer", () => {
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const srcRoot = path.join(webRoot, "src");
+  const testRoot = path.join(webRoot, "tests");
+
+  const walk = (dir, exts, out = []) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath, exts, out);
+      } else if (exts.some((ext) => entry.name.endsWith(ext))) {
+        out.push(fullPath);
+      }
+    }
+    return out;
+  };
+
+  const allFiles = [
+    ...walk(srcRoot, [".ts", ".tsx"]),
+    ...walk(testRoot, [".mjs", ".ts", ".tsx"]),
+  ];
+  const rawContents = new Map(allFiles.map((file) => [file, fs.readFileSync(file, "utf8")]));
+  const stripCommentsAndImports = (src) =>
+    src
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "")
+      .replace(/^\s*export\s+(?:type\s+)?\{[^}]*\}(?:\s*from\s*["'][^"']+["'])?;?/gm, "")
+      .replace(/^\s*import\s+(?:type\s+)?\{[^}]*\}\s*from\s*["'][^"']+["'];?/gm, "");
+  const bodyContents = new Map(
+    allFiles.map((file) => [file, stripCommentsAndImports(rawContents.get(file))]),
+  );
+
+  const extractExports = (src) => {
+    const names = new Set();
+    const clean = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    for (const m of clean.matchAll(
+      /^\s*export\s+(?:declare\s+)?(?:async\s+)?(?:function|const|let|var|class|type|interface|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)/gm,
+    )) {
+      names.add(m[1]);
+    }
+    for (const m of clean.matchAll(
+      /^\s*export\s+(?:type\s+)?\{([^}]*)\}(?:\s*from\s*["'][^"']+["'])?/gm,
+    )) {
+      for (const part of m[1].split(",")) {
+        const cleaned = part.trim().replace(/^type\s+/, "");
+        if (!cleaned) continue;
+        const asMatch = cleaned.match(
+          /^[A-Za-z_$][A-Za-z0-9_$]*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/,
+        );
+        names.add(asMatch ? asMatch[1] : cleaned);
+      }
+    }
+    return [...names];
+  };
+
+  const wireTypesPattern = /\/src\/lib\/types(?:-(?:admin|telemetry))?\.ts$/;
+  const targetFiles = [
+    ...walk(path.join(srcRoot, "lib"), [".ts", ".tsx"]),
+    ...walk(path.join(srcRoot, "components"), [".ts", ".tsx"]),
+  ].filter((file) => !wireTypesPattern.test(file.replaceAll(path.sep, "/")));
+
+  const unused = [];
+  for (const file of targetFiles) {
+    const exportedNames = extractExports(rawContents.get(file));
+    for (const name of exportedNames) {
+      const re = new RegExp(`\\b${name}\\b`);
+      let referenced = false;
+      for (const [otherFile, otherBody] of bodyContents.entries()) {
+        if (otherFile === file) continue;
+        if (re.test(otherBody)) {
+          referenced = true;
+          break;
+        }
+      }
+      if (!referenced) {
+        unused.push(`${path.relative(webRoot, file)}: ${name}`);
+      }
+    }
+  }
+
+  assert.deepEqual(unused, [], `unused exports found:\n${unused.join("\n")}`);
 });

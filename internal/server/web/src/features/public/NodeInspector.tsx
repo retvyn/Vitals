@@ -1,3 +1,4 @@
+import { useState } from "react";
 import siliconDieSrc from "@/assets/art/silicon-die.svg";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -8,7 +9,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatUptime, resolveNodeName } from "@/lib/format";
+import { formatUptime, resolveNodeId, resolveNodeName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -33,14 +34,17 @@ export interface NodeInspectorProps {
 function InspectorBody({ node, nowSec }: { node: NodeView; nowSec: number }) {
   const { locale, t } = useI18n();
   const hasProbes = (node.stats.network_tests?.length ?? 0) > 0;
+  const [tab, setTab] = useState("runtime");
+  const effectiveTab = tab === "latency" && !hasProbes ? "runtime" : tab;
 
   return (
-    <Tabs defaultValue="runtime" className="flex min-h-0 flex-1 flex-col gap-0">
+    <Tabs
+      value={effectiveTab}
+      onValueChange={setTab}
+      className="flex min-h-0 flex-1 flex-col gap-0"
+    >
       <div className="border-b border-border bg-background/70 px-6">
-        <TabsList
-          variant="line"
-          className="flex h-10 w-auto gap-6 border-b-0 bg-transparent p-0"
-        >
+        <TabsList variant="line" className="flex h-10 w-auto gap-6 border-b-0 bg-transparent p-0">
           <TabsTrigger
             value="runtime"
             className="rounded-none px-0.5 text-[13px] font-normal after:bottom-0 after:h-[1.5px]"
@@ -92,12 +96,7 @@ function InspectorBody({ node, nowSec }: { node: NodeView; nowSec: number }) {
   );
 }
 
-export function NodeInspector({
-  node,
-  open,
-  onOpenChange,
-  nowSec,
-}: NodeInspectorProps) {
+export function NodeInspector({ node, open, onOpenChange, nowSec }: NodeInspectorProps) {
   const { locale, t } = useI18n();
 
   if (!node) return null;
@@ -127,12 +126,12 @@ export function NodeInspector({
         className="flex h-[min(86vh,780px)] flex-col gap-0 bg-background p-0 sm:max-w-[760px]"
       >
         <SheetHeader className="p-0 text-left">
-          <div className="relative overflow-hidden border-b border-border bg-card px-6 pt-5 pb-4 pr-12">
+          <div className="relative overflow-hidden border-b border-border bg-card px-6 pt-5 pr-12 pb-4">
             <img
               src={siliconDieSrc}
               alt=""
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 h-full w-1/2 object-cover object-right opacity-[0.06] select-none [mask-image:linear-gradient(to_left,black_15%,transparent_85%)] dark:opacity-[0.09] dark:invert"
+              className="pointer-events-none absolute inset-y-0 right-0 h-full w-1/2 [mask-image:linear-gradient(to_left,black_15%,transparent_85%)] object-cover object-right opacity-[0.06] select-none dark:opacity-[0.09] dark:invert"
             />
 
             <div className="relative z-10 space-y-2">
@@ -141,9 +140,7 @@ export function NodeInspector({
                   aria-label={isOnline ? t("common.online") : t("common.offline")}
                   className={cn(
                     "size-[7px] shrink-0 rounded-full",
-                    isOnline
-                      ? "bg-[#297a3a] dark:bg-[#3dd68c]"
-                      : "bg-[#a8a8a8] dark:bg-[#525252]",
+                    isOnline ? "bg-[#297a3a] dark:bg-[#3dd68c]" : "bg-[#a8a8a8] dark:bg-[#525252]"
                   )}
                 />
                 <SheetTitle className="truncate text-[24px] leading-tight font-[450] tracking-[-0.03em] text-foreground">
@@ -151,7 +148,7 @@ export function NodeInspector({
                 </SheetTitle>
               </div>
 
-              <SheetDescription className="truncate font-mono text-[11px] text-muted-foreground">
+              <SheetDescription className="truncate font-mono text-[11px] text-muted-foreground tabular-nums">
                 {metaStrip}
               </SheetDescription>
 
@@ -170,7 +167,7 @@ export function NodeInspector({
             </div>
           </div>
         </SheetHeader>
-        <InspectorBody node={node} nowSec={nowSec} />
+        <InspectorBody key={resolveNodeId(node)} node={node} nowSec={nowSec} />
       </SheetContent>
     </Sheet>
   );

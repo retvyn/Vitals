@@ -1,18 +1,97 @@
 import { RotateCcw } from "lucide-react";
+import { resolveTraceStyles } from "@/components/canvas/oscilloscope-renderer";
 import { Button } from "@/components/ui/button";
 import { formatLatency } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { ProbeChartSeriesMeta } from "@/lib/latency";
+import type { LiveProbeSample, ProbeChartSeriesMeta } from "@/lib/latency";
 import { useTheme } from "@/lib/theme";
 import type { NetworkTestResult, PublicNodeHistoryResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const HISTORY_CACHE_TTL_MS = 30_000;
 const HISTORY_CACHE_MAX = 60;
-const historyCache = new Map<
-  string,
-  { data: PublicNodeHistoryResponse; fetchedAt: number }
->();
+const MAX_LIVE_PROBE_SAMPLES = 720;
+const EMPTY_LIVE_SAMPLES: Record<string, LiveProbeSample[]> = {};
+
+const historyCache = new Map<string, { data: PublicNodeHistoryResponse; fetchedAt: number }>();
+
+const liveSamplesByNode = new Map<string, Record<string, LiveProbeSample[]>>();
+const liveSampleListeners = new Set<() => void>();
+
+export function subscribeLiveProbeSamples(listener: () => void): () => void {
+  liveSampleListeners.add(listener);
+  return () => {
+    liveSampleListeners.delete(listener);
+  };
+}
+
+export function getLiveProbeSamples(nodeId: string): Record<string, LiveProbeSample[]> {
+  return liveSamplesByNode.get(nodeId) ?? EMPTY_LIVE_SAMPLES;
+}
+
+export function ingestLiveProbeSamples(
+  nodeId: string,
+  tests: ReadonlyArray<NetworkTestResult> | undefined,
+  fallbackTs: number
+): void {
+  if (!nodeId || !tests || tests.length === 0) return;
+  const base = liveSamplesByNode.get(nodeId) ?? EMPTY_LIVE_SAMPLES;
+  let changed = false;
+  let nextSamples: Record<string, LiveProbeSample[]> | null = null;
+
+  for (const item of tests) {
+    const name = String(item.name || "").trim();
+    if (!name) continue;
+    const ts = item.checked_at && item.checked_at > 0 ? Math.floor(item.checked_at) : fallbackTs;
+    if (!Number.isFinite(ts) || ts <= 0) continue;
+
+    const lat =
+      item.status === "ok" &&
+      typeof item.latency_ms === "number" &&
+      Number.isFinite(item.latency_ms) &&
+      item.latency_ms >= 0
+        ? item.latency_ms
+        : null;
+    const loss =
+      typeof item.packet_loss === "number" && Number.isFinite(item.packet_loss)
+        ? item.packet_loss
+        : item.status === "ok"
+          ? 0
+          : 100;
+
+    const current = (nextSamples ?? base)[name] || [];
+    const tail = current.length > 0 ? current[current.length - 1] : null;
+    if (tail && ts < tail.time) continue;
+    if (tail && ts === tail.time) {
+      if (tail.latency === lat && tail.loss === loss) continue;
+      if (!nextSamples) nextSamples = { ...base };
+      const copy = current.slice();
+      copy[copy.length - 1] = { time: ts, latency: lat, loss };
+      nextSamples[name] = copy;
+      changed = true;
+    } else {
+      if (!nextSamples) nextSamples = { ...base };
+      const copy =
+        current.length >= MAX_LIVE_PROBE_SAMPLES
+          ? current.slice(current.length - MAX_LIVE_PROBE_SAMPLES + 1)
+          : current.slice();
+      copy.push({ time: ts, latency: lat, loss });
+      nextSamples[name] = copy;
+      changed = true;
+    }
+  }
+
+  if (changed && nextSamples) {
+    liveSamplesByNode.delete(nodeId);
+    liveSamplesByNode.set(nodeId, nextSamples);
+    while (liveSamplesByNode.size > HISTORY_CACHE_MAX) {
+      const oldest = liveSamplesByNode.keys().next().value;
+      if (oldest) liveSamplesByNode.delete(oldest);
+      else break;
+    }
+    for (const listener of liveSampleListeners) listener();
+  }
+}
 
 export function readProbeHistoryCache(key: string): PublicNodeHistoryResponse | null {
   const entry = historyCache.get(key);
@@ -34,21 +113,6 @@ export function writeProbeHistoryCache(key: string, data: PublicNodeHistoryRespo
   }
 }
 
-interface TraceSwatch {
-  stroke: string;
-  dashArray?: string;
-}
-
-function resolveLegendSwatches(isDark: boolean): TraceSwatch[] {
-  return [
-    { stroke: isDark ? "#ededed" : "#171717" },
-    { stroke: isDark ? "#3dd68c" : "#297a3a" },
-    { stroke: isDark ? "#a1a1a1" : "#4d4d4d", dashArray: "5 3" },
-    { stroke: isDark ? "#737373" : "#7d7d7d", dashArray: "2 2.5" },
-    { stroke: isDark ? "#c9c9c9" : "#666666", dashArray: "6 2.5 1.5 2.5" },
-  ];
-}
-
 export function ProbeTargetCards({
   series,
   liveProbeMap,
@@ -62,7 +126,7 @@ export function ProbeTargetCards({
 }) {
   const { locale, t } = useI18n();
   const { resolvedTheme } = useTheme();
-  const swatches = resolveLegendSwatches(resolvedTheme === "dark");
+  const swatches = resolveTraceStyles(resolvedTheme === "dark");
 
   return (
     <div className="space-y-2">
@@ -83,10 +147,11 @@ export function ProbeTargetCards({
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {series.map((item, idx) => {
-          const live = liveProbeMap.get(item.key);
+          const live = liveProbeMap.get(item.label);
           const isFocused = focusedProbe === item.key;
           const isDimmed = Boolean(focusedProbe) && !isFocused;
           const swatch = isFocused ? swatches[0] : swatches[idx % swatches.length];
+          const dashArray = swatch.dash.length > 0 ? swatch.dash.join(" ") : undefined;
           const liveMs =
             live && live.status === "ok" && typeof live.latency_ms === "number"
               ? live.latency_ms
@@ -103,11 +168,11 @@ export function ProbeTargetCards({
               onClick={() => onToggleFocus(isFocused ? null : item.key)}
               title={item.label}
               className={cn(
-                "flex flex-col gap-1.5 rounded-[6px] bg-card px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                "flex flex-col gap-1.5 rounded-[6px] bg-card px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                 isFocused
                   ? "shadow-[0_0_0_1.5px_var(--foreground)]"
                   : "shadow-[var(--geist-shadow-subtle-2)] hover:bg-background",
-                isDimmed && "opacity-45",
+                isDimmed && "opacity-45"
               )}
             >
               {/* Line 1: Trace Swatch + Name | Latest RTT + Protocol */}
@@ -127,7 +192,7 @@ export function ProbeTargetCards({
                       y2="3"
                       stroke={swatch.stroke}
                       strokeWidth="1.5"
-                      strokeDasharray={swatch.dashArray}
+                      strokeDasharray={dashArray}
                     />
                   </svg>
                   <span className="truncate text-[13px] font-medium tracking-[-0.015em] text-foreground">
@@ -138,9 +203,7 @@ export function ProbeTargetCards({
                 <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
                   <span
                     className={cn(
-                      live && live.status !== "ok"
-                        ? "text-destructive"
-                        : "text-foreground",
+                      live && live.status !== "ok" ? "text-destructive" : "text-foreground"
                     )}
                   >
                     {formatLatency(liveMs)}
@@ -159,8 +222,7 @@ export function ProbeTargetCards({
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className={cn(hasLoss && "text-destructive")}>
-                  {t("public.drawer.loss")}{" "}
-                  {liveLoss !== null ? `${liveLoss.toFixed(1)}%` : "—"}
+                  {t("public.drawer.loss")} {liveLoss !== null ? `${liveLoss.toFixed(1)}%` : "—"}
                 </span>
               </div>
             </button>

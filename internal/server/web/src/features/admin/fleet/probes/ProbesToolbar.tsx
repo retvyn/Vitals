@@ -1,5 +1,4 @@
 import { Search } from "lucide-react";
-import { AnimatedNumber } from "@/components/canvas";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -52,14 +51,12 @@ export function ProbesToolbar({
               key={tab.key}
               type="button"
               aria-pressed={active}
-              onClick={() =>
-                onProtocolFilterChange(active && tab.key !== "all" ? "all" : tab.key)
-              }
+              onClick={() => onProtocolFilterChange(active && tab.key !== "all" ? "all" : tab.key)}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-xs font-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                "inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-xs font-normal transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                 active
-                  ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
-                  : "text-[var(--ink-secondary)] hover:text-foreground",
+                  ? "bg-primary text-primary-foreground"
+                  : "text-[var(--ink-secondary)] hover:text-foreground"
               )}
             >
               <span className={tab.key !== "all" ? "font-mono text-[11px]" : undefined}>
@@ -68,10 +65,10 @@ export function ProbesToolbar({
               <span
                 className={cn(
                   "font-mono text-[11px] tabular-nums",
-                  active ? "text-white/75 dark:text-[#0a0a0a]/75" : "text-muted-foreground",
+                  active ? "text-primary-foreground/75" : "text-muted-foreground"
                 )}
               >
-                <AnimatedNumber value={tab.count} />
+                {tab.count.toLocaleString()}
               </span>
             </button>
           );

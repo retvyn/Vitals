@@ -60,11 +60,12 @@ export function AlertRuleMetricFields({
   const isOffline = form.metric === OFFLINE_ALERT_RULE_ID;
   const spec = alertMetricSpec(form.metric);
   const showOp = spec?.kind === "threshold";
-  const showThreshold = !isOffline && (spec?.kind === "threshold" || form.metric === "traffic_quota");
+  const showThreshold =
+    !isOffline && (spec?.kind === "threshold" || form.metric === "traffic_quota");
   const showDuration = spec?.kind === "threshold";
   const probeNames = useMemo(
     () => Array.from(new Set(probes.map((p) => p.name).filter(Boolean))),
-    [probes],
+    [probes]
   );
   const ratioPct = ruleAlertRatioPct(form);
   const recoverPct = ruleRecoverRatioPct(form);
@@ -204,7 +205,7 @@ export function AlertRuleMetricFields({
               {bi(
                 locale,
                 "尚未配置探测目标，请先前往「探测设置」添加。",
-                "No probe targets found. Add targets in Probes first.",
+                "No probe targets found. Add targets in Probes first."
               )}
             </p>
           ) : (
@@ -244,7 +245,10 @@ export function AlertRuleMetricFields({
                 disabled={disabled}
                 onValueChange={(val) => onPatch({ durationSec: Number(val) || 0 })}
               >
-                <SelectTrigger id="alert-rule-duration" className="w-full font-mono text-xs tabular-nums">
+                <SelectTrigger
+                  id="alert-rule-duration"
+                  className="w-full font-mono text-xs tabular-nums"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -257,7 +261,9 @@ export function AlertRuleMetricFields({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <SheetFieldLabel htmlFor="alert-rule-ratio">{t("admin.alerts.ratio")}</SheetFieldLabel>
+              <SheetFieldLabel htmlFor="alert-rule-ratio">
+                {t("admin.alerts.ratio")}
+              </SheetFieldLabel>
               <Select
                 value={String(ratioPct)}
                 disabled={disabled || form.durationSec <= 0}
@@ -265,7 +271,10 @@ export function AlertRuleMetricFields({
                   onPatch({ ratio: Math.min(1, Math.max(0.1, Number(val) / 100)) })
                 }
               >
-                <SelectTrigger id="alert-rule-ratio" className="w-full font-mono text-xs tabular-nums">
+                <SelectTrigger
+                  id="alert-rule-ratio"
+                  className="w-full font-mono text-xs tabular-nums"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -287,9 +296,13 @@ export function AlertRuleMetricFields({
               ? bi(
                   locale,
                   `窗口内超过 ${ratioPct}% 时间越限时告警，降至 ${recoverPct}% 以下时恢复，抑制瞬时毛刺。`,
-                  `Fires when >${ratioPct}% of samples breach inside the window; recovers below ${recoverPct}% to suppress flapping.`,
+                  `Fires when >${ratioPct}% of samples breach inside the window; recovers below ${recoverPct}% to suppress flapping.`
                 )
-              : bi(locale, "每次采样越限即刻触发告警。", "Triggers immediately on each breaching sample.")}
+              : bi(
+                  locale,
+                  "每次采样越限即刻触发告警。",
+                  "Triggers immediately on each breaching sample."
+                )}
           </p>
         </div>
       ) : null}
@@ -336,10 +349,11 @@ export function AlertRuleMetricFields({
               placeholder={bi(
                 locale,
                 "输入提前天数，逗号分隔（如 14, 7, 3, 1）",
-                "Days before expiry (e.g. 14, 7, 3, 1)",
+                "Days before expiry (e.g. 14, 7, 3, 1)"
               )}
               className="font-mono text-xs tabular-nums"
               onChange={(e) => setLeadDaysInput(e.target.value)}
+              onBlur={() => commitLeadDays(leadDaysInput)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();

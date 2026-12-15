@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-export interface SensitiveInputProps {
+interface SensitiveInputProps {
   id?: string;
   value: string;
   onChange: (value: string) => void;

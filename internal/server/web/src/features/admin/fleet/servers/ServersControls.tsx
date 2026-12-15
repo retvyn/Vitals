@@ -1,5 +1,4 @@
 import { Search } from "lucide-react";
-import { AnimatedNumber } from "@/components/canvas";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,11 +24,7 @@ import { cn } from "@/lib/utils";
 import type { GroupCatalogEntry } from "./node-form-utils";
 
 export type NodeStatusFilter =
-  | "all"
-  | "online"
-  | "offline"
-  | "waiting_registration"
-  | "update_available";
+  "all" | "online" | "offline" | "waiting_registration" | "update_available";
 
 export interface NodeStatusCounts {
   all: number;
@@ -89,7 +84,7 @@ export function ServersToolbar({
     },
   ];
   const statusItems = allStatusItems.filter(
-    (item) => !item.secondary || item.count > 0 || statusFilter === item.key,
+    (item) => !item.secondary || item.count > 0 || statusFilter === item.key
   );
 
   return (
@@ -108,10 +103,10 @@ export function ServersToolbar({
               aria-pressed={active}
               onClick={() => onStatusSelect(active && item.key !== "all" ? "all" : item.key)}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-xs font-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                "inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-xs font-normal transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                 active
-                  ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
-                  : "text-[var(--ink-secondary)] hover:text-foreground",
+                  ? "bg-primary text-primary-foreground"
+                  : "text-[var(--ink-secondary)] hover:text-foreground"
               )}
             >
               {item.dot === "online" ? (
@@ -119,7 +114,7 @@ export function ServersToolbar({
                   aria-hidden="true"
                   className={cn(
                     "size-1.5 shrink-0 rounded-full",
-                    active ? "bg-[#3dd68c] dark:bg-[#297a3a]" : "bg-[#297a3a] dark:bg-[#3dd68c]",
+                    active ? "bg-[#3dd68c] dark:bg-[#297a3a]" : "bg-[#297a3a] dark:bg-[#3dd68c]"
                   )}
                 />
               ) : item.dot === "offline" ? (
@@ -127,7 +122,7 @@ export function ServersToolbar({
                   aria-hidden="true"
                   className={cn(
                     "size-1.5 shrink-0 rounded-full",
-                    active ? "bg-white dark:bg-[#0a0a0a]" : "bg-[#171717] dark:bg-[#ededed]",
+                    active ? "bg-primary-foreground" : "bg-primary"
                   )}
                 />
               ) : item.dot === "pending" ? (
@@ -135,7 +130,7 @@ export function ServersToolbar({
                   aria-hidden="true"
                   className={cn(
                     "size-1.5 shrink-0 rounded-full border",
-                    active ? "border-white/75 dark:border-[#0a0a0a]/75" : "border-muted-foreground",
+                    active ? "border-primary-foreground/75" : "border-muted-foreground"
                   )}
                 />
               ) : item.dot === "updates" ? (
@@ -143,7 +138,7 @@ export function ServersToolbar({
                   aria-hidden="true"
                   className={cn(
                     "size-1.5 shrink-0 rounded-full",
-                    active ? "bg-white/80 dark:bg-[#0a0a0a]/80" : "bg-muted-foreground",
+                    active ? "bg-white/80 dark:bg-[#0a0a0a]/80" : "bg-muted-foreground"
                   )}
                 />
               ) : null}
@@ -151,10 +146,10 @@ export function ServersToolbar({
               <span
                 className={cn(
                   "font-mono text-[11px] tabular-nums",
-                  active ? "text-white/75 dark:text-[#0a0a0a]/75" : "text-muted-foreground",
+                  active ? "text-primary-foreground/75" : "text-muted-foreground"
                 )}
               >
-                <AnimatedNumber value={item.count} />
+                {item.count.toLocaleString()}
               </span>
             </button>
           );
@@ -192,9 +187,7 @@ export function ServersToolbar({
         <Input
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder={
-            isEn ? "Search alias, ID, IP, OS…" : "搜索别名、ID、IP、系统…"
-          }
+          placeholder={isEn ? "Search alias, ID, IP, OS…" : "搜索别名、ID、IP、系统…"}
           className="h-8 pl-8 text-[13px]"
         />
       </div>
@@ -225,7 +218,7 @@ export function ServersConfirmDialogs({
   const isEn = locale === "en-US";
   const targets = batchUpdateTargets || [];
   const eligible = targets.filter(
-    (n) => n.status !== "waiting_registration" && n.agent_update_supported,
+    (n) => n.status !== "waiting_registration" && n.agent_update_supported
   ).length;
   const skipped = targets.length - eligible;
 

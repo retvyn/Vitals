@@ -27,10 +27,13 @@ import (
 const (
 	stateDBFileName           = "vitals.db"
 	legacyStateJSONFileName   = "state.json"
-	sqliteSchemaVersion       = 1
+	sqliteSchemaVersion       = 2
 	sqliteMagicHeader         = "SQLite format 3\x00"
 	pendingClearAllOpKey      = "__CLEAR_ALL__"
 	pendingNodeDeleteOpPrefix = "node:"
+	maxTelegramBotOffsetRows  = 64
+	maxAgentUpdateReportRows  = 1024
+	agentUpdateReportTTLSec   = 7 * 24 * 3600
 )
 
 type sqliteAdminSettingsRow struct {
@@ -79,7 +82,7 @@ type sqliteAlertLegacySettingsRow struct {
 	AlertTelegramUserID  int64   `json:"alert_telegram_user_id,omitempty"`
 }
 
-const sqliteSchemaDDL = `
+const sqliteSchemaTablesDDL = `
 CREATE TABLE IF NOT EXISTS settings (
 	key TEXT PRIMARY KEY,
 	value_json TEXT NOT NULL,
@@ -96,7 +99,6 @@ CREATE TABLE IF NOT EXISTS notify_channels (
 	secrets_json TEXT NOT NULL,
 	last_test_json TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_notify_channels_id ON notify_channels(id);
 
 CREATE TABLE IF NOT EXISTS alert_rules (
 	position INTEGER PRIMARY KEY,
@@ -106,7 +108,6 @@ CREATE TABLE IF NOT EXISTS alert_rules (
 	enabled INTEGER NOT NULL,
 	rule_json TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_alert_rules_id ON alert_rules(id);
 
 CREATE TABLE IF NOT EXISTS test_catalog (
 	position INTEGER PRIMARY KEY,
@@ -118,7 +119,6 @@ CREATE TABLE IF NOT EXISTS test_catalog (
 	interval_sec INTEGER NOT NULL,
 	scope_json TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_test_catalog_id ON test_catalog(id);
 
 CREATE TABLE IF NOT EXISTS node_profiles (
 	node_id TEXT PRIMARY KEY,
@@ -133,7 +133,6 @@ CREATE TABLE IF NOT EXISTS node_profiles (
 	updated_at INTEGER NOT NULL,
 	profile_json TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_node_profiles_server_id ON node_profiles(server_id);
 
 CREATE TABLE IF NOT EXISTS node_states (
 	node_id TEXT PRIMARY KEY,
@@ -172,7 +171,32 @@ CREATE TABLE IF NOT EXISTS pending_history_ops (
 	op_key TEXT PRIMARY KEY,
 	created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS telegram_bot_offsets (
+	bot_key TEXT PRIMARY KEY,
+	last_update_id INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_update_reports (
+	node_id TEXT NOT NULL,
+	update_id TEXT NOT NULL,
+	state TEXT NOT NULL,
+	version TEXT NOT NULL,
+	message TEXT NOT NULL,
+	updated_at INTEGER NOT NULL,
+	PRIMARY KEY (node_id, update_id)
+);
 `
+
+type sqliteAgentUpdateReportRow struct {
+	NodeID    string
+	UpdateID  string
+	State     string
+	Version   string
+	Message   string
+	UpdatedAt int64
+}
 
 func sqliteSafeUnix(t time.Time) int64 {
 	if t.IsZero() {
@@ -230,13 +254,232 @@ func openSQLiteStateDB(path string, create bool) (*sql.DB, error) {
 }
 
 func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, sqliteSchemaDDL); err != nil {
+	var userVer int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&userVer); err != nil {
 		return err
 	}
-	if _, err := db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", sqliteSchemaVersion)); err != nil {
+	if userVer == sqliteSchemaVersion {
+		return nil
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	return nil
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, sqliteSchemaTablesDDL); err != nil {
+		return err
+	}
+	// Safely deduplicate legacy or hand-edited rows before enforcing UNIQUE indexes.
+	dedupStmts := []string{
+		`DELETE FROM notify_channels WHERE position NOT IN (SELECT MIN(position) FROM notify_channels GROUP BY id)`,
+		`DELETE FROM alert_rules WHERE position NOT IN (SELECT MIN(position) FROM alert_rules GROUP BY id)`,
+		`DELETE FROM test_catalog WHERE position NOT IN (SELECT MIN(position) FROM test_catalog GROUP BY id)`,
+		`DELETE FROM rule_alert_states WHERE rowid NOT IN (SELECT r1.rowid FROM rule_alert_states r1 WHERE NOT EXISTS (SELECT 1 FROM rule_alert_states r2 WHERE r2.node_id = r1.node_id AND r2.rule_id = r1.rule_id AND (r2.started_at > r1.started_at OR (r2.started_at = r1.started_at AND r2.rowid > r1.rowid))))`,
+		`UPDATE node_profiles SET server_id = '' WHERE server_id != '' AND rowid NOT IN (SELECT MIN(rowid) FROM node_profiles WHERE server_id != '' GROUP BY server_id)`,
+		`UPDATE node_profiles SET agent_auth_token = '' WHERE agent_auth_token != '' AND rowid NOT IN (SELECT MIN(rowid) FROM node_profiles WHERE agent_auth_token != '' GROUP BY agent_auth_token)`,
+	}
+	for _, stmt := range dedupStmts {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	indexStmts := []string{
+		`DROP INDEX IF EXISTS idx_notify_channels_id`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_notify_channels_id ON notify_channels(id)`,
+		`DROP INDEX IF EXISTS idx_alert_rules_id`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_alert_rules_id ON alert_rules(id)`,
+		`DROP INDEX IF EXISTS idx_test_catalog_id`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_test_catalog_id ON test_catalog(id)`,
+		`DROP INDEX IF EXISTS idx_node_profiles_server_id`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_node_profiles_server_id ON node_profiles(server_id) WHERE server_id != ''`,
+		`DROP INDEX IF EXISTS idx_node_profiles_agent_token`,
+		`DROP INDEX IF EXISTS idx_node_profiles_agent_auth_token`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_node_profiles_agent_auth_token ON node_profiles(agent_auth_token) WHERE agent_auth_token != ''`,
+		`DROP INDEX IF EXISTS idx_rule_alert_states_node_rule`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_rule_alert_states_node_rule ON rule_alert_states(node_id, rule_id)`,
+	}
+	for _, stmt := range indexStmts {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", sqliteSchemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func withSQLiteStateDB(path string, reusedDB *sql.DB, create bool, fn func(context.Context, *sql.DB) error) error {
+	db := reusedDB
+	if db == nil {
+		if strings.TrimSpace(path) == "" || strings.EqualFold(filepath.Ext(path), ".json") {
+			return nil
+		}
+		if !create {
+			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			if err := validateExistingSQLiteHeader(path); err != nil {
+				return err
+			}
+		}
+		var err error
+		db, err = openSQLiteStateDB(path, create)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = closeSQLiteStateDB(db) }()
+	}
+	return fn(context.Background(), db)
+}
+
+func loadSQLiteTelegramBotOffset(path string, reusedDB *sql.DB, botKey string) (int64, error) {
+	if strings.TrimSpace(botKey) == "" {
+		return 0, nil
+	}
+	var lastID int64
+	err := withSQLiteStateDB(path, reusedDB, false, func(ctx context.Context, db *sql.DB) error {
+		var userVer int
+		if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&userVer); err != nil {
+			return err
+		}
+		if userVer < sqliteSchemaVersion {
+			return nil
+		}
+		err := db.QueryRowContext(ctx, "SELECT last_update_id FROM telegram_bot_offsets WHERE bot_key = ?", botKey).Scan(&lastID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return lastID, err
+}
+
+func saveSQLiteTelegramBotOffset(path string, reusedDB *sql.DB, botKey string, lastUpdateID, now int64) error {
+	if strings.TrimSpace(botKey) == "" || lastUpdateID <= 0 {
+		return nil
+	}
+	return withSQLiteStateDB(path, reusedDB, true, func(ctx context.Context, db *sql.DB) error {
+		if err := ensureSQLiteSchema(ctx, db); err != nil {
+			return err
+		}
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO telegram_bot_offsets(bot_key, last_update_id, updated_at) VALUES (?, ?, ?)
+			 ON CONFLICT(bot_key) DO UPDATE SET
+			   last_update_id = CASE WHEN excluded.last_update_id > telegram_bot_offsets.last_update_id THEN excluded.last_update_id ELSE telegram_bot_offsets.last_update_id END,
+			   updated_at = excluded.updated_at`,
+			botKey, lastUpdateID, now,
+		); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM telegram_bot_offsets WHERE bot_key NOT IN (SELECT bot_key FROM telegram_bot_offsets ORDER BY updated_at DESC LIMIT ?)`,
+			maxTelegramBotOffsetRows,
+		); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+}
+
+func loadSQLiteAgentUpdateReports(path string, reusedDB *sql.DB, now int64) ([]sqliteAgentUpdateReportRow, error) {
+	var out []sqliteAgentUpdateReportRow
+	err := withSQLiteStateDB(path, reusedDB, false, func(ctx context.Context, db *sql.DB) error {
+		var userVer int
+		if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&userVer); err != nil {
+			return err
+		}
+		if userVer < sqliteSchemaVersion {
+			return nil
+		}
+		cutoff := now - agentUpdateReportTTLSec
+		rows, err := db.QueryContext(ctx,
+			`SELECT node_id, update_id, state, version, message, updated_at
+			 FROM agent_update_reports
+			 WHERE updated_at >= ?
+			 ORDER BY updated_at DESC
+			 LIMIT ?`,
+			cutoff, maxAgentUpdateReportRows,
+		)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var r sqliteAgentUpdateReportRow
+			if err := rows.Scan(&r.NodeID, &r.UpdateID, &r.State, &r.Version, &r.Message, &r.UpdatedAt); err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+func upsertSQLiteAgentUpdateReport(path string, reusedDB *sql.DB, row sqliteAgentUpdateReportRow) error {
+	if strings.TrimSpace(row.NodeID) == "" || strings.TrimSpace(row.UpdateID) == "" {
+		return nil
+	}
+	return withSQLiteStateDB(path, reusedDB, true, func(ctx context.Context, db *sql.DB) error {
+		if err := ensureSQLiteSchema(ctx, db); err != nil {
+			return err
+		}
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO agent_update_reports(node_id, update_id, state, version, message, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?)
+			 ON CONFLICT(node_id, update_id) DO UPDATE SET
+			   state = excluded.state,
+			   version = excluded.version,
+			   message = excluded.message,
+			   updated_at = excluded.updated_at`,
+			row.NodeID, row.UpdateID, row.State, row.Version, row.Message, row.UpdatedAt,
+		); err != nil {
+			return err
+		}
+		cutoff := row.UpdatedAt - agentUpdateReportTTLSec
+		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_update_reports WHERE updated_at < ?`, cutoff); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM agent_update_reports WHERE rowid NOT IN (SELECT rowid FROM agent_update_reports ORDER BY updated_at DESC LIMIT ?)`,
+			maxAgentUpdateReportRows,
+		); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+}
+
+func deleteSQLiteAgentUpdateReportsForNode(path string, reusedDB *sql.DB, nodeID string) error {
+	return withSQLiteStateDB(path, reusedDB, false, func(ctx context.Context, db *sql.DB) error {
+		var userVer int
+		if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&userVer); err != nil {
+			return err
+		}
+		if userVer < sqliteSchemaVersion {
+			return nil
+		}
+		if nodeID == "" {
+			_, err := db.ExecContext(ctx, `DELETE FROM agent_update_reports`)
+			return err
+		}
+		_, err := db.ExecContext(ctx, `DELETE FROM agent_update_reports WHERE node_id = ?`, nodeID)
+		return err
+	})
 }
 
 func closeSQLiteStateDB(db *sql.DB) error {
@@ -447,11 +690,13 @@ func readSQLiteNotifyChannelsTx(ctx context.Context, tx *sql.Tx) ([]NotifyChanne
 	var out []NotifyChannel
 	for rows.Next() {
 		var ch NotifyChannel
+		var chType string
 		var enabled int
 		var cfgJSON, secJSON, testJSON string
-		if err := rows.Scan(&ch.ID, &ch.Type, &ch.Name, &enabled, &cfgJSON, &secJSON, &testJSON); err != nil {
+		if err := rows.Scan(&ch.ID, &chType, &ch.Name, &enabled, &cfgJSON, &secJSON, &testJSON); err != nil {
 			return nil, err
 		}
+		ch.Type = NotifyChannelType(chType)
 		ch.Enabled = enabled != 0
 		if cfgJSON != "" && cfgJSON != "null" && cfgJSON != "{}" {
 			if err := strictUnmarshalJSON([]byte(cfgJSON), &ch.Config); err != nil {
@@ -522,20 +767,26 @@ func readSQLiteTestCatalogTx(ctx context.Context, tx *sql.Tx) ([]TestCatalogItem
 }
 
 func readSQLiteProfilesTx(ctx context.Context, tx *sql.Tx) (map[string]*NodeProfile, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT node_id, profile_json FROM node_profiles")
+	rows, err := tx.QueryContext(ctx, "SELECT node_id, server_id, agent_auth_token, profile_json FROM node_profiles")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	out := map[string]*NodeProfile{}
 	for rows.Next() {
-		var nodeID, raw string
-		if err := rows.Scan(&nodeID, &raw); err != nil {
+		var nodeID, colServerID, colAgentToken, raw string
+		if err := rows.Scan(&nodeID, &colServerID, &colAgentToken, &raw); err != nil {
 			return nil, err
 		}
 		var p NodeProfile
 		if err := strictUnmarshalJSON([]byte(raw), &p); err != nil {
 			return nil, fmt.Errorf("decode node_profile %s: %w", nodeID, err)
+		}
+		if strings.TrimSpace(colServerID) == "" && strings.TrimSpace(p.ServerID) != "" {
+			p.ServerID = ""
+		}
+		if strings.TrimSpace(colAgentToken) == "" && strings.TrimSpace(p.AgentAuthToken) != "" {
+			p.AgentAuthToken = ""
 		}
 		out[nodeID] = &p
 	}
@@ -780,7 +1031,7 @@ func writeSQLiteNotifyChannelsTx(ctx context.Context, tx *sql.Tx, channels []Not
 			}
 			testRaw = string(b)
 		}
-		if _, err := stmt.ExecContext(ctx, i, ch.ID, ch.Type, ch.Name, boolToInt(ch.Enabled), cfgRaw, secRaw, testRaw); err != nil {
+		if _, err := stmt.ExecContext(ctx, i, ch.ID, string(ch.Type), ch.Name, boolToInt(ch.Enabled), cfgRaw, secRaw, testRaw); err != nil {
 			return err
 		}
 	}
@@ -806,7 +1057,7 @@ func writeSQLiteAlertRulesTx(ctx context.Context, tx *sql.Tx, rules []AlertRule)
 		if err != nil {
 			return err
 		}
-		if _, err := stmt.ExecContext(ctx, i, r.ID, r.Name, r.Metric, boolToInt(r.Enabled), string(raw)); err != nil {
+		if _, err := stmt.ExecContext(ctx, i, r.ID, r.Name, string(r.Metric), boolToInt(r.Enabled), string(raw)); err != nil {
 			return err
 		}
 	}
@@ -973,7 +1224,7 @@ func writeSQLiteRuleAlertStatesTx(ctx context.Context, tx *sql.Tx, states map[st
 		if err != nil {
 			return err
 		}
-		nodeID, ruleID, _ := strings.Cut(key, "|")
+		nodeID, ruleID, _ := parseRuleStateKey(key)
 		if _, err := stmt.ExecContext(ctx, key, nodeID, ruleID, st.State, sqliteSafeUnix(st.FiringSince), string(raw)); err != nil {
 			return err
 		}
@@ -1000,7 +1251,7 @@ func writeSQLitePendingHistoryOpsTx(ctx context.Context, tx *sql.Tx, clearAll bo
 		return nil
 	}
 	for _, id := range deletes {
-		if tid := scTrim(id); tid != "" {
+		if tid := strings.TrimSpace(id); tid != "" {
 			if _, err := stmt.ExecContext(ctx, pendingNodeDeleteOpPrefix+tid, now); err != nil {
 				return err
 			}
@@ -1039,6 +1290,9 @@ func normalizeLoadedPersistedData(payload PersistedData) (PersistedData, error) 
 	payload.OfflineSessions = normalizeNodeIDMap("offline_sessions", payload.OfflineSessions)
 	payload.Alerted = normalizeNodeIDMap("alerted", payload.Alerted)
 	payload.AlertStates = normalizeAlertStates(payload.AlertStates)
+	payload.Settings.NotifyChannels = dedupNotifyChannelsByID(payload.Settings.NotifyChannels)
+	payload.Settings.AlertRules = dedupAlertRulesByID(payload.Settings.AlertRules)
+	payload.Settings.TestCatalog = dedupTestCatalogByID(payload.Settings.TestCatalog)
 	if len(payload.Settings.GroupTree) == 0 && len(payload.Settings.Groups) > 0 {
 		payload.Settings.GroupTree = buildGroupTree(payload.Settings.Groups)
 		payload.Settings.Groups = flattenGroupTree(payload.Settings.GroupTree)
@@ -1050,6 +1304,7 @@ func normalizeLoadedPersistedData(payload PersistedData) (PersistedData, error) 
 	if payload.Profiles, err = (&Store{settings: cloneSettings(payload.Settings), nodes: payload.Nodes}).normalizeProfilesForImportLocked(normalizeNodeIDMap("profiles", payload.Profiles), nil); err != nil {
 		return PersistedData{}, err
 	}
+	dedupProfileAgentAuthTokens(payload.Profiles)
 	if payload.PendingHistoryClear || len(payload.PendingHistoryDeletes) == 0 {
 		payload.PendingHistoryDeletes = nil
 		return payload, nil
@@ -1057,8 +1312,11 @@ func normalizeLoadedPersistedData(payload PersistedData) (PersistedData, error) 
 	seen := map[string]struct{}{}
 	out := scFilterMap(payload.PendingHistoryDeletes, func(raw string) (string, bool) {
 		id, err := history.NormalizeNodeID(raw)
-		scWhen(err != nil || id == "", func() { log.Printf("忽略 pending_history_deletes 中非法的节点 ID: %q", raw) })
-		return id, err == nil && id != "" && scOnce(seen, id)
+		if err != nil || id == "" {
+			log.Printf("忽略 pending_history_deletes 中非法的节点 ID: %q", raw)
+			return "", false
+		}
+		return id, scOnce(seen, id)
 	})
 	sort.Strings(out)
 	payload.PendingHistoryDeletes = out

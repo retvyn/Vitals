@@ -39,7 +39,7 @@ func TestCorrectnessInvariant_I2_3_AlertRuleStateMachine(t *testing.T) {
 				Repeat:        alertRepeatOnce,
 			},
 		}
-		store.profiles["n1"] = &NodeProfile{Alias: "Node1", AlertEnabled: boolPointer(true)}
+		store.profiles["n1"] = &NodeProfile{Alias: "Node1", AlertEnabled: new(true)}
 		store.nodes["n1"] = NodeState{
 			Stats:    metrics.NodeStats{NodeID: "n1", CPU: metrics.CPUInfo{UsagePercent: 95}},
 			LastSeen: base,
@@ -113,7 +113,7 @@ func TestCorrectnessInvariant_I2_3_AlertRuleStateMachine(t *testing.T) {
 				Repeat:        alertRepeatBackoff,
 			},
 		}
-		store.profiles["n1"] = &NodeProfile{Alias: "Node1", AlertEnabled: boolPointer(true)}
+		store.profiles["n1"] = &NodeProfile{Alias: "Node1", AlertEnabled: new(true)}
 		store.nodes["n1"] = NodeState{
 			Stats:    metrics.NodeStats{NodeID: "n1", CPU: metrics.CPUInfo{UsagePercent: 95}},
 			LastSeen: base,
@@ -223,7 +223,7 @@ func TestCorrectnessInvariant_I2_3_AlertRuleStateMachine(t *testing.T) {
 			},
 		}
 		lat := 250.0
-		store.profiles["n1"] = &NodeProfile{Alias: "Node1", AlertEnabled: boolPointer(true)}
+		store.profiles["n1"] = &NodeProfile{Alias: "Node1", AlertEnabled: new(true)}
 		store.nodes["n1"] = NodeState{
 			Stats: metrics.NodeStats{
 				NodeID:       "n1",
@@ -291,7 +291,7 @@ func TestCorrectnessInvariant_I3_1_SnapshotCacheSoundness(t *testing.T) {
 		store.profiles["n1"] = &NodeProfile{
 			ServerID:          "srv-1",
 			Alias:             "Node1",
-			AlertEnabled:      boolPointer(true),
+			AlertEnabled:      new(true),
 			TrafficLimitBytes: 1000,
 			TrafficLimitType:  "sum",
 			TrafficResetDay:   1,
@@ -329,7 +329,7 @@ func TestCorrectnessInvariant_I3_1_SnapshotCacheSoundness(t *testing.T) {
 		store.profiles["n1"] = &NodeProfile{
 			ServerID:     "srv-1",
 			Alias:        "Node1",
-			AlertEnabled: boolPointer(true),
+			AlertEnabled: new(true),
 			Groups:       []string{" Prod:Tag1 "},
 		}
 

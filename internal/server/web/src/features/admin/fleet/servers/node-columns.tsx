@@ -5,6 +5,7 @@ import {
   formatBinaryBytes,
   formatByteRate,
   formatExpiry,
+  formatLocaleDate,
   formatRegionName,
   formatTrafficQuota,
   nodeDiskPercent,
@@ -15,18 +16,12 @@ import {
 import type { I18nKey } from "@/lib/i18n";
 import type { AgentUpdateInfo, Locale, NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import {
-  NodeActionsCell,
-  NodeIdentityCell,
-  NodeStatusCell,
-  NodeSystemCell,
-} from "./NodeRowCells";
+import { NodeActionsCell, NodeIdentityCell, NodeStatusCell, NodeSystemCell } from "./NodeRowCells";
 import { formatRegionStamp } from "./node-form-utils";
 
 export interface BuildNodeColumnsArgs {
   locale: Locale;
   t: (key: I18nKey, params?: Record<string, string | number>) => string;
-  nowSec: number;
   serverVersion?: string | null;
   updateInfoMap: Record<string, AgentUpdateInfo>;
   onEdit: (node: NodeView) => void;
@@ -38,7 +33,6 @@ export interface BuildNodeColumnsArgs {
 export function buildNodeColumns({
   locale,
   t,
-  nowSec,
   serverVersion,
   updateInfoMap,
   onEdit,
@@ -75,7 +69,7 @@ export function buildNodeColumns({
             {regionStamp ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="inline-flex h-5 shrink-0 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] font-normal tracking-[0.05em] uppercase text-foreground shadow-[var(--geist-shadow-subtle-2)]">
+                  <span className="inline-flex h-5 shrink-0 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] font-normal tracking-[0.05em] text-foreground uppercase shadow-[var(--geist-shadow-subtle-2)]">
                     {regionStamp}
                   </span>
                 </TooltipTrigger>
@@ -85,7 +79,7 @@ export function buildNodeColumns({
             {groups.length > 0 ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="inline-flex h-5 min-w-0 max-w-[64px] items-center truncate rounded-[2px] bg-secondary px-1.5 font-mono text-[10px] font-normal tracking-[0.02em] text-[var(--ink-secondary)]">
+                  <span className="inline-flex h-5 max-w-[64px] min-w-0 items-center truncate rounded-[2px] bg-secondary px-1.5 font-mono text-[10px] font-normal tracking-[0.02em] text-[var(--ink-secondary)]">
                     <span className="truncate">{groups[0].replace(":", "/")}</span>
                   </span>
                 </TooltipTrigger>
@@ -95,7 +89,7 @@ export function buildNodeColumns({
               </Tooltip>
             ) : null}
             {groups.length > 1 ? (
-              <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+              <span className="shrink-0 font-mono text-[10px] text-muted-foreground tabular-nums">
                 +{groups.length - 1}
               </span>
             ) : null}
@@ -189,13 +183,17 @@ export function buildNodeColumns({
               <span aria-hidden="true" className="shrink-0 text-muted-foreground">
                 ↑
               </span>
-              <span className="truncate">{formatByteRate(node.stats.network?.tx_bytes_per_sec)}</span>
+              <span className="truncate">
+                {formatByteRate(node.stats.network?.tx_bytes_per_sec)}
+              </span>
             </div>
             <div className="flex items-center gap-1 truncate text-muted-foreground">
               <span aria-hidden="true" className="shrink-0 opacity-70">
                 ↓
               </span>
-              <span className="truncate">{formatByteRate(node.stats.network?.rx_bytes_per_sec)}</span>
+              <span className="truncate">
+                {formatByteRate(node.stats.network?.rx_bytes_per_sec)}
+              </span>
             </div>
           </div>
         );
@@ -209,7 +207,7 @@ export function buildNodeColumns({
         const quota = formatTrafficQuota(row.original);
         if (quota.percent === null) {
           return (
-            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
               {quota.used > 0 ? formatBinaryBytes(quota.used) : "--"}
             </span>
           );
@@ -240,9 +238,10 @@ export function buildNodeColumns({
       id: "expiry",
       header: isEn ? "TTL" : "到期",
       accessorFn: (node) => node.expire_at || Number.MAX_SAFE_INTEGER,
-      cell: ({ row }) => {
+      cell: ({ row, table }) => {
         const node = row.original;
-        const expiry = formatExpiry(node.expire_at, locale, nowSec);
+        const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec;
+        const expiry = formatExpiry(node.expire_at, locale, currentNow);
         if (expiry.state === "none") {
           return <span className="font-mono text-xs text-muted-foreground">--</span>;
         }
@@ -263,8 +262,8 @@ export function buildNodeColumns({
                   expiry.state === "expired"
                     ? "text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_35%,transparent)]"
                     : expiry.state === "soon"
-                      ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
-                      : "bg-card text-[var(--ink-secondary)] shadow-[var(--geist-shadow-subtle-2)]",
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-card text-[var(--ink-secondary)] shadow-[var(--geist-shadow-subtle-2)]"
                 )}
               >
                 {shortLabel}
@@ -272,7 +271,7 @@ export function buildNodeColumns({
               </span>
             </TooltipTrigger>
             <TooltipContent className="font-mono text-xs">
-              {node.expire_at ? new Date(node.expire_at * 1000).toLocaleDateString(locale) : ""}
+              {node.expire_at ? formatLocaleDate(node.expire_at, locale) : ""}
               {node.auto_renew ? (isEn ? " · AUTO-RENEW" : " · 自动续费") : ""}
             </TooltipContent>
           </Tooltip>

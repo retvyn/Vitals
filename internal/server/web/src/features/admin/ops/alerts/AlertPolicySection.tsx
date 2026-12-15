@@ -75,7 +75,9 @@ function RuleChannelsCell({
   if (usable.length === 0) {
     return (
       <span className="text-xs text-destructive">
-        {missingCount > 0 ? bi(locale, "渠道已删除", "Deleted") : bi(locale, "无可用渠道", "Unavailable")}
+        {missingCount > 0
+          ? bi(locale, "渠道已删除", "Deleted")
+          : bi(locale, "无可用渠道", "Unavailable")}
       </span>
     );
   }
@@ -95,7 +97,9 @@ function RuleChannelsCell({
           <MonochromeChannelIcon type={ch.type} className="size-3" />
         </span>
       ))}
-      {rest > 0 ? <span className="font-mono text-[11px] text-muted-foreground tabular-nums">+{rest}</span> : null}
+      {rest > 0 ? (
+        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">+{rest}</span>
+      ) : null}
       {hasIssue ? (
         <span
           aria-label={bi(locale, "部分渠道不可用", "Some channels unavailable")}
@@ -159,7 +163,9 @@ export function AlertPolicySection({
                 {ruleDisplayName(rule, locale)}
               </button>
               {rule.metric === OFFLINE_ALERT_RULE_ID ? (
-                <Badge variant="outline" className="text-[10px]">{bi(locale, "内置", "Built-in")}</Badge>
+                <Badge variant="outline" className="text-[10px]">
+                  {bi(locale, "内置", "Built-in")}
+                </Badge>
               ) : null}
             </div>
           );
@@ -173,23 +179,29 @@ export function AlertPolicySection({
             rule.metric === OFFLINE_ALERT_RULE_ID && effectiveOfflineSec !== null
               ? { ...rule, durationSec: effectiveOfflineSec }
               : rule,
-            locale,
+            locale
           ),
         cell: ({ getValue }) => (
-          <span className="font-mono text-xs text-muted-foreground tabular-nums">{String(getValue())}</span>
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">
+            {String(getValue())}
+          </span>
         ),
       },
       {
         id: "scope",
         header: t("admin.alerts.scope"),
         accessorFn: (rule) => ruleScopeText(rule, locale),
-        cell: ({ getValue }) => <span className="text-xs text-muted-foreground">{String(getValue())}</span>,
+        cell: ({ getValue }) => (
+          <span className="text-xs text-muted-foreground">{String(getValue())}</span>
+        ),
       },
       {
         id: "channels",
         header: t("admin.alerts.channels"),
         enableSorting: false,
-        cell: ({ row }) => <RuleChannelsCell rule={row.original} channels={channels} locale={locale} />,
+        cell: ({ row }) => (
+          <RuleChannelsCell rule={row.original} channels={channels} locale={locale} />
+        ),
       },
       {
         id: "status",
@@ -198,12 +210,16 @@ export function AlertPolicySection({
         cell: ({ row }) => {
           const rule = row.original;
           if (!rule.enabled) {
-            return <Badge variant="outline" className="text-muted-foreground">{t("common.disabled")}</Badge>;
+            return (
+              <Badge variant="outline" className="text-muted-foreground">
+                {t("common.disabled")}
+              </Badge>
+            );
           }
           const firing = ruleStatus?.[rule.id]?.firing || 0;
           if (firing > 0) {
             return (
-              <span className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-[#171717] px-2 font-mono text-[11px] leading-none text-white tabular-nums dark:bg-[#ededed] dark:text-[#0a0a0a]">
+              <span className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-primary px-2 font-mono text-[11px] leading-none text-primary-foreground tabular-nums">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
                 <span>{t("admin.alerts.firingCount", { count: firing })}</span>
               </span>
@@ -225,7 +241,14 @@ export function AlertPolicySection({
           const rule = row.original;
           return (
             <div className="flex items-center justify-end gap-1">
-              <Button type="button" variant="ghost" size="icon-sm" disabled={disabled} aria-label={t("common.edit")} onClick={() => onEditRule(rule)}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={disabled}
+                aria-label={t("common.edit")}
+                onClick={() => onEditRule(rule)}
+              >
                 <Pencil className="size-3.5" />
               </Button>
               {rule.metric !== OFFLINE_ALERT_RULE_ID ? (
@@ -246,7 +269,17 @@ export function AlertPolicySection({
         },
       },
     ],
-    [channels, disabled, effectiveOfflineSec, locale, onDeleteRule, onEditRule, onToggleRule, ruleStatus, t],
+    [
+      channels,
+      disabled,
+      effectiveOfflineSec,
+      locale,
+      onDeleteRule,
+      onEditRule,
+      onToggleRule,
+      ruleStatus,
+      t,
+    ]
   );
 
   return (
@@ -256,7 +289,7 @@ export function AlertPolicySection({
         description={bi(
           locale,
           "控制内置「节点离线」规则的超时时长。",
-          "Timeout window for the built-in Node Offline rule across monitored nodes.",
+          "Timeout window for the built-in Node Offline rule across monitored nodes."
         )}
       >
         <OpsFieldRow
@@ -265,7 +298,7 @@ export function AlertPolicySection({
           hint={bi(
             locale,
             "超过该时长未收到心跳即标记离线并触发告警。",
-            "Marks a node offline after missing heartbeats for this duration.",
+            "Marks a node offline after missing heartbeats for this duration."
           )}
           error={offlineMinutesError}
           errorId="alerts-offline-minutes-error"
@@ -295,7 +328,7 @@ export function AlertPolicySection({
           description={bi(
             locale,
             "覆盖资源、网络、探测、到期与流量配额共 17 项指标，支持实时模拟评估。",
-            "Resource, network, probe, expiry, and traffic quota rules with live dry-run preview.",
+            "Resource, network, probe, expiry, and traffic quota rules with live dry-run preview."
           )}
         />
 
@@ -304,7 +337,11 @@ export function AlertPolicySection({
           data={rules}
           getRowId={(r) => r.id}
           enablePagination={false}
-          searchPlaceholder={bi(locale, "搜索规则名称、指标或条件…", "Search rule name, metric, or condition…")}
+          searchPlaceholder={bi(
+            locale,
+            "搜索规则名称、指标或条件…",
+            "Search rule name, metric, or condition…"
+          )}
           toolbarActions={
             <Button type="button" size="sm" disabled={disabled} onClick={onAddRule}>
               <Plus className="size-3.5" />
@@ -315,7 +352,7 @@ export function AlertPolicySection({
           emptyDescription={bi(
             locale,
             "创建 CPU、内存、带宽、探测延迟、到期或流量配额告警规则。",
-            "Create threshold or lifecycle rules for CPU, memory, bandwidth, probe latency, expiry, or traffic quota.",
+            "Create threshold or lifecycle rules for CPU, memory, bandwidth, probe latency, expiry, or traffic quota."
           )}
           emptyAction={
             <Button type="button" size="sm" disabled={disabled} onClick={onAddRule}>

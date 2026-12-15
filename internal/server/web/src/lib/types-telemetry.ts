@@ -185,6 +185,7 @@ export interface NodeView {
   scoped_test_ids?: string[];
   hidden_from_cr?: boolean;
   hidden_from_all?: boolean;
+  hidden_disks?: string[];
   test_interval_sec?: number;
   test_selections?: TestSelection[];
   agent_update_supported: boolean;

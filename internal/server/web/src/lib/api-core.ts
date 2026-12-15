@@ -1,4 +1,5 @@
 import type { AdminBootPayload, ApiErrorPayload } from "./types.ts";
+import { normalizeSafePublicURL } from "./validation-url.ts";
 import { normalizeBasePath } from "./validation.ts";
 
 export { normalizeBasePath };
@@ -61,26 +62,34 @@ export function notifyAdminUnauthorized(): void {
   }
 }
 
+let cachedAdminBootPayload: AdminBootPayload | null = null;
+
 export function readAdminBootPayload(): AdminBootPayload {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return {};
+  }
+  if (cachedAdminBootPayload) {
+    return cachedAdminBootPayload;
   }
   const meta = document.querySelector('meta[name="vitals-admin-boot"]');
   const encoded = meta?.getAttribute("content")?.trim();
   if (encoded) {
     try {
-      return JSON.parse(window.atob(encoded)) as AdminBootPayload;
+      cachedAdminBootPayload = JSON.parse(window.atob(encoded)) as AdminBootPayload;
+      return cachedAdminBootPayload;
     } catch {
       // Fallback to window.__VITALS_ADMIN_BOOT__
     }
   }
   const payload = window.__VITALS_ADMIN_BOOT__;
-  return payload && typeof payload === "object" ? payload : {};
+  cachedAdminBootPayload = payload && typeof payload === "object" ? payload : {};
+  return cachedAdminBootPayload;
 }
 
-export function readPublicApiBase(): string {
+function readPublicApiBase(): string {
   if (typeof document === "undefined") return "";
-  const raw = document.querySelector('meta[name="vitals-api-base"]')?.getAttribute("content")?.trim() || "";
+  const raw =
+    document.querySelector('meta[name="vitals-api-base"]')?.getAttribute("content")?.trim() || "";
   if (!raw) return "";
   if (/^https?:\/\//i.test(raw)) {
     return raw.replace(/\/+$/, "");
@@ -125,21 +134,9 @@ export function adminAppLocation(adminPath: string): string {
   return `${nextPath}${window.location.search}${window.location.hash}`;
 }
 
-export function publicMonitorPath(): string {
+function publicMonitorPath(): string {
   const basePath = adminBasePath();
   return basePath ? `${basePath}/` : "/";
-}
-
-function normalizeSafePublicHref(raw?: string | null): string {
-  const trimmed = String(raw || "").trim();
-  if (!trimmed || trimmed.startsWith("//") || trimmed.includes("\\")) return "";
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const code = trimmed.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return "";
-  }
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed.startsWith("/")) return trimmed;
-  return "";
 }
 
 /**
@@ -149,11 +146,11 @@ function normalizeSafePublicHref(raw?: string | null): string {
  * 3. Default relative public path (`/` or `${adminBasePath}/`)
  */
 export function resolvePublicMonitorURL(
-  settings?: { public_url?: string | null; agent_endpoint?: string | null } | null,
+  settings?: { public_url?: string | null; agent_endpoint?: string | null } | null
 ): string {
-  const explicitPublic = normalizeSafePublicHref(settings?.public_url);
+  const explicitPublic = normalizeSafePublicURL(settings?.public_url);
   if (explicitPublic) return explicitPublic;
-  const configuredAgent = normalizeSafePublicHref(settings?.agent_endpoint);
+  const configuredAgent = normalizeSafePublicURL(settings?.agent_endpoint);
   if (configuredAgent) return configuredAgent;
   return publicMonitorPath();
 }
@@ -184,7 +181,7 @@ export async function unwrapResponse<T>(resp: Response, fallback: string): Promi
     throw new AdminApiError(
       message,
       resp.status,
-      Number.isFinite(retryAfterSec) ? retryAfterSec : undefined,
+      Number.isFinite(retryAfterSec) ? retryAfterSec : undefined
     );
   }
   return (await resp.json()) as T;

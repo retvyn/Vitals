@@ -1,5 +1,4 @@
-import type { MouseEvent } from "react";
-import { motion } from "motion/react";
+import { memo, type MouseEvent } from "react";
 import { useI18n } from "@/lib/i18n";
 import { adminPageHref, shouldHandleAdminNavigation } from "@/lib/sections";
 import type { AdminPage } from "@/lib/types";
@@ -13,7 +12,7 @@ export interface AdminSectionStripProps {
   onNavigate: (page: AdminPage, section?: string | null) => void;
 }
 
-export function AdminSectionStrip({
+export const AdminSectionStrip = memo(function AdminSectionStrip({
   currentPage,
   currentSection,
   sectionErrors,
@@ -43,7 +42,7 @@ export function AdminSectionStrip({
     <div className="border-b border-border bg-background">
       <nav
         aria-label={t(navItem?.labelKey ?? "admin.nav.settings")}
-        className="no-scrollbar mx-auto flex h-11 w-full max-w-[1280px] items-stretch gap-6 overflow-x-auto px-4 sm:px-6"
+        className="mx-auto no-scrollbar flex h-11 w-full max-w-[1280px] items-stretch gap-6 overflow-x-auto px-4 sm:px-6"
       >
         {children.map((child) => {
           const active = activeSection === child.id;
@@ -57,24 +56,20 @@ export function AdminSectionStrip({
               aria-current={active ? "page" : undefined}
               onClick={(event) => handleClick(event, child.id)}
               className={cn(
-                "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[2px] text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                "relative inline-flex shrink-0 items-center gap-1.5 rounded-[2px] text-[13px] whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                 active
                   ? "font-medium text-foreground"
-                  : "font-normal text-muted-foreground hover:text-foreground",
+                  : "font-normal text-muted-foreground hover:text-foreground"
               )}
             >
               <span>{label}</span>
               {hasError ? (
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 shrink-0 rounded-full bg-[#ff1744]"
-                />
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[#ff1744]" />
               ) : null}
               {active ? (
-                <motion.span
-                  layoutId="admin-section-underline"
-                  transition={{ type: "spring", stiffness: 460, damping: 36 }}
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[#171717] dark:bg-[#ededed]"
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-foreground"
                 />
               ) : null}
             </a>
@@ -83,4 +78,4 @@ export function AdminSectionStrip({
       </nav>
     </div>
   );
-}
+});

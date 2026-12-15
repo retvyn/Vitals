@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
-import { TriangleMark } from "@/components/canvas";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { TriangleMark } from "@/components/canvas/Primitives";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   DEFAULT_SITE_ICON,
   VITALS_GITHUB_URL,
@@ -8,64 +17,91 @@ import {
   resolveNodeId,
 } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { NodeView } from "@/lib/types";
+import type { NodeView, Snapshot } from "@/lib/types";
 import { useMonitorSocket } from "@/lib/ws";
-import { FleetConstellationView } from "./FleetConstellationView";
 import { FleetToolbar } from "./FleetToolbar";
 import { NodeCardGrid } from "./NodeCardGrid";
-import { NodeCompactTable } from "./NodeCompactTable";
-import { NodeInspector } from "./NodeInspector";
 import {
-  appendTelemetryBuffers,
+  appendFleetThroughputRing,
   buildGroupTabs,
   computeFleetMetrics,
   DEFAULT_GROUP,
   filterNodesByGroupSelection,
   filterPublicNodesBySearch,
-  getVisiblePublicNodes,
   readPublicUrlState,
   readStoredViewMode,
   REGION_GROUP,
   resolvePublicNodeStatus,
+  seedFleetThroughputSamples,
   sortPublicNodesDefault,
   splitGroupSelection,
   UNCONFIGURED_CHILD,
   writePublicUrlState,
   writeStoredViewMode,
+  type FleetThroughputRing,
   type PublicStatusFilter,
   type PublicUrlState,
   type PublicViewMode,
-  type TelemetryRingBuffers,
 } from "./public-helpers";
 import { PublicHeroCanvas } from "./PublicHeroCanvas";
-import {
-  PublicBackgroundBackdrop,
-  PublicConnectionAlert,
-  PublicTopbar,
-} from "./PublicTopbar";
+import { PublicBackgroundBackdrop, PublicConnectionAlert, PublicTopbar } from "./PublicTopbar";
 
-const STAGE_SPRING = { type: "spring", stiffness: 440, damping: 36 } as const;
+const NodeCompactTable = lazy(() =>
+  import("./NodeCompactTable").then((m) => ({ default: m.NodeCompactTable }))
+);
+const FleetConstellationView = lazy(() =>
+  import("./FleetConstellationView").then((m) => ({ default: m.FleetConstellationView }))
+);
+const NodeInspector = lazy(() =>
+  import("./NodeInspector").then((m) => ({ default: m.NodeInspector }))
+);
+
+function ViewModeFallback({ mode }: { mode: Exclude<PublicViewMode, "specimen"> }) {
+  if (mode === "constellation") {
+    return (
+      <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+        <Skeleton className="h-[460px] w-full rounded-[6px] lg:col-span-8" />
+        <Skeleton className="h-[460px] w-full rounded-[6px] lg:col-span-4" />
+      </div>
+    );
+  }
+  return <Skeleton className="h-[360px] w-full rounded-[6px]" />;
+}
 
 export function PublicMonitorApp() {
-  const { locale } = useI18n();
+  const { locale, applyDefaultLocale } = useI18n();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [urlState, setUrlState] = useState<PublicUrlState>(() => readPublicUrlState());
+  const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [viewMode, setViewMode] = useState<PublicViewMode>(() => readStoredViewMode());
+  const [clockSec, setClockSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [fleetRing, setFleetRing] = useState<FleetThroughputRing>({ samples: [] });
+
+  const handleSocketSnapshot = (next: Snapshot) => {
+    const nextNodes = next.nodes ?? [];
+    if (nextNodes.length === 0) return;
+    const now = Math.max(Math.floor(Date.now() / 1000), Number(next.generated_at || 0));
+    const rawGroup = urlState.group || DEFAULT_GROUP;
+    const { parentGroup } = splitGroupSelection(rawGroup);
+    let groupKey = rawGroup;
+    if (parentGroup === REGION_GROUP) {
+      const hasRegions = buildGroupTabs(nextNodes, next, locale).some(
+        (tab) => tab.id === REGION_GROUP
+      );
+      if (!hasRegions) groupKey = DEFAULT_GROUP;
+    }
+    const scopedNodes = filterNodesByGroupSelection(nextNodes, groupKey);
+    setFleetRing((prev) => appendFleetThroughputRing(prev, scopedNodes, now, groupKey, 2));
+  };
+
   const {
     snapshot,
     nodes,
     status: socketStatus,
     statusDetail,
-    lastUpdatedAt,
     reconnect,
-  } = useMonitorSocket({ scope: "public" });
-
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [urlState, setUrlState] = useState<PublicUrlState>(() => readPublicUrlState());
-  const [searchQuery, setSearchQuery] = useState("");
-  const [viewMode, setViewMode] = useState<PublicViewMode>(() => readStoredViewMode());
-  const [clockSec, setClockSec] = useState(() => Math.floor(Date.now() / 1000));
-  const [ringBuffers, setRingBuffers] = useState<TelemetryRingBuffers>({
-    fleetThroughput: [],
-    nodeCpu: {},
-  });
+  } = useMonitorSocket({ scope: "public", onSnapshot: handleSocketSnapshot });
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -100,22 +136,15 @@ export function PublicMonitorApp() {
     if (existing.href !== iconUrl) {
       existing.href = iconUrl;
     }
-  }, [snapshot?.settings?.site_title, snapshot?.settings?.home_title, snapshot?.settings?.site_icon]);
-
-  const visibleNodes = useMemo(() => getVisiblePublicNodes(nodes), [nodes]);
+  }, [
+    snapshot?.settings?.site_title,
+    snapshot?.settings?.home_title,
+    snapshot?.settings?.site_icon,
+  ]);
 
   useEffect(() => {
-    if (!snapshot || visibleNodes.length === 0) return;
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (cancelled) return;
-      const now = Math.max(Math.floor(Date.now() / 1000), Number(snapshot.generated_at || 0));
-      setRingBuffers((prev) => appendTelemetryBuffers(prev, visibleNodes, now));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [snapshot, lastUpdatedAt, visibleNodes]);
+    applyDefaultLocale(snapshot?.settings?.locale);
+  }, [snapshot?.settings?.locale, applyDefaultLocale]);
 
   const updateUrlState = useCallback(
     (patch: Partial<PublicUrlState>, historyMode: "push" | "replace" = "push") => {
@@ -125,7 +154,7 @@ export function PublicMonitorApp() {
         return next;
       });
     },
-    [],
+    []
   );
 
   const handleViewModeChange = useCallback((nextMode: PublicViewMode) => {
@@ -137,15 +166,23 @@ export function PublicMonitorApp() {
     (nextGroup: string) => {
       updateUrlState({ group: nextGroup || DEFAULT_GROUP }, "push");
     },
-    [updateUrlState],
+    [updateUrlState]
   );
+
+  const handleResetGroup = useCallback(() => {
+    handleSelectGroup(DEFAULT_GROUP);
+  }, [handleSelectGroup]);
 
   const handleStatusFilterChange = useCallback(
     (nextStatus: PublicStatusFilter) => {
       updateUrlState({ status: nextStatus }, "push");
     },
-    [updateUrlState],
+    [updateUrlState]
   );
+
+  const handleResetStatus = useCallback(() => {
+    handleStatusFilterChange("all");
+  }, [handleStatusFilterChange]);
 
   const handleSelectNode = useCallback(
     (node: NodeView) => {
@@ -153,7 +190,7 @@ export function PublicMonitorApp() {
       if (!id) return;
       updateUrlState({ node: id }, "push");
     },
-    [updateUrlState],
+    [updateUrlState]
   );
 
   const handleInspectorOpenChange = useCallback(
@@ -162,7 +199,7 @@ export function PublicMonitorApp() {
         updateUrlState({ node: "" }, "push");
       }
     },
-    [updateUrlState],
+    [updateUrlState]
   );
 
   const handleResetFilters = useCallback(() => {
@@ -179,16 +216,14 @@ export function PublicMonitorApp() {
   }, []);
 
   const effectiveNowSec = Math.max(clockSec, Number(snapshot?.generated_at || 0));
+  const coarseNowSec = Math.floor(effectiveNowSec / 15) * 15;
 
   const groupTabs = useMemo(
-    () => buildGroupTabs(visibleNodes, snapshot, locale),
-    [visibleNodes, snapshot, locale],
+    () => buildGroupTabs(nodes, snapshot, locale),
+    [nodes, snapshot, locale]
   );
 
-  const hasRegionTab = useMemo(
-    () => groupTabs.some((tab) => tab.id === REGION_GROUP),
-    [groupTabs],
-  );
+  const hasRegionTab = useMemo(() => groupTabs.some((tab) => tab.id === REGION_GROUP), [groupTabs]);
 
   const effectiveGroup = useMemo(() => {
     const { parentGroup } = splitGroupSelection(urlState.group);
@@ -207,57 +242,79 @@ export function PublicMonitorApp() {
   }, [effectiveGroup]);
 
   const groupFilteredNodes = useMemo(
-    () => filterNodesByGroupSelection(visibleNodes, effectiveGroup),
-    [visibleNodes, effectiveGroup],
+    () => filterNodesByGroupSelection(nodes, effectiveGroup),
+    [nodes, effectiveGroup]
+  );
+
+  const fleetThroughputHistory = useMemo(
+    () =>
+      fleetRing.groupKey === effectiveGroup && fleetRing.samples.length > 0
+        ? fleetRing.samples
+        : seedFleetThroughputSamples(groupFilteredNodes, effectiveNowSec),
+    [fleetRing, effectiveGroup, groupFilteredNodes, effectiveNowSec]
   );
 
   const kpiMetrics = useMemo(
     () => computeFleetMetrics(groupFilteredNodes, effectiveNowSec),
-    [groupFilteredNodes, effectiveNowSec],
+    [groupFilteredNodes, effectiveNowSec]
   );
 
   const statusFilteredNodes = useMemo(() => {
     if (urlState.status === "all") return groupFilteredNodes;
     return groupFilteredNodes.filter(
-      (node) => resolvePublicNodeStatus(node, effectiveNowSec) === urlState.status,
+      (node) => resolvePublicNodeStatus(node, effectiveNowSec) === urlState.status
     );
   }, [groupFilteredNodes, urlState.status, effectiveNowSec]);
 
   const displayNodes = useMemo(() => {
-    const searched = filterPublicNodesBySearch(statusFilteredNodes, searchQuery);
+    const searched = filterPublicNodesBySearch(statusFilteredNodes, deferredSearchQuery);
     return sortPublicNodesDefault(searched, effectiveNowSec);
-  }, [statusFilteredNodes, searchQuery, effectiveNowSec]);
+  }, [statusFilteredNodes, deferredSearchQuery, effectiveNowSec]);
 
   const inspectedNode = useMemo(() => {
     if (!urlState.node) return null;
     return (
-      visibleNodes.find(
-        (item) => resolveNodeId(item) === urlState.node || item.server_id === urlState.node,
+      nodes.find(
+        (item) => resolveNodeId(item) === urlState.node || item.server_id === urlState.node
       ) ?? null
     );
-  }, [visibleNodes, urlState.node]);
+  }, [nodes, urlState.node]);
 
-  const initialLoading = !snapshot && socketStatus === "connecting";
+  const hasSnapshot = Boolean(snapshot);
+  const initialLoading = !hasSnapshot && socketStatus === "connecting";
   const hasActiveFilters =
-    Boolean(searchQuery.trim()) ||
-    urlState.status !== "all" ||
-    effectiveGroup !== DEFAULT_GROUP;
+    Boolean(searchQuery.trim()) || urlState.status !== "all" || effectiveGroup !== DEFAULT_GROUP;
 
-  const emptyProps = {
-    hasSnapshot: Boolean(snapshot),
-    totalVisibleNodes: visibleNodes.length,
-    selectedGroup: effectiveGroup,
-    statusFilter: urlState.status,
-    searchQuery,
-    socketStatus,
-    statusDetail,
-    onReconnect: reconnect,
-    onResetFilters: handleResetFilters,
-    onResetGroup: () => handleSelectGroup(DEFAULT_GROUP),
-    onResetStatus: () => handleStatusFilterChange("all"),
-  };
+  const emptyProps = useMemo(
+    () => ({
+      hasSnapshot,
+      totalVisibleNodes: nodes.length,
+      selectedGroup: effectiveGroup,
+      statusFilter: urlState.status,
+      searchQuery,
+      socketStatus,
+      statusDetail,
+      onReconnect: reconnect,
+      onResetFilters: handleResetFilters,
+      onResetGroup: handleResetGroup,
+      onResetStatus: handleResetStatus,
+    }),
+    [
+      hasSnapshot,
+      nodes.length,
+      effectiveGroup,
+      urlState.status,
+      searchQuery,
+      socketStatus,
+      statusDetail,
+      reconnect,
+      handleResetFilters,
+      handleResetGroup,
+      handleResetStatus,
+    ]
+  );
 
-  const heroGlobeNodes = groupFilteredNodes.length > 0 ? groupFilteredNodes : visibleNodes;
+  const heroGlobeNodes = groupFilteredNodes.length > 0 ? groupFilteredNodes : nodes;
 
   return (
     <div className="relative flex min-h-screen flex-col bg-background text-foreground">
@@ -265,7 +322,7 @@ export function PublicMonitorApp() {
 
       <PublicTopbar
         settings={snapshot?.settings}
-        onBrandClick={() => handleSelectGroup(DEFAULT_GROUP)}
+        onBrandClick={handleResetGroup}
         onFocusSearch={handleFocusSearch}
       />
 
@@ -278,10 +335,11 @@ export function PublicMonitorApp() {
       <PublicHeroCanvas
         metrics={kpiMetrics}
         globeNodes={heroGlobeNodes}
+        nowSec={effectiveNowSec}
         selectedNodeId={urlState.node || null}
         selectedRegion={selectedRegionCode}
         onSelectNode={handleSelectNode}
-        fleetThroughputHistory={ringBuffers.fleetThroughput}
+        fleetThroughputHistory={fleetThroughputHistory}
         loading={initialLoading}
       />
 
@@ -298,46 +356,42 @@ export function PublicMonitorApp() {
           searchInputRef={searchInputRef}
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
-          visibleCount={displayNodes.length}
-          groupTotalCount={groupFilteredNodes.length}
           hasActiveFilters={hasActiveFilters}
           onResetFilters={handleResetFilters}
         />
 
-        <motion.div
-          key={viewMode}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={STAGE_SPRING}
-        >
+        <div key={viewMode} className="animate-in duration-150 fade-in slide-in-from-bottom-1">
           {viewMode === "specimen" ? (
             <NodeCardGrid
               nodes={displayNodes}
-              nowSec={effectiveNowSec}
+              nowSec={coarseNowSec}
               loading={initialLoading}
-              nodeCpuHistory={ringBuffers.nodeCpu}
               onSelectNode={handleSelectNode}
               emptyProps={emptyProps}
             />
           ) : viewMode === "ledger" ? (
-            <NodeCompactTable
-              nodes={displayNodes}
-              nowSec={effectiveNowSec}
-              loading={initialLoading}
-              onSelectNode={handleSelectNode}
-              emptyProps={emptyProps}
-            />
+            <Suspense fallback={<ViewModeFallback mode="ledger" />}>
+              <NodeCompactTable
+                nodes={displayNodes}
+                nowSec={effectiveNowSec}
+                loading={initialLoading}
+                onSelectNode={handleSelectNode}
+                emptyProps={emptyProps}
+              />
+            </Suspense>
           ) : (
-            <FleetConstellationView
-              nodes={displayNodes}
-              nowSec={effectiveNowSec}
-              loading={initialLoading}
-              selectedNodeId={urlState.node || null}
-              onSelectNode={handleSelectNode}
-              emptyProps={emptyProps}
-            />
+            <Suspense fallback={<ViewModeFallback mode="constellation" />}>
+              <FleetConstellationView
+                nodes={displayNodes}
+                nowSec={effectiveNowSec}
+                loading={initialLoading}
+                selectedNodeId={urlState.node || null}
+                onSelectNode={handleSelectNode}
+                emptyProps={emptyProps}
+              />
+            </Suspense>
           )}
-        </motion.div>
+        </div>
       </main>
 
       <footer className="border-t border-border py-6">
@@ -346,7 +400,7 @@ export function PublicMonitorApp() {
             href={VITALS_GITHUB_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-[4px] text-foreground transition-opacity hover:underline hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex items-center gap-2 rounded-[4px] text-foreground transition-opacity hover:underline hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
           >
             <TriangleMark size={15} />
             <span>Vitals</span>
@@ -355,12 +409,16 @@ export function PublicMonitorApp() {
         </div>
       </footer>
 
-      <NodeInspector
-        node={inspectedNode}
-        open={Boolean(inspectedNode)}
-        onOpenChange={handleInspectorOpenChange}
-        nowSec={effectiveNowSec}
-      />
+      {inspectedNode ? (
+        <Suspense fallback={null}>
+          <NodeInspector
+            node={inspectedNode}
+            open
+            onOpenChange={handleInspectorOpenChange}
+            nowSec={effectiveNowSec}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

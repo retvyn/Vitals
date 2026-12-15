@@ -1,5 +1,6 @@
-import { GlobalSignalCanvas, MicroSparkline } from "@/components/canvas";
-import { BraunTickMeter } from "@/components/shared";
+import { GlobalSignalCanvas } from "@/components/canvas/GlobalSignalCanvas";
+import { MicroSparkline } from "@/components/canvas/MicroSparkline";
+import { BraunTickMeter } from "@/components/shared/metric-bar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBinaryBytes, formatByteRate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -10,6 +11,7 @@ import type { FleetMetrics } from "./public-helpers";
 export interface PublicHeroCanvasProps {
   metrics: FleetMetrics;
   globeNodes: NodeView[];
+  nowSec: number;
   selectedNodeId: string | null;
   selectedRegion: string | null;
   onSelectNode: (node: NodeView) => void;
@@ -20,6 +22,7 @@ export interface PublicHeroCanvasProps {
 export function PublicHeroCanvas({
   metrics,
   globeNodes,
+  nowSec,
   selectedNodeId,
   selectedRegion,
   onSelectNode,
@@ -28,7 +31,7 @@ export function PublicHeroCanvas({
 }: PublicHeroCanvasProps) {
   const { locale } = useI18n();
   const isEn = locale === "en-US";
-  const isCompact = globeNodes.length <= 2;
+  const isCompact = !loading && globeNodes.length <= 2;
 
   const statusDotClass =
     metrics.total === 0
@@ -84,6 +87,7 @@ export function PublicHeroCanvas({
         <div className="min-w-0">
           <GlobalSignalCanvas
             nodes={globeNodes}
+            nowSec={nowSec}
             height={isCompact ? 236 : 272}
             selectedNodeId={selectedNodeId}
             selectedRegion={selectedRegion}
@@ -94,10 +98,16 @@ export function PublicHeroCanvas({
         {/* Right Column: Redesigned Live Fleet Telemetry Instrument Panel */}
         <div className="geist-card flex min-w-0 flex-col p-5 sm:p-6">
           {loading ? (
-            <div className="space-y-4">
-              <Skeleton className="h-5 w-48 rounded-[4px]" />
-              <Skeleton className="h-14 w-full rounded-[4px]" />
-              <div className="grid grid-cols-3 gap-4">
+            <div className="flex min-h-[214px] flex-col justify-between">
+              <div className="flex items-center justify-between border-b border-border pb-3.5">
+                <Skeleton className="h-4 w-44 rounded-[4px]" />
+                <Skeleton className="h-3.5 w-32 rounded-[4px]" />
+              </div>
+              <div className="flex items-center justify-between border-b border-border py-4">
+                <Skeleton className="h-10 w-64 rounded-[4px]" />
+                <Skeleton className="h-7 w-[104px] rounded-[4px]" />
+              </div>
+              <div className="grid grid-cols-1 gap-4 pt-4 sm:grid-cols-3">
                 <Skeleton className="h-14 w-full rounded-[4px]" />
                 <Skeleton className="h-14 w-full rounded-[4px]" />
                 <Skeleton className="h-14 w-full rounded-[4px]" />
@@ -126,8 +136,7 @@ export function PublicHeroCanvas({
                         </span>
                       ) : null}
                       <span>
-                        / {metrics.total}{" "}
-                        {isEn ? (metrics.total === 1 ? "Node" : "Nodes") : "节点"}
+                        / {metrics.total} {isEn ? (metrics.total === 1 ? "Node" : "Nodes") : "节点"}
                       </span>
                       {metrics.regionCount > 1 ? (
                         <span>
@@ -148,7 +157,7 @@ export function PublicHeroCanvas({
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border py-4">
                 <div className="flex flex-wrap items-center gap-6 sm:gap-8">
                   <div className="flex flex-col">
-                    <span className="font-mono text-[10px] tracking-[0.06em] uppercase text-muted-foreground">
+                    <span className="font-mono text-[10px] tracking-[0.06em] text-muted-foreground uppercase">
                       {isEn ? "Upstream" : "上行速率"}
                     </span>
                     <span className="mt-1.5 font-mono text-[20px] leading-none font-[450] tracking-[-0.03em] text-foreground tabular-nums sm:text-[22px]">
@@ -159,7 +168,7 @@ export function PublicHeroCanvas({
                   <div aria-hidden="true" className="hidden h-8 w-px bg-border sm:block" />
 
                   <div className="flex flex-col">
-                    <span className="font-mono text-[10px] tracking-[0.06em] uppercase text-muted-foreground">
+                    <span className="font-mono text-[10px] tracking-[0.06em] text-muted-foreground uppercase">
                       {isEn ? "Downstream" : "下行速率"}
                     </span>
                     <span className="mt-1.5 font-mono text-[20px] leading-none font-[450] tracking-[-0.03em] text-foreground tabular-nums sm:text-[22px]">
@@ -187,7 +196,7 @@ export function PublicHeroCanvas({
                   return (
                     <div key={item.key} className="flex min-w-0 flex-col gap-1.5">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-mono text-[10px] tracking-[0.06em] uppercase text-muted-foreground">
+                        <span className="font-mono text-[10px] tracking-[0.06em] text-muted-foreground uppercase">
                           {item.label}
                         </span>
                         <span
@@ -197,7 +206,7 @@ export function PublicHeroCanvas({
                               ? "text-muted-foreground"
                               : isHigh
                                 ? "text-[#ff1744] dark:text-[#ff4d6a]"
-                                : "text-foreground",
+                                : "text-foreground"
                           )}
                         >
                           {pct !== null ? `${Math.round(pct)}%` : "—"}

@@ -18,11 +18,21 @@ import {
   buildAgentInstallCommand,
   buildAgentWindowsInstallCommand,
 } from "@/lib/agent-install";
-import { copyTextToClipboard, formatVersionLabel, resolveNodeId, resolveNodeName } from "@/lib/format";
+import {
+  copyTextToClipboard,
+  formatVersionLabel,
+  resolveNodeId,
+  resolveNodeName,
+} from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { AgentUpdateInfo, NodeView, SettingsView } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { resolveAgentUpdateBadgeMeta } from "./node-form-utils";
+import {
+  isAgentUpdateInProgress,
+  isStaleAgentUpdateFailure,
+  normalizeCheckedUpdateInfo,
+  resolveAgentUpdateBadgeMeta,
+} from "./node-form-utils";
 
 export interface NodeUpdateDangerTabProps {
   node: NodeView;
@@ -57,10 +67,22 @@ export function NodeUpdateDangerTab({
   const nodeId = resolveNodeId(node);
   const nodeName = resolveNodeName(node);
   const currentVersion = node.stats.agent_version?.trim() || "";
-  const updateStateMeta = resolveAgentUpdateBadgeMeta(node.agent_update_state, locale);
-  const alreadyLatest = Boolean(
-    node.agent_update_supported && updateInfo?.latest_version && !updateInfo.available,
+  const effectiveUpdateInfo = normalizeCheckedUpdateInfo(node, updateInfo);
+  const inProgress = isAgentUpdateInProgress(node);
+  const staleFailure = isStaleAgentUpdateFailure(node, effectiveUpdateInfo);
+  const updateStateMeta = resolveAgentUpdateBadgeMeta(
+    node.agent_update_state,
+    locale,
+    node,
+    effectiveUpdateInfo
   );
+  const alreadyLatest = Boolean(
+    node.agent_update_supported &&
+    effectiveUpdateInfo?.latest_version &&
+    effectiveUpdateInfo.supported !== false &&
+    !effectiveUpdateInfo.available
+  );
+  const visibleUpdateMessage = staleFailure ? "" : node.agent_update_message?.trim() || "";
   const endpoint =
     settings?.agent_endpoint?.trim() || settings?.agent_endpoint_suggestion?.trim() || "";
   const rawToken = settings?.agent_token?.trim() || "";
@@ -107,7 +129,7 @@ export function NodeUpdateDangerTab({
                   ? "text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_35%,transparent)]"
                   : updateStateMeta.tone === "online"
                     ? "bg-background text-[var(--ink-terminal)] shadow-[var(--geist-shadow-subtle-2)]"
-                    : "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]",
+                    : "bg-primary text-primary-foreground"
               )}
             >
               {updateStateMeta.label}
@@ -120,7 +142,7 @@ export function NodeUpdateDangerTab({
             <div className="geist-eyebrow text-muted-foreground">
               {isEn ? "CURRENT" : "当前版本"}
             </div>
-            <div className="font-mono text-sm tabular-nums text-foreground">
+            <div className="font-mono text-sm text-foreground tabular-nums">
               {formatVersionLabel(currentVersion)}
             </div>
           </div>
@@ -128,7 +150,7 @@ export function NodeUpdateDangerTab({
             <div className="geist-eyebrow text-muted-foreground">
               {isEn ? "TARGET / LATEST" : "目标 / 最新版本"}
             </div>
-            <div className="font-mono text-sm tabular-nums text-foreground">
+            <div className="font-mono text-sm text-foreground tabular-nums">
               {checkingUpdate
                 ? isEn
                   ? "Checking…"
@@ -137,9 +159,9 @@ export function NodeUpdateDangerTab({
                   ? isEn
                     ? "Up to date"
                     : "已是最新"
-                  : updateInfo?.latest_version
-                    ? formatVersionLabel(updateInfo.latest_version)
-                    : node.agent_update_target_version
+                  : effectiveUpdateInfo?.latest_version
+                    ? formatVersionLabel(effectiveUpdateInfo.latest_version)
+                    : !staleFailure && node.agent_update_target_version
                       ? formatVersionLabel(node.agent_update_target_version)
                       : isEn
                         ? "Not checked"
@@ -157,10 +179,8 @@ export function NodeUpdateDangerTab({
           </p>
         ) : (
           <>
-            {node.agent_update_message?.trim() ? (
-              <p className="font-mono text-[11px] text-muted-foreground">
-                {node.agent_update_message.trim()}
-              </p>
+            {visibleUpdateMessage ? (
+              <p className="font-mono text-[11px] text-muted-foreground">{visibleUpdateMessage}</p>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -181,7 +201,14 @@ export function NodeUpdateDangerTab({
               <Button
                 type="button"
                 size="sm"
-                disabled={disabled || triggeringUpdate || alreadyLatest || !currentVersion}
+                disabled={
+                  disabled ||
+                  triggeringUpdate ||
+                  alreadyLatest ||
+                  inProgress ||
+                  !currentVersion ||
+                  effectiveUpdateInfo?.supported === false
+                }
                 onClick={() => void onTriggerUpdate()}
                 className="gap-1.5"
               >

@@ -34,12 +34,6 @@ export interface AdminNavItemSpec {
   children?: readonly AdminNavChildSpec[];
 }
 
-export interface AdminNavGroupSpec {
-  id: "overview" | "fleet" | "ops";
-  labelKey: I18nKey;
-  items: readonly AdminNavItemSpec[];
-}
-
 export type AdminSectionErrors = Partial<Record<AdminPage, readonly string[]>>;
 
 const SECTION_LABEL_KEYS: Record<string, I18nKey> = {
@@ -125,52 +119,8 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItemSpec[] = [
   },
 ];
 
-export const ADMIN_NAV_GROUPS: readonly AdminNavGroupSpec[] = [
-  {
-    id: "overview",
-    labelKey: "admin.nav.group.overview",
-    items: ADMIN_NAV_ITEMS.filter((item) => item.id === "dashboard"),
-  },
-  {
-    id: "fleet",
-    labelKey: "admin.nav.group.fleet",
-    items: ADMIN_NAV_ITEMS.filter(
-      (item) => item.id === "servers" || item.id === "groups" || item.id === "probes",
-    ),
-  },
-  {
-    id: "ops",
-    labelKey: "admin.nav.group.ops",
-    items: ADMIN_NAV_ITEMS.filter(
-      (item) =>
-        item.id === "alerts" ||
-        item.id === "ai" ||
-        item.id === "settings" ||
-        item.id === "logs",
-    ),
-  },
-];
-
-export const ADMIN_PAGE_LABEL_KEYS: Record<AdminPage, I18nKey> = {
-  dashboard: "admin.nav.dashboard",
-  servers: "admin.nav.servers",
-  groups: "admin.nav.groups",
-  probes: "admin.nav.probes",
-  settings: "admin.nav.settings",
-  alerts: "admin.nav.alerts",
-  ai: "admin.nav.ai",
-  logs: "admin.nav.logs",
-};
-
 export function findAdminNavItem(page: AdminPage): AdminNavItemSpec | undefined {
   return ADMIN_NAV_ITEMS.find((item) => item.id === page);
-}
-
-export function resolveSectionLabelKey(page: AdminPage, sectionId: string | null): I18nKey | null {
-  if (!sectionId) return null;
-  const found = adminPageSections(page).find((item) => item.id === sectionId);
-  if (!found) return null;
-  return SECTION_LABEL_KEYS[found.labelKey] ?? null;
 }
 
 export function readInitialAdminPage(): AdminPage {
@@ -203,7 +153,7 @@ export function syncAdminURL(
   page: AdminPage,
   section: string | null,
   replace = false,
-  historyIndex?: number,
+  historyIndex?: number
 ): void {
   if (typeof window === "undefined") return;
   let nextURL: URL;
@@ -270,7 +220,7 @@ export function triggerFileDownload(blob: Blob, filename: string): void {
 
 export function resolveBrandTitle(
   settings: SettingsView | null,
-  publicSettings: PublicSettings | BootPublicSettings | null,
+  publicSettings: PublicSettings | BootPublicSettings | null
 ): string {
   return (
     settings?.site_title ||

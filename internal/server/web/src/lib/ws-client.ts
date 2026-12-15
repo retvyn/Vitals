@@ -32,7 +32,10 @@ const PUBLIC_FALLBACK_POLL_MS = 10_000;
 export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSocketConnection {
   const { scope } = options;
   const reconnectDelayMs = Math.max(0, Number(options.reconnectDelayMs ?? 1000));
-  const reconnectMaxDelayMs = Math.max(reconnectDelayMs, Number(options.reconnectMaxDelayMs ?? 8000));
+  const reconnectMaxDelayMs = Math.max(
+    reconnectDelayMs,
+    Number(options.reconnectMaxDelayMs ?? 8000)
+  );
   const staleTimeoutMs = Math.max(1000, Number(options.staleTimeoutMs ?? DEFAULT_STALE_TIMEOUT_MS));
   const probeTimeoutMs = Math.min(DEFAULT_PROBE_TIMEOUT_MS, staleTimeoutMs);
 
@@ -53,6 +56,8 @@ export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSock
   let staleTimer: ReturnType<typeof setTimeout> | null = null;
   let probeTimer: ReturnType<typeof setTimeout> | null = null;
   let publicFallbackTimer: ReturnType<typeof setInterval> | null = null;
+  let pendingDeltaFlush: number | ReturnType<typeof setTimeout> | null = null;
+  let pendingDeltaUsesRaf = false;
   let lastSnapshot: Snapshot | null = null;
   let lastMessageAt = 0;
   let connectStartedAt = 0;
@@ -62,6 +67,35 @@ export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSock
   let pageHidden = false;
   let sessionCheckInFlight = false;
   const liveLock = createLiveLockManager(`vitals-${scope}-live-ws`);
+
+  const cancelPendingDeltaFlush = () => {
+    if (pendingDeltaFlush === null) return;
+    if (pendingDeltaUsesRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(pendingDeltaFlush as number);
+    } else {
+      clearTimeout(pendingDeltaFlush as ReturnType<typeof setTimeout>);
+    }
+    pendingDeltaFlush = null;
+    pendingDeltaUsesRaf = false;
+  };
+
+  const scheduleDeltaFlush = () => {
+    if (pendingDeltaFlush !== null) return;
+    const flush = () => {
+      pendingDeltaFlush = null;
+      pendingDeltaUsesRaf = false;
+      if (!closed && lastSnapshot) {
+        options.onSnapshot(lastSnapshot);
+      }
+    };
+    if (typeof requestAnimationFrame === "function") {
+      pendingDeltaUsesRaf = true;
+      pendingDeltaFlush = requestAnimationFrame(flush);
+    } else {
+      pendingDeltaUsesRaf = false;
+      pendingDeltaFlush = setTimeout(flush, 16);
+    }
+  };
 
   const clearSocketTimers = () => {
     connectingTimer = clearTimeoutRef(connectingTimer);
@@ -81,6 +115,14 @@ export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSock
     void fetchPublicSnapshot()
       .then((snap) => {
         if (closed) return;
+        if (hasReceivedInitialSnapshot && socket?.readyState === WebSocket.OPEN) return;
+        if (
+          lastSnapshot &&
+          Number(lastSnapshot.generated_at || 0) > Number(snap.generated_at || 0)
+        ) {
+          return;
+        }
+        cancelPendingDeltaFlush();
         lastSnapshot = snap;
         hasReceivedInitialSnapshot = true;
         options.onSnapshot(snap);
@@ -129,15 +171,30 @@ export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSock
 
   const armConnectingTimer = (target: WebSocket, timeoutMs = STUCK_CONNECTING_TIMEOUT_MS) => {
     connectingTimer = clearTimeoutRef(connectingTimer);
-    if (closed || pageHidden || isDocumentHidden() || socket !== target || target.readyState !== WebSocket.CONNECTING) {
+    if (
+      closed ||
+      pageHidden ||
+      isDocumentHidden() ||
+      socket !== target ||
+      target.readyState !== WebSocket.CONNECTING
+    ) {
       return;
     }
-    connectingTimer = setTimeout(() => {
-      connectingTimer = null;
-      if (!closed && !pageHidden && !isDocumentHidden() && socket === target && target.readyState === WebSocket.CONNECTING) {
-        abortAndReconnect(target, true);
-      }
-    }, Math.max(1000, timeoutMs));
+    connectingTimer = setTimeout(
+      () => {
+        connectingTimer = null;
+        if (
+          !closed &&
+          !pageHidden &&
+          !isDocumentHidden() &&
+          socket === target &&
+          target.readyState === WebSocket.CONNECTING
+        ) {
+          abortAndReconnect(target, true);
+        }
+      },
+      Math.max(1000, timeoutMs)
+    );
   };
 
   const probeSocket = (target: WebSocket, controlType: "ping" | "resume" = "ping") => {
@@ -196,13 +253,14 @@ export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSock
     try {
       const payload = JSON.parse(String(event.data)) as unknown;
       if (isSnapshotPayload(payload)) {
+        cancelPendingDeltaFlush();
         lastSnapshot = payload;
         hasReceivedInitialSnapshot = true;
         options.onSnapshot(payload);
       } else if (isNodeDeltaPayload(payload)) {
         lastSnapshot = mergeNodeDelta(lastSnapshot, payload);
         hasReceivedInitialSnapshot = true;
-        options.onSnapshot(lastSnapshot);
+        scheduleDeltaFlush();
       } else if (!isKeepalivePayload(payload)) {
         // Ignore unknown message shapes
       }
@@ -272,7 +330,11 @@ export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSock
 
   const recoverConnection = (forceProbe: boolean, fromWake = false) => {
     if (closed || pageHidden) return;
-    if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
+    if (
+      !socket ||
+      socket.readyState === WebSocket.CLOSED ||
+      socket.readyState === WebSocket.CLOSING
+    ) {
       reconnectTimer = clearTimeoutRef(reconnectTimer);
       clearSocketTimers();
       socket = null;
@@ -333,6 +395,7 @@ export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSock
       pageHidden = true;
       pausedOnServer = false;
       liveLock.release();
+      cancelPendingDeltaFlush();
       reconnectTimer = clearTimeoutRef(reconnectTimer);
       clearSocketTimers();
       stopPublicFallback();
@@ -353,6 +416,7 @@ export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSock
     if (closed) return;
     closed = true;
     liveLock.release();
+    cancelPendingDeltaFlush();
     stopPublicFallback();
     unbindLifecycle();
     reconnectTimer = clearTimeoutRef(reconnectTimer);
@@ -368,5 +432,12 @@ export function connectMonitorSocket(options: MonitorSocketOptions): MonitorSock
   if (scope === "public") pollPublicSnapshot();
   connect();
 
-  return { close: closeConnection, reconnect: () => recoverConnection(true) };
+  const syncSnapshot = (next: Snapshot) => {
+    if (closed) return;
+    cancelPendingDeltaFlush();
+    lastSnapshot = next;
+    hasReceivedInitialSnapshot = true;
+  };
+
+  return { close: closeConnection, reconnect: () => recoverConnection(true), syncSnapshot };
 }

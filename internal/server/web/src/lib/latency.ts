@@ -7,7 +7,7 @@ export const PUBLIC_HISTORY_RANGES: readonly PublicHistoryRangeKey[] = [
   "7d",
 ] as const;
 
-export const PUBLIC_HISTORY_WINDOW_SEC: Record<PublicHistoryRangeKey, number> = {
+const PUBLIC_HISTORY_WINDOW_SEC: Record<PublicHistoryRangeKey, number> = {
   "1h": 3600,
   "6h": 6 * 3600,
   "24h": 24 * 3600,
@@ -19,14 +19,6 @@ export interface LiveProbeSample {
   latency: number | null;
   loss: number | null;
 }
-
-export const PROBE_CHART_COLORS: readonly string[] = [
-  "var(--chart-1)",
-  "var(--chart-2)",
-  "var(--chart-3)",
-  "var(--chart-4)",
-  "var(--chart-5)",
-] as const;
 
 function normalizeNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
@@ -48,13 +40,13 @@ function medianInPlaceFloat64(buf: Float64Array, len: number): number {
   return len & 1 ? buf[mid] : (buf[mid - 1] + buf[mid]) / 2;
 }
 
-export interface ClipLatencyOptions {
+interface ClipLatencyOptions {
   window?: number;
   k?: number;
   floorMs?: number;
 }
 
-export interface ClipLatencyResult {
+interface ClipLatencyResult {
   series: Array<number | null>;
   raw: Map<number, number>;
 }
@@ -65,7 +57,7 @@ export interface ClipLatencyResult {
  */
 export function clipLatencySpikes(
   series: ReadonlyArray<number | null | undefined>,
-  options: ClipLatencyOptions = {},
+  options: ClipLatencyOptions = {}
 ): ClipLatencyResult {
   const windowSize = options.window ?? 7;
   const k = options.k ?? 3;
@@ -155,7 +147,7 @@ export function clipLatencySpikes(
   return { series: result, raw };
 }
 
-export interface InterpolateGapOptions {
+interface InterpolateGapOptions {
   maxGapSec?: number;
   multiplier?: number;
   fallbackGapSec?: number;
@@ -166,7 +158,7 @@ export interface InterpolateGapOptions {
 function resolveLatencyInterpolationGapSec(
   times: ReadonlyArray<number>,
   validIndices: number[],
-  options: InterpolateGapOptions = {},
+  options: InterpolateGapOptions = {}
 ): number {
   const explicitMax = Number(options.maxGapSec);
   if (Number.isFinite(explicitMax) && explicitMax > 0) {
@@ -197,7 +189,7 @@ function resolveLatencyInterpolationGapSec(
 export function interpolateLatencyGaps(
   series: ReadonlyArray<number | null | undefined>,
   times: ReadonlyArray<number>,
-  options: InterpolateGapOptions = {},
+  options: InterpolateGapOptions = {}
 ): Array<number | null> {
   if (!Array.isArray(series) || series.length === 0) return [];
   const out = series.map((v) => normalizeNumber(v));
@@ -242,7 +234,6 @@ export function interpolateLatencyGaps(
 export interface ProbeChartSeriesMeta {
   key: string;
   label: string;
-  color: string;
   latestMs: number | null;
   avgMs: number | null;
   p95Ms: number | null;
@@ -250,20 +241,21 @@ export interface ProbeChartSeriesMeta {
   clippedCount: number;
 }
 
-export interface ProbeChartPoint {
+interface ProbeChartPoint {
   time: number;
   [probeKey: string]: number | null;
 }
 
-export interface ProbeChartDataset {
+interface ProbeChartDataset {
   points: ProbeChartPoint[];
   series: ProbeChartSeriesMeta[];
   rawBySeries: Record<string, Map<number, number>>;
+  lossBySeries: Record<string, Array<number | null>>;
 }
 
-export function computeProbeStats(
+function computeProbeStats(
   latency: ReadonlyArray<number | null>,
-  loss: ReadonlyArray<number | null>,
+  loss: ReadonlyArray<number | null>
 ): { latestMs: number | null; avgMs: number | null; p95Ms: number | null; lossPct: number | null } {
   const validLat: number[] = [];
   let latestMs: number | null = null;
@@ -274,9 +266,7 @@ export function computeProbeStats(
       latestMs = n;
     }
   }
-  const validLoss = loss
-    .map((v) => normalizeNumber(v))
-    .filter((v): v is number => v !== null);
+  const validLoss = loss.map((v) => normalizeNumber(v)).filter((v): v is number => v !== null);
   let avgMs: number | null = null;
   let p95Ms: number | null = null;
   if (validLat.length > 0) {
@@ -286,24 +276,26 @@ export function computeProbeStats(
     p95Ms = sorted[p95Idx];
   }
   const lossPct =
-    validLoss.length > 0
-      ? validLoss.reduce((acc, v) => acc + v, 0) / validLoss.length
-      : null;
+    validLoss.length > 0 ? validLoss.reduce((acc, v) => acc + v, 0) / validLoss.length : null;
   return { latestMs, avgMs, p95Ms, lossPct };
 }
 
+export function toProbeSeriesKey(name: string): string {
+  return `probe:${name}`;
+}
+
 /**
- * Aligns multiple probe histories onto a unified sorted timeline for Recharts.
+ * Aligns multiple probe histories onto a unified sorted timeline for the latency oscilloscope.
  */
 export function buildProbeChartSeries(
   tests: Record<string, TestHistoryEntry | undefined>,
-  options: { clipSpikes?: boolean; interpolateGaps?: boolean } = {},
+  options: { clipSpikes?: boolean; interpolateGaps?: boolean } = {}
 ): ProbeChartDataset {
-  const entries = Object.entries(tests).filter(
-    (entry): entry is [string, TestHistoryEntry] => Boolean(entry[1]),
+  const entries = Object.entries(tests).filter((entry): entry is [string, TestHistoryEntry] =>
+    Boolean(entry[1])
   );
   if (entries.length === 0) {
-    return { points: [], series: [], rawBySeries: {} };
+    return { points: [], series: [], rawBySeries: {}, lossBySeries: {} };
   }
 
   const timeSet = new Set<number>();
@@ -318,8 +310,10 @@ export function buildProbeChartSeries(
   const points: ProbeChartPoint[] = timeline.map((time) => ({ time }));
   const series: ProbeChartSeriesMeta[] = [];
   const rawBySeries: Record<string, Map<number, number>> = {};
+  const lossBySeries: Record<string, Array<number | null>> = {};
 
-  entries.forEach(([key, entry], idx) => {
+  entries.forEach(([key, entry]) => {
+    const dataKey = toProbeSeriesKey(key);
     const alignedLatency: Array<number | null> = new Array(timeline.length).fill(null);
     const alignedLoss: Array<number | null> = new Array(timeline.length).fill(null);
     const srcTimes = entry.times || [];
@@ -345,16 +339,16 @@ export function buildProbeChartSeries(
       ? clipLatencySpikes(working)
       : { series: working, raw: new Map<number, number>() };
 
-    rawBySeries[key] = clipped.raw;
+    rawBySeries[dataKey] = clipped.raw;
+    lossBySeries[dataKey] = alignedLoss;
     for (let i = 0; i < timeline.length; i += 1) {
-      points[i][key] = clipped.series[i];
+      points[i][dataKey] = clipped.series[i];
     }
 
     const stats = computeProbeStats(entry.latency || [], entry.loss || []);
     series.push({
-      key,
+      key: dataKey,
       label: key,
-      color: PROBE_CHART_COLORS[idx % PROBE_CHART_COLORS.length],
       latestMs: stats.latestMs,
       avgMs: stats.avgMs,
       p95Ms: stats.p95Ms,
@@ -363,7 +357,7 @@ export function buildProbeChartSeries(
     });
   });
 
-  return { points, series, rawBySeries };
+  return { points, series, rawBySeries, lossBySeries };
 }
 
 /**
@@ -373,7 +367,7 @@ export function buildProbeChartSeries(
 export function mergeProbeHistoryWithLive(
   historyTests: Record<string, TestHistoryEntry | undefined> | null | undefined,
   liveSamplesByProbe: Record<string, ReadonlyArray<LiveProbeSample> | undefined>,
-  range: PublicHistoryRangeKey,
+  range: PublicHistoryRangeKey
 ): Record<string, TestHistoryEntry> {
   const windowSec = PUBLIC_HISTORY_WINDOW_SEC[range] || 3600;
   const keys = new Set<string>([

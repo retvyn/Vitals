@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Pause, Play, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, PageHeader } from "@/components/shared";
@@ -27,12 +26,13 @@ type LevelCounts = Record<Exclude<AdminLogLevel, "all" | "silent">, number>;
 
 const EMPTY_COUNTS: LevelCounts = { info: 0, warning: 0, error: 0, debug: 0 };
 
-export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
+const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps) {
   const { locale, t } = useI18n();
   const isEn = locale === "en-US";
 
   const [level, setLevel] = useState<AdminLogLevel>(initialLevel);
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [paused, setPaused] = useState(false);
   const [entries, setEntries] = useState<AdminLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,6 +43,7 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
   const [copiedDetailId, setCopiedDetailId] = useState<number | null>(null);
 
   const inFlightRef = useRef(false);
+  const reqSeqRef = useRef(0);
   const lastSignatureRef = useRef("");
   const errorNotifiedRef = useRef(false);
   const copiedTimerRef = useRef<number | null>(null);
@@ -50,9 +51,11 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
   const loadLogs = useCallback(
     async (targetLevel: AdminLogLevel, force = false) => {
       if (inFlightRef.current && !force) return;
+      const seq = ++reqSeqRef.current;
       inFlightRef.current = true;
       try {
         const data = await fetchAdminLogs(targetLevel, LOG_LIMIT);
+        if (seq !== reqSeqRef.current) return;
         const list = Array.isArray(data.entries) ? data.entries : [];
         const sorted = [...list].sort((a, b) => b.id - a.id || b.timestamp - a.timestamp);
         const signature = `${targetLevel}:${sorted.length}:${sorted[0]?.id ?? ""}:${
@@ -75,30 +78,31 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
               }
             }
             setLevelCounts(nextCounts);
-          } else if (targetLevel !== "silent") {
-            setLevelCounts((prev) => ({ ...prev, [targetLevel]: sorted.length }));
           }
         }
       } catch (error) {
+        if (seq !== reqSeqRef.current) return;
         setSyncFailed(true);
         setLoading(false);
-        if (!errorNotifiedRef.current && !(error instanceof AdminApiError && error.status === 401)) {
+        if (
+          !errorNotifiedRef.current &&
+          !(error instanceof AdminApiError && error.status === 401)
+        ) {
           toast.error(getErrorMessage(error, isEn ? "Failed to load logs" : "加载日志失败"));
           errorNotifiedRef.current = true;
         }
       } finally {
-        inFlightRef.current = false;
+        if (seq === reqSeqRef.current) {
+          inFlightRef.current = false;
+        }
       }
     },
-    [isEn],
+    [isEn]
   );
 
   useEffect(() => {
     lastSignatureRef.current = "";
-    const timer = window.setTimeout(() => {
-      void loadLogs(level, true);
-    }, 0);
-    return () => window.clearTimeout(timer);
+    void loadLogs(level, true);
   }, [level, loadLogs]);
 
   useEffect(() => {
@@ -126,17 +130,16 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
   }, []);
 
   const filteredEntries = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
+    const keyword = deferredSearch.trim().toLowerCase();
     if (!keyword) return entries;
     return entries.filter((entry) => {
       const msg = String(entry.message || "").toLowerCase();
       const src = String(entry.source || "").toLowerCase();
       return msg.includes(keyword) || src.includes(keyword) || entry.level.includes(keyword);
     });
-  }, [entries, search]);
+  }, [entries, deferredSearch]);
 
-  const totalCount =
-    levelCounts.info + levelCounts.warning + levelCounts.error + levelCounts.debug;
+  const totalCount = levelCounts.info + levelCounts.warning + levelCounts.error + levelCounts.debug;
 
   const columns = useMemo(() => buildLogColumns(locale, t), [locale, t]);
 
@@ -148,7 +151,7 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
       toast.success(
         isEn
           ? `Copied ${filteredEntries.length} log entries`
-          : `已复制 ${filteredEntries.length} 条日志`,
+          : `已复制 ${filteredEntries.length} 条日志`
       );
     } catch {
       toast.error(isEn ? "Clipboard copy failed" : "复制失败，请检查剪贴板权限");
@@ -186,57 +189,46 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div
-            role="tablist"
+            role="group"
             aria-label={t("admin.logs.level")}
             className="no-scrollbar flex items-center gap-1 overflow-x-auto"
           >
             {TAB_LEVELS.map((lvl) => {
               const active = level === lvl;
               const count =
-                lvl === "all" ? totalCount : levelCounts[lvl as keyof LevelCounts] ?? 0;
+                lvl === "all" ? totalCount : (levelCounts[lvl as keyof LevelCounts] ?? 0);
               const isMutedEmpty = !active && lvl !== "all" && count === 0;
 
               return (
                 <button
                   key={lvl}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-pressed={active}
                   onClick={() => setLevel(lvl)}
                   className={cn(
-                    "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                    "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                     active
-                      ? "font-medium text-primary-foreground"
+                      ? "bg-primary font-medium text-primary-foreground"
                       : isMutedEmpty
                         ? "text-muted-foreground/50 hover:bg-muted/50 hover:text-muted-foreground"
-                        : "text-[var(--ink-secondary)] hover:bg-muted/70 hover:text-foreground",
+                        : "text-[var(--ink-secondary)] hover:bg-muted/70 hover:text-foreground"
                   )}
                 >
-                  {active ? (
-                    <motion.span
-                      layoutId="logs-level-pill"
-                      transition={{ type: "spring", stiffness: 460, damping: 36 }}
-                      className="pointer-events-none absolute inset-0 rounded-[6px] bg-primary"
-                    />
-                  ) : null}
                   {lvl !== "all" && (active || count > 0) ? (
                     <span
                       aria-hidden="true"
-                      className={cn(
-                        "relative z-10 size-1.5 shrink-0 rounded-full",
-                        getLogLevelDotClass(lvl),
-                      )}
+                      className={cn("size-1.5 shrink-0 rounded-full", getLogLevelDotClass(lvl))}
                     />
                   ) : null}
-                  <span className="relative z-10">{getLogLevelLabel(lvl, locale)}</span>
+                  <span>{getLogLevelLabel(lvl, locale)}</span>
                   <span
                     className={cn(
-                      "relative z-10 font-mono text-[11px] tabular-nums",
+                      "font-mono text-[11px] tabular-nums",
                       active
                         ? "text-primary-foreground/75"
                         : isMutedEmpty
                           ? "text-muted-foreground/45"
-                          : "text-muted-foreground",
+                          : "text-muted-foreground"
                     )}
                   >
                     {count}
@@ -285,7 +277,7 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
                     ? "bg-[#ff1744]"
                     : paused
                       ? "bg-muted-foreground"
-                      : "bg-[#297a3a] dark:bg-[#3dd68c]",
+                      : "bg-[#297a3a] dark:bg-[#3dd68c]"
                 )}
               />
               {paused ? (
@@ -323,7 +315,7 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 px-2.5 text-xs"
+              className="h-8 gap-1.5 px-2.5 text-xs tabular-nums"
               disabled={filteredEntries.length === 0}
               onClick={() => void handleCopyFiltered()}
             >
@@ -344,6 +336,7 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
           showSearch={false}
           enablePagination
           pageSize={50}
+          paginationResetKey={`${level}\0${deferredSearch.trim()}`}
           getRowId={(row) => String(row.id)}
           onRowClick={(entry) => setDetailEntry(entry)}
           emptyTitle={t("admin.logs.empty")}
@@ -373,4 +366,6 @@ export default function LogsPage({ initialLevel = "all" }: LogsPageProps) {
       />
     </div>
   );
-}
+});
+
+export default LogsPage;

@@ -106,7 +106,7 @@ export function serializeEditableTree(tree: EditableGroupNode[]): string {
     tree.map((group) => ({
       name: String(group.name || ""),
       children: (group.children || []).map((tag) => ({ name: String(tag.name || "") })),
-    })),
+    }))
   );
 }
 
@@ -142,7 +142,7 @@ export function findCurrentSelectionById(tree: EditableGroupNode[], id: string):
 export function collectGroupMoves(
   tree: EditableGroupNode[],
   baseline: Map<string, string>,
-  deletionMoves: PendingDeletionMove[],
+  deletionMoves: PendingDeletionMove[]
 ): GroupMove[] {
   const moves: GroupMove[] = [];
   const seen = new Set<string>();
@@ -186,7 +186,7 @@ function validateName(
   raw: string,
   kind: "group" | "tag",
   seen: Set<string>,
-  isEn: boolean,
+  isEn: boolean
 ): string | null {
   const name = raw.trim();
   const label = kind === "group" ? (isEn ? "Group" : "分组") : isEn ? "Tag" : "标签";
@@ -204,10 +204,7 @@ function validateName(
   return null;
 }
 
-export function validateDraftTree(
-  tree: EditableGroupNode[],
-  locale: Locale,
-): TreeValidationResult {
+export function validateDraftTree(tree: EditableGroupNode[], locale: Locale): TreeValidationResult {
   const isEn = locale === "en-US";
   const groupErrors: Record<string, string> = {};
   const tagErrors: Record<string, string> = {};
@@ -275,7 +272,7 @@ export function resolveItemNodeCount(
   itemId: string,
   kind: "group" | "tag",
   baseline: Map<string, string>,
-  usage: GroupUsageStats,
+  usage: GroupUsageStats
 ): number {
   const baseSel = baseline.get(itemId);
   if (!baseSel) return 0;
@@ -285,8 +282,7 @@ export function resolveItemNodeCount(
 }
 
 type LocatedRow =
-  | { kind: "group"; groupIndex: number }
-  | { kind: "tag"; groupIndex: number; tagIndex: number };
+  { kind: "group"; groupIndex: number } | { kind: "tag"; groupIndex: number; tagIndex: number };
 
 export function locateTreeRow(tree: EditableGroupNode[], rowId: string): LocatedRow | null {
   for (let g = 0; g < tree.length; g += 1) {
@@ -303,7 +299,7 @@ export function moveGroupInTree(
   tree: EditableGroupNode[],
   groupId: string,
   overId: string,
-  edge: "top" | "bottom",
+  edge: "top" | "bottom"
 ): EditableGroupNode[] {
   const from = tree.findIndex((g) => g.id === groupId);
   const over = locateTreeRow(tree, overId);
@@ -321,7 +317,7 @@ export function moveTagInTree(
   tree: EditableGroupNode[],
   tagId: string,
   overId: string,
-  edge: "top" | "bottom",
+  edge: "top" | "bottom"
 ): EditableGroupNode[] {
   const source = locateTreeRow(tree, tagId);
   const over = locateTreeRow(tree, overId);

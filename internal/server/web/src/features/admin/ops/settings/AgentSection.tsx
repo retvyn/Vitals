@@ -15,7 +15,13 @@ import { copyTextToClipboard } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { SettingsView } from "@/lib/types";
 import { isLoopbackAgentHost } from "@/lib/validation";
-import { EditorialBandStack, EditorialSectionGrid, OpsFieldRow, OpsNotice, bi } from "../ops-shared";
+import {
+  EditorialBandStack,
+  EditorialSectionGrid,
+  OpsFieldRow,
+  OpsNotice,
+  bi,
+} from "../ops-shared";
 import { RESOURCE_HISTORY_OPTIONS, type BasicSettingsDraft } from "./settings-model";
 import type { BasicFieldErrors } from "./settings-validation";
 
@@ -60,7 +66,7 @@ export function AgentSection({
         description={bi(
           locale,
           "配置节点上报地址与通信令牌，用于生成部署命令。",
-          "Configure the reporting endpoint and shared token for Agent onboarding.",
+          "Configure the reporting endpoint and shared token for Agent onboarding."
         )}
         afterCard={
           loopback ? (
@@ -69,12 +75,12 @@ export function AgentSection({
                 ? bi(
                     locale,
                     "当前配置为回环地址，远程主机无法回连，请填写可达域名或 IP。",
-                    "The configured endpoint is loopback. Set a reachable hostname or IP for remote hosts.",
+                    "The configured endpoint is loopback. Set a reachable hostname or IP for remote hosts."
                   )
                 : bi(
                     locale,
                     "未配置对接地址且推断为回环地址，接入远程主机前请填写可达域名或 IP。",
-                    "Inferred endpoint is loopback. Set a reachable hostname or IP before deploying remote agents.",
+                    "Inferred endpoint is loopback. Set a reachable hostname or IP before deploying remote agents."
                   )}
             </OpsNotice>
           ) : null
@@ -86,7 +92,7 @@ export function AgentSection({
           hint={bi(
             locale,
             "留空按当前访问域名自动推断；IPv6 请用方括号（如 http://[2001:db8::1]:25012）。配置后后台「公开页」也会默认跳转至此地址。",
-            "Leave blank to infer from the current host (bracket IPv6 like http://[2001:db8::1]:25012). Also used as the default public page link.",
+            "Leave blank to infer from the current host (bracket IPv6 like http://[2001:db8::1]:25012). Also used as the default public page link."
           )}
           error={fieldErrors.agentEndpoint}
           errorId="settings-agent-endpoint-error"
@@ -109,7 +115,11 @@ export function AgentSection({
         <OpsFieldRow
           label={t("admin.settings.agentToken")}
           htmlFor="settings-agent-token"
-          hint={bi(locale, "更换后已有节点需同步更新令牌。", "Rotating requires updating existing agents.")}
+          hint={bi(
+            locale,
+            "更换后已有节点需同步更新令牌。",
+            "Rotating requires updating existing agents."
+          )}
         >
           <div className="flex items-start gap-2">
             <SensitiveInput
@@ -131,7 +141,10 @@ export function AgentSection({
                 className="h-9 shrink-0 gap-1.5 px-2.5 text-xs"
               >
                 {tokenCopied ? (
-                  <Check aria-hidden="true" className="size-3.5 text-[#297a3a] dark:text-[#3dd68c]" />
+                  <Check
+                    aria-hidden="true"
+                    className="size-3.5 text-[#297a3a] dark:text-[#3dd68c]"
+                  />
                 ) : (
                   <Copy aria-hidden="true" className="size-3.5" />
                 )}
@@ -147,7 +160,7 @@ export function AgentSection({
         description={bi(
           locale,
           "嵌入式 TSDB 每 30 秒采样一次，缩短周期会自动清理过期分块。",
-          "Embedded TSDB samples every 30s; shortening automatically purges older blocks.",
+          "Embedded TSDB samples every 30s; shortening automatically purges older blocks."
         )}
       >
         <OpsFieldRow

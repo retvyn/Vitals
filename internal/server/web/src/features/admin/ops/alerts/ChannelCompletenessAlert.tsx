@@ -26,7 +26,7 @@ export function ChannelCompletenessAlert({
           : bi(
               locale,
               `${incompleteCount} 个已启用渠道缺少必填密钥`,
-              `${incompleteCount} enabled channel(s) missing required secrets`,
+              `${incompleteCount} enabled channel(s) missing required secrets`
             )
       }
       action={
@@ -41,12 +41,12 @@ export function ChannelCompletenessAlert({
         ? bi(
             locale,
             "在添加并启用至少一个渠道前，所有告警都不会投递。",
-            "Alerts will not be delivered until at least one channel is enabled.",
+            "Alerts will not be delivered until at least one channel is enabled."
           )
         : bi(
             locale,
             "请补全渠道的必填密钥后保存，否则投递将会失败。",
-            "Fill in the missing channel secrets so alert delivery can succeed.",
+            "Fill in the missing channel secrets so alert delivery can succeed."
           )}
     </OpsNotice>
   );

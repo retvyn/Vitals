@@ -1,12 +1,16 @@
 import {
   compareNodeDisplayName,
   formatExpiry,
+  formatShortOS,
   formatTrafficQuota,
   nodeDiskPercent,
   resolveNodeId,
   resolveNodeName,
 } from "@/lib/format";
+import { normalizeIsoRegion } from "@/lib/geo";
 import type { Locale, NodeView } from "@/lib/types";
+
+export { normalizeIsoRegion };
 
 export interface FleetKpis {
   total: number;
@@ -42,41 +46,6 @@ export interface AttentionNodeRow {
   uptimeSec: number;
   reasons: AttentionReason[];
   severity: AttentionSeverity;
-}
-
-export function normalizeIsoRegion(region?: string | null): string {
-  const code = String(region || "").trim().toUpperCase();
-  return /^[A-Z]{2}$/.test(code) ? code : "";
-}
-
-export function formatConciseOs(raw?: string | null): string {
-  const cleaned = String(raw || "")
-    .replace(/\([^)]*\)/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!cleaned) return "";
-
-  const rules: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
-    [/debian(?:\s+gnu\/linux)?\s+(\d+(?:\.\d+)?)/i, (m) => `Debian ${m[1]}`],
-    [/ubuntu\s+(\d+\.\d+)/i, (m) => `Ubuntu ${m[1]}`],
-    [/alpine(?:\s+linux)?\s+(\d+\.\d+)/i, (m) => `Alpine ${m[1]}`],
-    [/rocky(?:\s+linux)?\s+(\d+(?:\.\d+)?)/i, (m) => `Rocky ${m[1]}`],
-    [/almalinux\s+(\d+(?:\.\d+)?)/i, (m) => `AlmaLinux ${m[1]}`],
-    [/centos(?:\s+stream|\s+linux)?\s+(\d+(?:\.\d+)?)/i, (m) => `CentOS ${m[1]}`],
-    [/fedora(?:\s+linux)?\s+(\d+)/i, (m) => `Fedora ${m[1]}`],
-    [/windows(?:\s+server)?\s+(\d{4}|\d{1,2})/i, (m) => `Windows ${m[1]}`],
-    [/(?:macos|mac os x|darwin)\s+(\d+\.\d+)/i, (m) => `macOS ${m[1]}`],
-    [/freebsd\s+(\d+(?:\.\d+)?)/i, (m) => `FreeBSD ${m[1]}`],
-    [/arch\s+linux/i, () => "Arch Linux"],
-    [/opensuse[^\d]*(\d+(?:\.\d+)?)/i, (m) => `openSUSE ${m[1]}`],
-  ];
-
-  for (const [pattern, format] of rules) {
-    const match = cleaned.match(pattern);
-    if (match) return format(match);
-  }
-
-  return cleaned.length > 22 ? `${cleaned.slice(0, 21)}…` : cleaned;
 }
 
 export function deriveFleetKpis(nodes: readonly NodeView[]): FleetKpis {
@@ -123,7 +92,7 @@ const SEVERITY_RANK: Record<AttentionSeverity, number> = {
 
 export function deriveAttentionRows(
   nodes: readonly NodeView[],
-  locale: Locale,
+  locale: Locale
 ): AttentionNodeRow[] {
   const rows: AttentionNodeRow[] = [];
   for (const node of nodes) {
@@ -185,7 +154,7 @@ export function deriveAttentionRows(
       nodeName: resolveNodeName(node),
       region: node.region,
       ipv4: stats?.public_ipv4,
-      osLabel: formatConciseOs(stats?.os),
+      osLabel: formatShortOS(stats?.os, ""),
       status: node.status,
       online,
       cpuPct,
@@ -214,22 +183,4 @@ export function formatDashboardPercent(value: number | null | undefined): string
     return "--";
   }
   return `${Number(value.toFixed(1))}%`;
-}
-
-export function availabilityToneClass(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "text-muted-foreground";
-  }
-  if (value < 95) return "text-[#ff1744] dark:text-[#ff4d6a]";
-  if (value < 99) return "text-foreground";
-  return "text-[var(--ink-terminal)]";
-}
-
-export function usageToneClass(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "text-muted-foreground";
-  }
-  if (value >= 88) return "text-[#ff1744] dark:text-[#ff4d6a]";
-  if (value >= 75) return "text-foreground";
-  return "text-[var(--ink-secondary)]";
 }

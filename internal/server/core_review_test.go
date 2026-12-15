@@ -122,7 +122,7 @@ func TestCoreGroupMovesPruningAndConfigImportValidation(t *testing.T) {
 		Alias:        "Node 1",
 		Group:        "prod",
 		Groups:       []string{"prod"},
-		AlertEnabled: boolPointer(true),
+		AlertEnabled: new(true),
 	}
 	store.settings.Groups = []string{"prod", "staging"}
 	store.settings.GroupTree = []GroupNode{{Name: "prod"}, {Name: "staging"}}
@@ -191,7 +191,7 @@ func TestCoreGroupMovesPruningAndConfigImportValidation(t *testing.T) {
 	store.alerted["n1"] = AlertedState{OfflineSince: time.Now()}
 	validExport := store.ExportConfig()
 	prof := validExport.Profiles["n1"]
-	prof.AlertEnabled = boolPointer(false)
+	prof.AlertEnabled = new(false)
 	validExport.Profiles["n1"] = prof
 	if _, err := store.ImportConfig(validExport); err != nil {
 		t.Fatalf("ImportConfig failed: %v", err)

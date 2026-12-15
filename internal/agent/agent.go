@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -47,6 +48,7 @@ const (
 	DefaultTestInterval, updateReportTimeout, agentShutdownWait                                                                                                                                               = 5 * time.Second, 10 * time.Second, 15 * time.Second
 	DisabledDiskCheckIntervalSec, DailyDiskCheckIntervalSec, WeeklyDiskCheckIntervalSec, MonthlyDiskCheckIntervalSec, DefaultDiskCheckIntervalSec, maxAgentAPIErrorBodyBytes                                  = -1, 86400, 604800, 2592000, WeeklyDiskCheckIntervalSec, 4096
 	remoteUpdateDuplicateSuppressWindow, remoteUpdateFailureMaxBackoff, agentTokenRegisterMinRetryInterval, agentTokenRegisterRetryInterval, agentConfigRecoveryRetryCooldown, repeatedErrorLogInterval       = 2 * time.Minute, time.Hour, 2 * time.Second, 30 * time.Second, 10 * time.Second, 5 * time.Minute
+	maxUpdateHistoryEntries                                                                                                                                                                                   = 64
 	defaultGRPCFallbackBackoff, maxGRPCFallbackBackoff, defaultGRPCDialTimeout, defaultGRPCCallTimeout                                                                                                        = 30 * time.Second, 10 * time.Minute, 4 * time.Second, 4 * time.Second
 	grpcCodecProbing, grpcCodecBin, grpcCodecGob                                                                                                                                                        uint8 = 0, 1, 2
 	runtimeAgentTokenEnv, maxNodeIDBytes                                                                                                                                                                      = "VITALS_AGENT_RUNTIME_TOKEN", 128
@@ -84,26 +86,45 @@ type errLog struct {
 	key string
 	at  time.Time
 }
+type updateAttemptOutcome uint8
+
+const (
+	updateOutcomeNone updateAttemptOutcome = iota
+	updateOutcomeCompleted
+	updateOutcomeRetryableFailure
+)
+
+type updateAttemptRecord struct {
+	outcome         updateAttemptOutcome
+	fails           int
+	updatedAt       time.Time
+	seq             uint64
+	nextRetryAt     time.Time
+	terminalState   string
+	terminalVersion string
+}
+
 type agentRunner struct {
-	cfg                                                                                                                                                     Config
-	transport                                                                                                                                               agentControlPlane
-	collector                                                                                                                                               *metrics.Collector
-	runtimeCfg                                                                                                                                              *runtimeConfig
-	testCache                                                                                                                                               map[string]cachedTest
-	staticAcked, probeRunning, probeDirty, diskDetailsRunning, diskDetailsDirty, configSyncNeeded, remoteConfigLoaded, updateCapable, updRunning, updFailed bool
-	probeMu, diskDetailsMu, errMu, updMu                                                                                                                    sync.Mutex
-	probeWG, diskWG, updateWG                                                                                                                               sync.WaitGroup
-	probeLastConfigSig, agentToken, deployMode, updReportID, updState, updVer, updSig                                                                       string
-	probeLastInterval, registerBackoff                                                                                                                      time.Duration
-	probeNextDue, diskDetailsLastAt, nextRegisterAttempt, nextConfigSyncRetry, updAppliedAt                                                                 time.Time
-	probeSnapshot                                                                                                                                           []metrics.NetworkTestResult
-	diskDetailsSnapshot                                                                                                                                     []metrics.DiskDevice
-	probeSeq, diskDetailsSeq                                                                                                                                uint64
-	diskDetailsUpdatedAt                                                                                                                                    int64
-	updFails                                                                                                                                                int
-	diskCancel                                                                                                                                              context.CancelFunc
-	collectDiskDetails                                                                                                                                      func(context.Context) ([]metrics.DiskDevice, string)
-	errState                                                                                                                                                map[string]errLog
+	cfg                                                                                                                              Config
+	transport                                                                                                                        agentControlPlane
+	collector                                                                                                                        *metrics.Collector
+	runtimeCfg                                                                                                                       *runtimeConfig
+	testCache                                                                                                                        map[string]cachedTest
+	staticAcked, probeRunning, probeDirty, diskDetailsRunning, diskDetailsDirty, configSyncNeeded, remoteConfigLoaded, updateCapable bool
+	updRunning                                                                                                                       bool
+	probeMu, diskDetailsMu, errMu, updMu, tokenMu, registerMu                                                                        sync.Mutex
+	probeWG, diskWG, updateWG                                                                                                        sync.WaitGroup
+	probeLastConfigSig, agentToken, deployMode                                                                                       string
+	probeLastInterval, registerBackoff                                                                                               time.Duration
+	probeNextDue, diskDetailsLastAt, nextRegisterAttempt, nextConfigSyncRetry                                                        time.Time
+	probeSnapshot                                                                                                                    []metrics.NetworkTestResult
+	diskDetailsSnapshot                                                                                                              []metrics.DiskDevice
+	probeSeq, diskDetailsSeq, updSeq                                                                                                 uint64
+	diskDetailsUpdatedAt                                                                                                             int64
+	updHistory                                                                                                                       map[string]updateAttemptRecord
+	diskCancel                                                                                                                       context.CancelFunc
+	collectDiskDetails                                                                                                               func(context.Context) ([]metrics.DiskDevice, string)
+	errState                                                                                                                         map[string]errLog
 }
 
 var (
@@ -121,7 +142,10 @@ var (
 	pingBinsOnce                                                        = sync.OnceValues(func() (string, string) {
 		p, _ := exec.LookPath("ping")
 		p6, _ := exec.LookPath("ping6")
-		return p, orDef(p6, pick(statOK("/sbin/ping6", false), "/sbin/ping6", ""))
+		if p6 == "" && statOK("/sbin/ping6", false) {
+			p6 = "/sbin/ping6"
+		}
+		return p, p6
 	})
 	lookupProbeHostIPs probeLookupFunc = func(ctx context.Context, host string) ([]net.IP, error) {
 		return net.DefaultResolver.LookupIP(ctx, "ip", host)
@@ -131,53 +155,69 @@ var (
 	}
 	testTCP = func(ctx context.Context, host string, port int) (*float64, string, string) {
 		start := time.Now()
-		if conn, err := (&net.Dialer{Timeout: tcpTimeout}).DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port))); err != nil {
+		conn, err := (&net.Dialer{Timeout: tcpTimeout}).DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
 			var netErr net.Error
-			return nil, pick(errors.As(err, &netErr) && netErr.Timeout(), "timeout", "error"), err.Error()
-		} else {
-			_ = conn.Close()
-			return new(float64(time.Since(start).Nanoseconds()) / 1e6), "ok", ""
+			st := "error"
+			if errors.As(err, &netErr) && netErr.Timeout() {
+				st = "timeout"
+			}
+			return nil, st, err.Error()
 		}
+		_ = conn.Close()
+		return new(float64(time.Since(start).Nanoseconds()) / 1e6), "ok", ""
 	}
 	pingHost = func(ctx context.Context, host string) (*float64, float64, string, string) {
 		pingPath, ping6Path := pingBinsOnce()
 		if err := validateProbeHost(host); err != nil {
 			return nil, 100, "error", err.Error()
-		} else if pingPath == "" {
+		}
+		if pingPath == "" {
 			return nil, 100, "error", "ping 命令不可用"
 		}
 		ctx, cancel := context.WithTimeout(ctx, icmpTimeout)
 		defer cancel()
-		output, err := newPingCommandForOS(ctx, runtime.GOOS, pingPath, ping6Path, host).CombinedOutput()
+		targetHost := host
+		if (runtime.GOOS == "darwin" || runtime.GOOS == "freebsd") && net.ParseIP(host) == nil {
+			lCtx, lCancel := context.WithTimeout(ctx, min(publicProbeLookupTimeout, icmpTimeout/2))
+			ips, lErr := lookupProbeHostIPs(lCtx, host)
+			lCancel()
+			if lErr == nil && len(ips) > 0 {
+				targetHost = ips[0].String()
+			}
+		}
+		output, err := newPingCommandForOS(ctx, runtime.GOOS, pingPath, ping6Path, targetHost).CombinedOutput()
 		lat, loss, st, parseErr := parsePingOutput(string(output))
 		if err != nil {
-			parseErr, loss, st = orDef(parseErr, err.Error()), pick(loss == 0 || lat == nil, 100.0, loss), pick(st == "ok", "error", st)
+			parseErr = cmp.Or(parseErr, err.Error())
+			if loss == 0 || lat == nil {
+				loss = 100.0
+			}
+			if st == "ok" {
+				st = "error"
+			}
+		}
+		if st != "ok" {
+			loss = 100
 		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) && st != "ok" {
-			st, loss, parseErr = "timeout", 100, pick(len(output) == 0 || parseErr == "", ctx.Err().Error(), parseErr)
+			st, loss = "timeout", 100
+			if len(output) == 0 || parseErr == "" {
+				parseErr = ctx.Err().Error()
+			}
 		}
-		return pick(loss >= 100 || st != "ok", (*float64)(nil), lat), loss, st, parseErr
+		if loss >= 100 || st != "ok" {
+			lat = nil
+		}
+		return lat, loss, st, parseErr
 	}
 )
 
-func pick[T any](cond bool, a, b T) T {
-	if cond {
-		return a
-	}
-	return b
-}
-func orDef[T comparable](v, def T) T    { return pick(v != *new(T), v, def) }
-func posOr[T ~int | ~int64](v, def T) T { return pick(v > 0, v, def) }
 func clonePtr[T any](p *T) *T {
 	if p == nil {
 		return nil
 	}
 	return new(*p)
-}
-func withLock(mu sync.Locker, fn func()) {
-	mu.Lock()
-	defer mu.Unlock()
-	fn()
 }
 func newRuntimeConfig(cfg Config) *runtimeConfig {
 	return &runtimeConfig{interval: DefaultTestInterval, allowPrivateRem: cfg.AllowPrivateRemoteTests, diskCheckInterval: time.Duration(DefaultDiskCheckIntervalSec) * time.Second}
@@ -185,8 +225,16 @@ func newRuntimeConfig(cfg Config) *runtimeConfig {
 func (r *runtimeConfig) Update(remote RemoteConfig) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.interval = pick(remote.TestIntervalSec > 0, time.Duration(remote.TestIntervalSec)*time.Second, DefaultTestInterval)
-	r.diskCheckInterval = time.Duration(pick(slices.Contains([]int{DisabledDiskCheckIntervalSec, DailyDiskCheckIntervalSec, WeeklyDiskCheckIntervalSec, MonthlyDiskCheckIntervalSec}, remote.DiskCheckIntervalSec), remote.DiskCheckIntervalSec, DefaultDiskCheckIntervalSec)) * time.Second
+	if remote.TestIntervalSec > 0 {
+		r.interval = time.Duration(remote.TestIntervalSec) * time.Second
+	} else {
+		r.interval = DefaultTestInterval
+	}
+	diskSec := DefaultDiskCheckIntervalSec
+	if slices.Contains([]int{DisabledDiskCheckIntervalSec, DailyDiskCheckIntervalSec, WeeklyDiskCheckIntervalSec, MonthlyDiskCheckIntervalSec}, remote.DiskCheckIntervalSec) {
+		diskSec = remote.DiskCheckIntervalSec
+	}
+	r.diskCheckInterval = time.Duration(diskSec) * time.Second
 	r.tests = slices.Clone(remote.Tests)
 	if len(r.tests) > 0 && !r.allowPrivateRem {
 		for i := range r.tests {
@@ -205,7 +253,10 @@ func (r *runtimeConfig) DiskCheckInterval() time.Duration {
 	if r.diskCheckInterval < 0 {
 		return -time.Second
 	}
-	return posOr(r.diskCheckInterval, time.Duration(DefaultDiskCheckIntervalSec)*time.Second)
+	if r.diskCheckInterval <= 0 {
+		return time.Duration(DefaultDiskCheckIntervalSec) * time.Second
+	}
+	return r.diskCheckInterval
 }
 func Run(ctx context.Context, cfg Config) error {
 	if cfg.ServerURL == "" {
@@ -238,7 +289,11 @@ func Run(ctx context.Context, cfg Config) error {
 	runRecovered("节点注册", func() { runner.bootstrapToken(runCtx) })
 	syncCfg()
 	collect()
-	ticker, cfgTicker := time.NewTicker(posOr(cfg.Interval, time.Second)), time.NewTicker(30*time.Second)
+	interval := cfg.Interval
+	if interval <= 0 {
+		interval = time.Second
+	}
+	ticker, cfgTicker := time.NewTicker(interval), time.NewTicker(30*time.Second)
 	defer ticker.Stop()
 	defer cfgTicker.Stop()
 	for {
@@ -258,6 +313,32 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 	}
 }
+func RegisterOnce(ctx context.Context, cfg Config) (string, error) {
+	nodeID, bootstrap := strings.TrimSpace(cfg.NodeID), strings.TrimSpace(cfg.AgentToken)
+	if nodeID == "" {
+		return "", errors.New("缺少节点 ID")
+	}
+	if bootstrap == "" {
+		return "", errors.New("缺少 Agent Token")
+	}
+	httpTransport := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: defaultGRPCDialTimeout, KeepAlive: 30 * time.Second, FallbackDelay: 250 * time.Millisecond}).DialContext,
+		TLSHandshakeTimeout: defaultGRPCDialTimeout,
+		IdleConnTimeout:     30 * time.Second,
+	}
+	defer httpTransport.CloseIdleConnections()
+	transport := newControlPlaneTransportWithOptions(cfg, &http.Client{Timeout: 15 * time.Second, Transport: httpTransport}, grpcTransportOptions{})
+	defer transport.Close()
+	tok, err := transport.RegisterNodeToken(ctx, nodeID, bootstrap)
+	if err != nil {
+		return "", err
+	}
+	if tok = strings.TrimSpace(tok); tok == "" {
+		return "", errors.New("服务端未返回节点凭据")
+	}
+	return tok, nil
+}
 func statOK(p string, wantDir bool) bool {
 	info, err := os.Stat(p)
 	return err == nil && (!wantDir || info.IsDir())
@@ -268,9 +349,11 @@ func waitWG(wg *sync.WaitGroup, d time.Duration) {
 		wg.Wait()
 		close(done)
 	}()
+	t := time.NewTimer(d)
+	defer t.Stop()
 	select {
 	case <-done:
-	case <-time.After(d):
+	case <-t.C:
 	}
 }
 func runRecovered(label string, fn func()) {
@@ -282,8 +365,19 @@ func runRecovered(label string, fn func()) {
 	fn()
 }
 func newAgentRunner(cfg Config, transport agentControlPlane, collector *metrics.Collector) *agentRunner {
-	tok := orDef(strings.TrimSpace(os.Getenv(runtimeAgentTokenEnv)), strings.TrimSpace(cfg.AgentToken))
-	r := &agentRunner{cfg: cfg, transport: transport, collector: collector, runtimeCfg: newRuntimeConfig(cfg), testCache: make(map[string]cachedTest), agentToken: tok, deployMode: string(updater.DetectDeployMode()), updateCapable: remoteUpdateCapableForConfig(cfg), errState: make(map[string]errLog)}
+	tok := cmp.Or(strings.TrimSpace(os.Getenv(runtimeAgentTokenEnv)), strings.TrimSpace(cfg.AgentToken))
+	r := &agentRunner{
+		cfg:           cfg,
+		transport:     transport,
+		collector:     collector,
+		runtimeCfg:    newRuntimeConfig(cfg),
+		testCache:     make(map[string]cachedTest),
+		agentToken:    tok,
+		deployMode:    string(updater.DetectDeployMode()),
+		updateCapable: remoteUpdateCapableForConfig(cfg),
+		updHistory:    make(map[string]updateAttemptRecord),
+		errState:      make(map[string]errLog),
+	}
 	if collector != nil {
 		r.collectDiskDetails = collector.CollectDiskDetails
 	}
@@ -302,20 +396,51 @@ func (r *agentRunner) logControlPlaneError(source, errKey string, err error) {
 		r.errState[source] = errLog{errKey, now}
 	}
 }
-func (r *agentRunner) suppressWindowLocked() time.Duration {
-	return pick(!r.updFailed, remoteUpdateDuplicateSuppressWindow, min(remoteUpdateDuplicateSuppressWindow<<min(max(r.updFails-1, 0), 5), remoteUpdateFailureMaxBackoff))
+func remoteUpdateKey(u RemoteUpdateInstruction) string {
+	if id := strings.TrimSpace(u.ID); id != "" {
+		return "id:" + id
+	}
+	return fmt.Sprintf("sig:%s\x00%s\x00%s\x00%d",
+		strings.TrimSpace(u.Version),
+		strings.TrimSpace(u.DownloadURL),
+		strings.TrimSpace(u.ChecksumURL),
+		u.RequestedAt,
+	)
+}
+func updateFailureBackoff(fails int) time.Duration {
+	shift := min(max(fails-1, 0), 5)
+	return min(remoteUpdateDuplicateSuppressWindow<<shift, remoteUpdateFailureMaxBackoff)
+}
+func (r *agentRunner) pruneUpdateHistoryLocked(keepKey string) {
+	for len(r.updHistory) > maxUpdateHistoryEntries {
+		var oldestKey string
+		var oldestAt time.Time
+		var oldestSeq uint64
+		for k, rec := range r.updHistory {
+			if k == keepKey {
+				continue
+			}
+			if oldestKey == "" || rec.updatedAt.Before(oldestAt) || (rec.updatedAt.Equal(oldestAt) && rec.seq < oldestSeq) {
+				oldestKey, oldestAt, oldestSeq = k, rec.updatedAt, rec.seq
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(r.updHistory, oldestKey)
+	}
 }
 func (r *agentRunner) bootstrapToken(ctx context.Context) {
 	if strings.TrimSpace(os.Getenv(runtimeAgentTokenEnv)) != "" {
 		return
 	}
-	if b := strings.TrimSpace(r.cfg.AgentToken); b != "" && r.agentToken == b {
+	if b := strings.TrimSpace(r.cfg.AgentToken); b != "" && r.currentAgentToken() == b {
 		r.registerAgentToken(ctx, "节点注册")
 	}
 }
 func (r *agentRunner) syncRemoteConfig(ctx context.Context) {
 	if remote, err := callWithTokenRefresh(r, ctx, func(c context.Context) (RemoteConfig, error) {
-		return r.transport.FetchConfig(c, r.cfg.NodeID, r.agentToken)
+		return r.transport.FetchConfig(c, r.cfg.NodeID, r.currentAgentToken())
 	}); err != nil {
 		r.configSyncNeeded = true
 		r.logControlPlaneError("拉取远程配置失败", err.Error(), err)
@@ -336,20 +461,44 @@ func callWithTokenRefresh[T any](r *agentRunner, ctx context.Context, call func(
 }
 func (r *agentRunner) registerAgentToken(ctx context.Context, label string) bool {
 	bootstrap := strings.TrimSpace(r.cfg.AgentToken)
-	if bootstrap == "" || (!r.nextRegisterAttempt.IsZero() && time.Now().Before(r.nextRegisterAttempt)) {
-		return false
-	} else if issued, err := r.transport.RegisterNodeToken(ctx, r.cfg.NodeID, bootstrap); err == nil && strings.TrimSpace(issued) != "" {
-		r.nextRegisterAttempt, r.registerBackoff = time.Time{}, 0
-		r.updateAgentToken(issued)
-		return true
-	} else {
-		delay := pick(err != nil && !hasStatusErr(err, codes.Unauthenticated, http.StatusUnauthorized) && !hasStatusErr(err, codes.ResourceExhausted, http.StatusTooManyRequests), pick(r.registerBackoff <= 0, agentTokenRegisterMinRetryInterval, min(r.registerBackoff*2, agentTokenRegisterRetryInterval)), agentTokenRegisterRetryInterval)
-		r.registerBackoff, r.nextRegisterAttempt = delay, time.Now().Add(delay)
-		if err != nil && !(strings.TrimSpace(label) == "节点注册" && hasStatusErr(err, codes.Unauthenticated, http.StatusUnauthorized)) {
-			log.Printf("%s失败，继续尝试使用当前 Agent Token: %v", orDef(strings.TrimSpace(label), "节点注册"), err)
-		}
+	if bootstrap == "" {
 		return false
 	}
+	tokenBefore := r.currentAgentToken()
+	r.registerMu.Lock()
+	defer r.registerMu.Unlock()
+	if cur := r.currentAgentToken(); cur != "" && cur != tokenBefore && cur != bootstrap {
+		return true
+	}
+	r.tokenMu.Lock()
+	if !r.nextRegisterAttempt.IsZero() && time.Now().Before(r.nextRegisterAttempt) {
+		r.tokenMu.Unlock()
+		return false
+	}
+	r.tokenMu.Unlock()
+	issued, err := r.transport.RegisterNodeToken(ctx, r.cfg.NodeID, bootstrap)
+	if err == nil && strings.TrimSpace(issued) != "" {
+		r.tokenMu.Lock()
+		r.nextRegisterAttempt, r.registerBackoff = time.Time{}, 0
+		r.agentToken = strings.TrimSpace(issued)
+		r.tokenMu.Unlock()
+		return true
+	}
+	r.tokenMu.Lock()
+	delay := agentTokenRegisterRetryInterval
+	if err != nil && !hasStatusErr(err, codes.Unauthenticated, http.StatusUnauthorized) && !hasStatusErr(err, codes.ResourceExhausted, http.StatusTooManyRequests) {
+		if r.registerBackoff <= 0 {
+			delay = agentTokenRegisterMinRetryInterval
+		} else {
+			delay = min(r.registerBackoff*2, agentTokenRegisterRetryInterval)
+		}
+	}
+	r.registerBackoff, r.nextRegisterAttempt = delay, time.Now().Add(delay)
+	r.tokenMu.Unlock()
+	if err != nil && !(strings.TrimSpace(label) == "节点注册" && hasStatusErr(err, codes.Unauthenticated, http.StatusUnauthorized)) {
+		log.Printf("%s失败，继续尝试使用当前 Agent Token: %v", cmp.Or(strings.TrimSpace(label), "节点注册"), err)
+	}
+	return false
 }
 func (r *agentRunner) applyRemoteConfig(ctx context.Context, remote RemoteConfig) {
 	r.remoteConfigLoaded = true
@@ -357,72 +506,144 @@ func (r *agentRunner) applyRemoteConfig(ctx context.Context, remote RemoteConfig
 	if r.runtimeCfg.DiskCheckInterval() < 0 {
 		r.resetAndCancelDiskDetails()
 	}
-	r.updateAgentToken(orDef(strings.TrimSpace(remote.AgentToken), r.agentToken))
-	now := remoteUpdateNow()
+	if tok := strings.TrimSpace(remote.AgentToken); tok != "" {
+		r.updateAgentToken(tok)
+	}
 	if remote.Update == nil {
-		withLock(&r.updMu, func() {
-			r.updReportID, r.updState, r.updVer = "", "", ""
-			if r.updAppliedAt.IsZero() || !now.Before(r.updAppliedAt.Add(r.suppressWindowLocked())) {
-				r.updSig, r.updAppliedAt, r.updFails, r.updFailed = "", time.Time{}, 0, false
-			}
-		})
 		return
 	}
 	u := *remote.Update
-	sig := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d", strings.TrimSpace(u.ID), strings.TrimSpace(u.Version), strings.TrimSpace(u.DownloadURL), strings.TrimSpace(u.ChecksumURL), u.RequestedAt)
+	if strings.TrimSpace(u.Version) == "" {
+		return
+	}
+	now := remoteUpdateNow()
+	key := remoteUpdateKey(u)
 	r.updMu.Lock()
-	if r.updRunning || (sig != "" && sig == r.updSig && !r.updAppliedAt.IsZero() && now.Before(r.updAppliedAt.Add(r.suppressWindowLocked()))) {
+	if r.updRunning {
 		r.updMu.Unlock()
 		return
 	}
-	if sig != r.updSig {
-		r.updState, r.updVer, r.updReportID, r.updFails, r.updFailed = "", "", "", 0, false
+	if r.updHistory == nil {
+		r.updHistory = make(map[string]updateAttemptRecord)
+	}
+	if rec, ok := r.updHistory[key]; ok {
+		if rec.outcome == updateOutcomeCompleted {
+			r.updMu.Unlock()
+			return
+		}
+		if rec.outcome == updateOutcomeRetryableFailure && now.Before(rec.nextRetryAt) {
+			r.updMu.Unlock()
+			return
+		}
 	}
 	r.updRunning = true
 	r.updMu.Unlock()
-	reportToken := r.agentToken
+	reportToken := r.currentAgentToken()
 	r.updateWG.Go(func() {
-		failed := false
+		retryableErr := false
+		restarted := false
 		prevRT, hadRT := os.LookupEnv(runtimeAgentTokenEnv)
-		if reportToken != "" {
-			_ = os.Setenv(runtimeAgentTokenEnv, reportToken)
+		prevNodeID, hadNodeID := os.LookupEnv("VITALS_NODE_ID")
+		if curTok := cmp.Or(r.currentAgentToken(), reportToken); curTok != "" {
+			_ = os.Setenv(runtimeAgentTokenEnv, curTok)
+		}
+		if (!hadNodeID || strings.TrimSpace(prevNodeID) == "") && strings.TrimSpace(r.cfg.NodeID) != "" {
+			_ = os.Setenv("VITALS_NODE_ID", strings.TrimSpace(r.cfg.NodeID))
 		}
 		defer func() {
 			if rec := recover(); rec != nil {
-				failed = true
+				retryableErr = true
 				log.Printf("执行远程更新 panic 已恢复: %v", rec)
 			}
-			if failed {
+			if !restarted || retryableErr {
 				if hadRT {
 					_ = os.Setenv(runtimeAgentTokenEnv, prevRT)
 				} else {
 					_ = os.Unsetenv(runtimeAgentTokenEnv)
 				}
+				if hadNodeID {
+					_ = os.Setenv("VITALS_NODE_ID", prevNodeID)
+				} else {
+					_ = os.Unsetenv("VITALS_NODE_ID")
+				}
 			}
-			withLock(&r.updMu, func() {
-				r.updSig, r.updAppliedAt, r.updRunning, r.updFailed, r.updFails = sig, remoteUpdateNow(), false, failed, pick(failed, r.updFails+1, 0)
-			})
+			finishedAt := remoteUpdateNow()
+			r.updMu.Lock()
+			if r.updHistory == nil {
+				r.updHistory = make(map[string]updateAttemptRecord)
+			}
+			rec := r.updHistory[key]
+			rec.updatedAt = finishedAt
+			if retryableErr {
+				rec.outcome = updateOutcomeRetryableFailure
+				rec.fails++
+				rec.nextRetryAt = finishedAt.Add(updateFailureBackoff(rec.fails))
+			} else {
+				rec.outcome = updateOutcomeCompleted
+				rec.fails = 0
+				rec.nextRetryAt = time.Time{}
+			}
+			r.updSeq++
+			rec.seq = r.updSeq
+			r.updHistory[key] = rec
+			r.pruneUpdateHistoryLocked(key)
+			r.updRunning = false
+			r.updMu.Unlock()
 		}()
 		if err := maybeApplyRemoteUpdate(ctx, func(c context.Context, id, state, ver, msg string) error {
-			failed = failed || state == "failed"
-			return r.reportUpdateWithToken(c, reportToken, id, state, ver, msg)
+			err := r.reportUpdateWithToken(c, reportToken, key, id, state, ver, msg)
+			if state == "restarting" {
+				restarted = true
+			}
+			return err
 		}, r.cfg, &u); err != nil {
-			failed = true
+			retryableErr = true
 			log.Printf("执行远程更新失败: %v", err)
 		}
 	})
 }
-func (r *agentRunner) reportUpdateWithToken(ctx context.Context, token, updateID, state, ver, msg string) error {
+func (r *agentRunner) reportUpdateWithToken(ctx context.Context, token, historyKey, updateID, state, ver, msg string) error {
 	id, terminal, dup := strings.TrimSpace(updateID), isTerminalUpdateState(state), false
-	if terminal {
-		withLock(&r.updMu, func() { dup = id == r.updReportID && state == r.updState && ver == r.updVer })
+	if terminal && historyKey != "" {
+		r.updMu.Lock()
+		if rec, ok := r.updHistory[historyKey]; ok && rec.terminalState == state && rec.terminalVersion == ver {
+			dup = true
+		}
+		r.updMu.Unlock()
 	}
 	if dup {
 		return nil
-	} else if err := r.transport.ReportUpdate(ctx, r.cfg.NodeID, token, id, state, ver, msg); err != nil {
+	}
+	curTok := cmp.Or(r.currentAgentToken(), strings.TrimSpace(token))
+	err := r.transport.ReportUpdate(ctx, r.cfg.NodeID, curTok, id, state, ver, msg)
+	if err != nil && hasStatusErr(err, codes.Unauthenticated, http.StatusUnauthorized) && r.registerAgentToken(ctx, "Agent 更新上报前重新注册") {
+		curTok = cmp.Or(r.currentAgentToken(), curTok)
+		if curTok != "" {
+			_ = os.Setenv(runtimeAgentTokenEnv, curTok)
+		}
+		err = r.transport.ReportUpdate(ctx, r.cfg.NodeID, curTok, id, state, ver, msg)
+	}
+	if state == "restarting" {
+		if liveTok := r.currentAgentToken(); liveTok != "" {
+			_ = os.Setenv(runtimeAgentTokenEnv, liveTok)
+		}
+	}
+	if err != nil {
 		return err
-	} else if terminal {
-		withLock(&r.updMu, func() { r.updReportID, r.updState, r.updVer = id, state, ver })
+	}
+	if terminal && historyKey != "" {
+		r.updMu.Lock()
+		if r.updHistory == nil {
+			r.updHistory = make(map[string]updateAttemptRecord)
+		}
+		rec := r.updHistory[historyKey]
+		rec.terminalState, rec.terminalVersion = state, ver
+		rec.updatedAt = remoteUpdateNow()
+		r.updSeq++
+		rec.seq = r.updSeq
+		r.updHistory[historyKey] = rec
+		r.pruneUpdateHistoryLocked(historyKey)
+		r.updMu.Unlock()
 	}
 	return nil
 }
@@ -431,8 +652,13 @@ func (r *agentRunner) collectAndReport(ctx context.Context) {
 		r.collector.ForceStaticRefresh()
 	}
 	sample := r.collector.Collect()
-	fallbackHost := orDef(sample.Hostname, cmdutil.DefaultHostname())
-	sample.NodeID, sample.NodeName, sample.AgentVersion = orDef(sample.NodeID, fallbackHost), orDef(sample.NodeName, fallbackHost), orDef(r.cfg.AgentVersion, sample.AgentVersion)
+	fallbackHost := sample.Hostname
+	if fallbackHost == "" {
+		fallbackHost = cmdutil.DefaultHostname()
+	}
+	sample.NodeID = cmp.Or(sample.NodeID, fallbackHost)
+	sample.NodeName = cmp.Or(sample.NodeName, fallbackHost)
+	sample.AgentVersion = cmp.Or(r.cfg.AgentVersion, sample.AgentVersion)
 	sample.DeployMode, sample.AgentUpdateDisabled, sample.AgentRemoteUpdate = r.deployMode, r.cfg.DisableUpdate, r.updateCapable
 	tests, interval := r.runtimeCfg.Snapshot()
 	r.triggerProbeSweepIfNeeded(ctx, tests, interval)
@@ -457,7 +683,10 @@ func (r *agentRunner) collectAndReport(ctx context.Context) {
 	if hasDisk {
 		sample.DiskDetailsCollected, sample.DiskDetails, sample.DiskDetailsUpdatedAt = true, diskSnap, diskAt
 	}
-	refreshConfig, err := callWithTokenRefresh(r, ctx, func(c context.Context) (bool, error) { return r.transport.ReportStats(c, sample, r.agentToken) })
+	metrics.SanitizeNodeStats(&sample)
+	refreshConfig, err := callWithTokenRefresh(r, ctx, func(c context.Context) (bool, error) {
+		return r.transport.ReportStats(c, sample, r.currentAgentToken())
+	})
 	if err != nil {
 		r.logControlPlaneError("上报失败", err.Error(), err)
 		return
@@ -470,10 +699,14 @@ func (r *agentRunner) collectAndReport(ctx context.Context) {
 	}
 	r.staticAcked = r.staticAcked || sample.StaticInfo
 	if hasProbe {
-		withLock(&r.probeMu, func() { r.probeDirty = r.probeDirty && r.probeSeq != probeSeq })
+		r.probeMu.Lock()
+		r.probeDirty = r.probeDirty && r.probeSeq != probeSeq
+		r.probeMu.Unlock()
 	}
 	if hasDisk {
-		withLock(&r.diskDetailsMu, func() { r.diskDetailsDirty = r.diskDetailsDirty && r.diskDetailsSeq != diskSeq })
+		r.diskDetailsMu.Lock()
+		r.diskDetailsDirty = r.diskDetailsDirty && r.diskDetailsSeq != diskSeq
+		r.diskDetailsMu.Unlock()
 	}
 	r.logControlPlaneError("上报失败", "", nil)
 }
@@ -490,12 +723,12 @@ func (r *agentRunner) triggerProbeSweepIfNeeded(ctx context.Context, tests []met
 	r.probeWG.Go(func() {
 		snap, changed, nextDue := []metrics.NetworkTestResult(nil), false, time.Time{}
 		runRecovered("网络探测", func() { snap, changed, nextDue = runNetworkTestsWithCache(ctx, tc, interval, r.testCache, cfgChanged) })
-		withLock(&r.probeMu, func() {
-			r.probeRunning, r.probeLastConfigSig, r.probeLastInterval, r.probeNextDue = false, sig, interval, nextDue
-			if cfgChanged || changed {
-				r.probeSnapshot, r.probeDirty, r.probeSeq = snap, true, r.probeSeq+1
-			}
-		})
+		r.probeMu.Lock()
+		r.probeRunning, r.probeLastConfigSig, r.probeLastInterval, r.probeNextDue = false, sig, interval, nextDue
+		if cfgChanged || changed {
+			r.probeSnapshot, r.probeDirty, r.probeSeq = snap, true, r.probeSeq+1
+		}
+		r.probeMu.Unlock()
 	})
 	r.probeMu.Unlock()
 }
@@ -517,7 +750,9 @@ func (r *agentRunner) triggerDiskDetailsSweepIfNeeded(ctx context.Context, inter
 	if r.collectDiskDetails == nil {
 		return
 	}
-	interval = posOr(interval, time.Duration(DefaultDiskCheckIntervalSec)*time.Second)
+	if interval <= 0 {
+		interval = time.Duration(DefaultDiskCheckIntervalSec) * time.Second
+	}
 	r.diskDetailsMu.Lock()
 	if r.diskDetailsRunning || (!r.diskDetailsLastAt.IsZero() && time.Now().Before(r.diskDetailsLastAt.Add(interval))) {
 		r.diskDetailsMu.Unlock()
@@ -534,19 +769,19 @@ func (r *agentRunner) triggerDiskDetailsSweepIfNeeded(ctx context.Context, inter
 		defer cancel()
 		var devices []metrics.DiskDevice
 		runRecovered("硬盘详情采集", func() { devices, _ = r.collectDiskDetails(diskCtx) })
-		withLock(&r.diskDetailsMu, func() {
-			r.diskDetailsRunning = false
-			r.diskCancel = nil
-			if r.runtimeCfg.DiskCheckInterval() < 0 {
-				r.diskDetailsSnapshot, r.diskDetailsUpdatedAt, r.diskDetailsDirty, r.diskDetailsLastAt = nil, 0, false, time.Time{}
-			} else if diskCtx.Err() == nil {
-				if now := time.Now(); len(devices) == 0 {
-					r.diskDetailsLastAt = now.Add(-interval + 60*time.Second)
-				} else {
-					r.diskDetailsLastAt, r.diskDetailsSnapshot, r.diskDetailsUpdatedAt, r.diskDetailsDirty, r.diskDetailsSeq = now, cloneDiskDevices(devices), now.Unix(), true, r.diskDetailsSeq+1
-				}
+		r.diskDetailsMu.Lock()
+		r.diskDetailsRunning = false
+		r.diskCancel = nil
+		if r.runtimeCfg.DiskCheckInterval() < 0 {
+			r.diskDetailsSnapshot, r.diskDetailsUpdatedAt, r.diskDetailsDirty, r.diskDetailsLastAt = nil, 0, false, time.Time{}
+		} else if diskCtx.Err() == nil {
+			if now := time.Now(); len(devices) == 0 {
+				r.diskDetailsLastAt = now.Add(-interval + 60*time.Second)
+			} else {
+				r.diskDetailsLastAt, r.diskDetailsSnapshot, r.diskDetailsUpdatedAt, r.diskDetailsDirty, r.diskDetailsSeq = now, cloneDiskDevices(devices), now.Unix(), true, r.diskDetailsSeq+1
 			}
-		})
+		}
+		r.diskDetailsMu.Unlock()
 	})
 	r.diskDetailsMu.Unlock()
 }
@@ -626,13 +861,13 @@ func hasStatusErr(err error, grpcCode codes.Code, httpCode int) bool {
 	return err != nil && (status.Code(err) == grpcCode || (errors.As(err, &apiErr) && apiErr.statusCode == httpCode))
 }
 func unsupportedUpdateMsg() string {
-	return orDef(strings.TrimSpace(updater.DefaultAgentUnsupportedUpdateMessage()), "当前平台暂不支持 Agent 自更新")
+	return cmp.Or(strings.TrimSpace(updater.DefaultAgentUnsupportedUpdateMessage()), "当前平台暂不支持 Agent 自更新")
 }
 func maybeApplyRemoteUpdate(ctx context.Context, report updateReporter, cfg Config, update *RemoteUpdateInstruction) error {
 	if update == nil || strings.TrimSpace(update.Version) == "" {
 		return nil
 	}
-	target, current := strings.TrimSpace(update.Version), orDef(strings.TrimSpace(cfg.AgentVersion), "unknown")
+	target, current := strings.TrimSpace(update.Version), cmp.Or(strings.TrimSpace(cfg.AgentVersion), "unknown")
 	log.Printf("收到远程更新指令: 当前版本=%s，目标版本=%s", current, target)
 	switch {
 	case updater.VersionsEqual(current, target):
@@ -647,10 +882,13 @@ func maybeApplyRemoteUpdate(ctx context.Context, report updateReporter, cfg Conf
 		return reportUpdateState(report, update, "failed", target, unsupportedUpdateMsg())
 	}
 }
-func runUpdateStep(report updateReporter, update *RemoteUpdateInstruction, target, updatingMsg, restartingMsg string, step func() error) error {
+func runUpdateStep(ctx context.Context, report updateReporter, update *RemoteUpdateInstruction, target, updatingMsg, restartingMsg string, step func() error) error {
 	if err := reportUpdateState(report, update, "updating", target, updatingMsg); err != nil {
 		return err
 	} else if err := step(); err != nil {
+		if ctx != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			return err
+		}
 		if rErr := reportUpdateState(report, update, "failed", target, err.Error()); rErr != nil {
 			return fmt.Errorf("%w；上报失败状态时又出错: %w", err, rErr)
 		}
@@ -663,7 +901,7 @@ func runUpdateStep(report updateReporter, update *RemoteUpdateInstruction, targe
 func applyBinarySelfUpdate(ctx context.Context, report updateReporter, update *RemoteUpdateInstruction, current, target string) error {
 	if !canSelfUpdate() {
 		return reportUpdateState(report, update, "failed", target, unsupportedUpdateMsg())
-	} else if err := runUpdateStep(report, update, target, "正在下载并替换 Agent 二进制", "更新包已写入，Agent 正在重启", func() error {
+	} else if err := runUpdateStep(ctx, report, update, target, "正在下载并替换 Agent 二进制", "更新包已写入，Agent 正在重启", func() error {
 		return applyBinaryReleaseAsset(ctx, current, target, update.DownloadURL, update.ChecksumURL)
 	}); err != nil {
 		return err
@@ -722,21 +960,34 @@ func (e *agentAPIStatusError) Error() string {
 		return ""
 	}
 	st, op, msg := fmt.Sprintf("status %d", e.statusCode), strings.TrimSpace(e.operation), strings.TrimSpace(e.message)
-	prefix := pick(op != "", op+" "+st, st)
-	return pick(msg == "" || msg == st, prefix, prefix+": "+msg)
+	prefix := st
+	if op != "" {
+		prefix = op + " " + st
+	}
+	if msg == "" || msg == st {
+		return prefix
+	}
+	return prefix + ": " + msg
 }
 func remoteUpdateCapableForConfig(cfg Config) bool {
 	return !cfg.DisableUpdate && canSelfUpdate()
 }
 func agentCapabilitiesForConfig(cfg Config) []string {
-	return pick(remoteUpdateCapableForConfig(cfg), []string{agentrpc.AgentCapabilityDedicatedToken, agentrpc.AgentCapabilityRemoteUpdate}, []string{agentrpc.AgentCapabilityDedicatedToken})
+	if remoteUpdateCapableForConfig(cfg) {
+		return []string{agentrpc.AgentCapabilityDedicatedToken, agentrpc.AgentCapabilityRemoteUpdate}
+	}
+	return []string{agentrpc.AgentCapabilityDedicatedToken}
 }
 func doAgentHTTP(ctx context.Context, client *http.Client, method, endpoint, nodeID, token string, caps []string, payload any, op string, out any) error {
 	if client == nil {
 		return errors.New("http client required")
 	}
 	if nodeID != "" {
-		endpoint += pick(strings.Contains(endpoint, "?"), "&", "?") + "node_id=" + url.QueryEscape(nodeID)
+		sep := "?"
+		if strings.Contains(endpoint, "?") {
+			sep = "&"
+		}
+		endpoint += sep + "node_id=" + url.QueryEscape(nodeID)
 	}
 	var body io.Reader
 	if payload != nil {
@@ -750,10 +1001,14 @@ func doAgentHTTP(ctx context.Context, client *http.Client, method, endpoint, nod
 	if err != nil {
 		return err
 	}
-	for _, h := range [3][2]string{{"Content-Type", pick(payload != nil, "application/json", "")}, {"X-AGENT-TOKEN", token}, {agentrpc.AgentCapabilitiesHeader, strings.Join(caps, ",")}} {
-		if h[1] != "" {
-			req.Header.Set(h[0], h[1])
-		}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("X-AGENT-TOKEN", token)
+	}
+	if joinedCaps := strings.Join(caps, ","); joinedCaps != "" {
+		req.Header.Set(agentrpc.AgentCapabilitiesHeader, joinedCaps)
 	}
 	rc := *client
 	rc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -769,33 +1024,62 @@ func doAgentHTTP(ctx context.Context, client *http.Client, method, endpoint, nod
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAgentAPIErrorBodyBytes))
 		var p struct{ Error string }
 		_ = json.Unmarshal(raw, &p)
-		return &agentAPIStatusError{resp.StatusCode, strings.TrimSpace(op), orDef(strings.TrimSpace(p.Error), orDef(strings.TrimSpace(string(raw)), fmt.Sprintf("status %d", resp.StatusCode)))}
+		msg := cmp.Or(strings.TrimSpace(p.Error), strings.TrimSpace(string(raw)))
+		if msg == "" {
+			msg = fmt.Sprintf("status %d", resp.StatusCode)
+		}
+		return &agentAPIStatusError{resp.StatusCode, strings.TrimSpace(op), msg}
 	} else if out != nil {
 		dec := json.NewDecoder(resp.Body)
 		if err := dec.Decode(out); err != nil {
 			return err
 		} else if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			return orDef(err, errors.New(op+" response has trailing data"))
+			if err != nil {
+				return err
+			}
+			return errors.New(op + " response has trailing data")
 		}
 	}
 	return nil
 }
 func newControlPlaneTransportWithOptions(cfg Config, client *http.Client, opts grpcTransportOptions) agentControlPlane {
-	opts = grpcTransportOptions{posOr(opts.fallbackBackoff, defaultGRPCFallbackBackoff), posOr(opts.dialTimeout, defaultGRPCDialTimeout), posOr(opts.callTimeout, defaultGRPCCallTimeout)}
+	if opts.fallbackBackoff <= 0 {
+		opts.fallbackBackoff = defaultGRPCFallbackBackoff
+	}
+	if opts.dialTimeout <= 0 {
+		opts.dialTimeout = defaultGRPCDialTimeout
+	}
+	if opts.callTimeout <= 0 {
+		opts.callTimeout = defaultGRPCCallTimeout
+	}
 	baseURL := strings.TrimRight(cmdutil.NormalizeHTTPURL(cfg.ServerURL), "/")
 	target, secure, err := parseGRPCTarget(baseURL)
-	return &controlPlaneTransport{httpClient: client, baseURL: baseURL, target: pick(err == nil, target, ""), secure: err == nil && secure, capabilities: agentCapabilitiesForConfig(cfg), opts: opts}
+	if err != nil {
+		target, secure = "", false
+	}
+	return &controlPlaneTransport{httpClient: client, baseURL: baseURL, target: target, secure: secure, capabilities: agentCapabilitiesForConfig(cfg), opts: opts}
 }
 func parseGRPCTarget(serverURL string) (string, bool, error) {
 	if t := cmdutil.NormalizeHTTPURL(serverURL); t == "" || !strings.Contains(t, "://") {
 		return t, false, nil
-	} else if parsed, err := url.Parse(t); err != nil || (parsed.Path != "" && parsed.Path != "/") {
+	} else if parsed, err := url.Parse(t); err != nil {
 		return "", false, err
+	} else if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", false, errors.New("invalid grpc target url")
+	} else if parsed.Path != "" && parsed.Path != "/" {
+		return "", false, nil
 	} else if target := strings.TrimSpace(parsed.Host); target == "" {
 		return "", false, errors.New("grpc target missing host")
 	} else {
 		if parsed.Port() == "" {
-			if p := pick(strings.EqualFold(parsed.Scheme, "https"), "443", pick(strings.EqualFold(parsed.Scheme, "http"), "80", "")); p != "" {
+			var p string
+			switch strings.ToLower(parsed.Scheme) {
+			case "https":
+				p = "443"
+			case "http":
+				p = "80"
+			}
+			if p != "" {
 				target = net.JoinHostPort(parsed.Hostname(), p)
 			}
 		}
@@ -803,22 +1087,32 @@ func parseGRPCTarget(serverURL string) (string, bool, error) {
 	}
 }
 func (t *controlPlaneTransport) RegisterNodeToken(ctx context.Context, nodeID, bootstrapToken string) (string, error) {
-	if nodeID, bootstrapToken = strings.TrimSpace(nodeID), strings.TrimSpace(bootstrapToken); nodeID == "" || bootstrapToken == "" {
-		return "", errors.New(pick(nodeID == "", "node id required", "bootstrap token required"))
+	nodeID, bootstrapToken = strings.TrimSpace(nodeID), strings.TrimSpace(bootstrapToken)
+	if nodeID == "" {
+		return "", errors.New("node id required")
+	}
+	if bootstrapToken == "" {
+		return "", errors.New("bootstrap token required")
 	}
 	return callControlPlane(t, ctx, func(c context.Context, cli agentrpc.AgentServiceClient, opt grpc.CallOption) (string, error) {
-		if resp, err := cli.Register(c, &agentrpc.RegisterRequest{NodeID: nodeID, BootstrapToken: bootstrapToken}, opt); err != nil || resp == nil {
+		resp, err := cli.Register(c, &agentrpc.RegisterRequest{NodeID: nodeID, BootstrapToken: bootstrapToken}, opt)
+		if err != nil {
 			return "", err
-		} else {
-			return strings.TrimSpace(resp.AgentToken), nil
 		}
+		if resp == nil || strings.TrimSpace(resp.AgentToken) == "" {
+			return "", errors.New("register response missing agent token")
+		}
+		return strings.TrimSpace(resp.AgentToken), nil
 	}, func(c context.Context) (string, error) {
 		var p RemoteConfig
 		if err := doAgentHTTP(c, t.httpClient, http.MethodPost, t.baseURL+"/api/v1/agent/register", nodeID, bootstrapToken, nil, nil, "register", &p); err != nil {
 			return "", err
 		}
 		tok := strings.TrimSpace(p.AgentToken)
-		return tok, pick(tok == "", errors.New("register response missing agent token"), error(nil))
+		if tok == "" {
+			return "", errors.New("register response missing agent token")
+		}
+		return tok, nil
 	})
 }
 func (t *controlPlaneTransport) FetchConfig(ctx context.Context, nodeID, token string) (RemoteConfig, error) {
@@ -880,7 +1174,12 @@ func (t *controlPlaneTransport) prepareGRPC(ctx context.Context) (agentrpc.Agent
 		if t.dialErr != nil {
 			return nil, nil, nil, 0, epoch, status.Errorf(codes.Unavailable, "grpc dial failed: %v", t.dialErr)
 		}
-		creds := pick[credentials.TransportCredentials](t.secure, credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12}), insecure.NewCredentials())
+		var creds credentials.TransportCredentials
+		if t.secure {
+			creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
+		} else {
+			creds = insecure.NewCredentials()
+		}
 		if conn, err := grpc.NewClient(t.target, grpc.WithDisableServiceConfig(), grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}), grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.Config{BaseDelay: time.Second, Multiplier: 1.6, Jitter: 0.2, MaxDelay: 10 * time.Second}, MinConnectTimeout: t.opts.dialTimeout}), grpc.WithTransportCredentials(creds)); err != nil {
 			t.dialErr = err
 			return nil, nil, nil, 0, epoch, status.Errorf(codes.Unavailable, "grpc dial failed: %v", err)
@@ -901,7 +1200,9 @@ func callControlPlane[T any](t *controlPlaneTransport, ctx context.Context, grpc
 	callHTTP := func() (T, error) {
 		res, err := httpFn(ctx)
 		if err == nil {
-			withLock(&t.mu, func() { t.lastMode = "http" })
+			t.mu.Lock()
+			t.lastMode = "http"
+			t.mu.Unlock()
 		}
 		return res, err
 	}
@@ -911,28 +1212,51 @@ func callControlPlane[T any](t *controlPlaneTransport, ctx context.Context, grpc
 	}
 	var res T
 	if err == nil {
-		if res, err = grpcFn(callCtx, cli, grpc.CallContentSubtype(pick(cs == grpcCodecGob, agentrpc.GobCodecName, agentrpc.BinCodecName))); err == nil && cs == grpcCodecProbing {
-			withLock(&t.mu, func() { t.codecState = pick(t.codecState == grpcCodecProbing, grpcCodecBin, t.codecState) })
-		} else if err != nil && cs == grpcCodecProbing && (ctx == nil || ctx.Err() == nil) && slices.Contains([]codes.Code{codes.Unimplemented, codes.Internal}, status.Code(err)) {
-			withLock(&t.mu, func() { t.codecState = grpcCodecGob })
-			res, err = grpcFn(callCtx, cli, grpc.CallContentSubtype(agentrpc.GobCodecName))
+		codecName := agentrpc.BinCodecName
+		if cs == grpcCodecGob {
+			codecName = agentrpc.GobCodecName
+		}
+		if res, err = grpcFn(callCtx, cli, grpc.CallContentSubtype(codecName)); err == nil && cs == grpcCodecProbing {
+			t.mu.Lock()
+			if t.codecState == grpcCodecProbing {
+				t.codecState = grpcCodecBin
+			}
+			t.mu.Unlock()
+		} else if err != nil && cs == grpcCodecProbing && (ctx == nil || ctx.Err() == nil) && !shouldFallbackToHTTP(err) && slices.Contains([]codes.Code{codes.Unimplemented, codes.Internal}, status.Code(err)) {
+			gobCtx, gobCancel := context.WithTimeout(ctx, t.opts.callTimeout)
+			res, err = grpcFn(gobCtx, cli, grpc.CallContentSubtype(agentrpc.GobCodecName))
+			gobCancel()
+			if err == nil {
+				t.mu.Lock()
+				if t.codecState == grpcCodecProbing {
+					t.codecState = grpcCodecGob
+				}
+				t.mu.Unlock()
+			}
 		}
 		cancel()
 	}
 	if err == nil {
-		withLock(&t.mu, func() {
-			if t.lastMode == "http" {
-				log.Printf("gRPC 控制链路已恢复")
-			}
-			t.grpcBackoffDuration, t.grpcBackoffUntil, t.lastMode = 0, time.Time{}, "grpc"
-		})
+		t.mu.Lock()
+		if t.lastMode == "http" {
+			log.Printf("gRPC 控制链路已恢复")
+		}
+		t.grpcBackoffDuration, t.grpcBackoffUntil, t.lastMode = 0, time.Time{}, "grpc"
+		t.mu.Unlock()
 		return res, nil
 	} else if (ctx != nil && ctx.Err() != nil) || !shouldFallbackToHTTP(err) {
-		return *new(T), err
+		var zero T
+		return zero, err
 	}
 	t.mu.Lock()
 	if t.grpcEpoch == epoch {
-		next, state := min(pick(t.grpcBackoffDuration > 0, t.grpcBackoffDuration*2, t.opts.fallbackBackoff), maxGRPCFallbackBackoff), "not_initialized"
+		next := t.opts.fallbackBackoff
+		if t.grpcBackoffDuration > 0 {
+			next = min(t.grpcBackoffDuration*2, maxGRPCFallbackBackoff)
+		} else {
+			next = min(next, maxGRPCFallbackBackoff)
+		}
+		state := "not_initialized"
 		if t.conn != nil {
 			state = t.conn.GetState().String()
 		}
@@ -1049,8 +1373,10 @@ func readStableHostFingerprint(hostRoot string) (string, error) {
 	}
 	if s1, s2 := readSrc("sys/class/dmi/id/product_serial"), readSrc("sys/class/dmi/id/board_serial"); s1 != "" && s2 != "" {
 		return "product-serial=" + s1 + "\nboard-serial=" + s2, nil
-	} else if s1 != "" || s2 != "" {
-		return pick(s1 != "", "product-serial="+s1, "board-serial="+s2), nil
+	} else if s1 != "" {
+		return "product-serial=" + s1, nil
+	} else if s2 != "" {
+		return "board-serial=" + s2, nil
 	} else if v := readSrc("etc/hostname"); v != "" && !slices.Contains([]string{"localhost", "localhost.localdomain", "localhost4", "localhost6"}, strings.ToLower(strings.TrimSpace(v))) {
 		return "hostname=" + v, nil
 	}
@@ -1062,12 +1388,22 @@ func resolveHostRootPath(root, relPath string) (string, error) {
 		cur = filepath.Clean(cur)
 		if rel, err := filepath.Rel(root, cur); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return "", os.ErrPermission
-		} else if info, err := os.Lstat(cur); err != nil || info.Mode()&os.ModeSymlink == 0 {
-			return pick(err == nil, cur, ""), err
-		} else if target, err := os.Readlink(cur); err != nil {
+		}
+		info, err := os.Lstat(cur)
+		if err != nil {
 			return "", err
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			return cur, nil
+		}
+		target, err := os.Readlink(cur)
+		if err != nil {
+			return "", err
+		}
+		if filepath.IsAbs(target) {
+			cur = filepath.Join(root, strings.TrimPrefix(filepath.Clean(target), string(filepath.Separator)))
 		} else {
-			cur = pick(filepath.IsAbs(target), filepath.Join(root, strings.TrimPrefix(filepath.Clean(target), string(filepath.Separator))), filepath.Join(filepath.Dir(cur), target))
+			cur = filepath.Join(filepath.Dir(cur), target)
 		}
 	}
 	return "", os.ErrInvalid
@@ -1083,9 +1419,16 @@ func readTrimmedFile(filePath string) (string, error) {
 		return "", fmt.Errorf("文件 %s 内容为空: %w", p, os.ErrInvalid)
 	}
 }
+func (r *agentRunner) currentAgentToken() string {
+	r.tokenMu.Lock()
+	defer r.tokenMu.Unlock()
+	return r.agentToken
+}
 func (r *agentRunner) updateAgentToken(next string) {
 	if t := strings.TrimSpace(next); t != "" {
+		r.tokenMu.Lock()
 		r.agentToken = t
+		r.tokenMu.Unlock()
 	}
 }
 
@@ -1112,10 +1455,21 @@ func runNetworkTestsWithCache(ctx context.Context, configs []metrics.NetworkTest
 	if len(configs) == 0 {
 		changed = len(cache) > 0
 		clear(cache)
-		return pick(changed, []metrics.NetworkTestResult{}, nil), changed, nextDue
+		if changed {
+			ordered = []metrics.NetworkTestResult{}
+		}
+		return ordered, changed, nextDue
 	}
-	defIv, now := posOr(defIv, DefaultTestInterval), time.Now()
-	iv := func(sec int) time.Duration { return posOr(time.Duration(sec)*time.Second, defIv) }
+	if defIv <= 0 {
+		defIv = DefaultTestInterval
+	}
+	now := time.Now()
+	iv := func(sec int) time.Duration {
+		if sec > 0 {
+			return time.Duration(sec) * time.Second
+		}
+		return defIv
+	}
 	due, valid := make([]metrics.NetworkTestConfig, 0, len(configs)), make(map[string]bool, len(configs))
 	for _, c := range configs {
 		if k := testKey(c); k != "" && !valid[k] {
@@ -1132,7 +1486,7 @@ func runNetworkTestsWithCache(ctx context.Context, configs []metrics.NetworkTest
 		due = due[:maxNetTestWorkers]
 	}
 	changed = len(due) > 0
-	for i, res := range RunNetworkTests(ctx, due) {
+	for i, res := range runNetworkTests(ctx, due) {
 		cache[testKey(due[i])] = cachedTest{time.Now(), res}
 	}
 	for k := range cache {
@@ -1162,7 +1516,7 @@ func runNetworkTestsWithCache(ctx context.Context, configs []metrics.NetworkTest
 	}
 	return
 }
-func RunNetworkTests(ctx context.Context, configs []metrics.NetworkTestConfig) []metrics.NetworkTestResult {
+func runNetworkTests(ctx context.Context, configs []metrics.NetworkTestConfig) []metrics.NetworkTestResult {
 	if len(configs) == 0 {
 		return nil
 	}
@@ -1170,7 +1524,11 @@ func RunNetworkTests(ctx context.Context, configs []metrics.NetworkTestConfig) [
 	var wg sync.WaitGroup
 	for i, cfg := range configs {
 		if ctx != nil && ctx.Err() != nil {
-			results[i] = metrics.NetworkTestResult{Name: cfg.Name, Type: cfg.Type, Host: cfg.Host, Port: cfg.Port, PacketLoss: 100, Status: pick(errors.Is(ctx.Err(), context.DeadlineExceeded), "timeout", "error"), Error: ctx.Err().Error(), CheckedAt: time.Now().Unix()}
+			st := "error"
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				st = "timeout"
+			}
+			results[i] = metrics.NetworkTestResult{Name: cfg.Name, Type: cfg.Type, Host: cfg.Host, Port: cfg.Port, PacketLoss: 100, Status: st, Error: ctx.Err().Error(), CheckedAt: time.Now().Unix()}
 			continue
 		}
 		sem <- struct{}{}
@@ -1190,8 +1548,18 @@ func RunNetworkTests(ctx context.Context, configs []metrics.NetworkTestConfig) [
 }
 func runSingleNetworkTest(ctx context.Context, cfg metrics.NetworkTestConfig, now func() time.Time, tcpProbe func(context.Context, string, int) (*float64, string, string), icmpProbe func(context.Context, string) (*float64, float64, string, string)) (res metrics.NetworkTestResult) {
 	defer func() { res.CheckedAt = now().Unix() }()
-	kind := orDef(strings.ToLower(strings.TrimSpace(cfg.Type)), pick(cfg.Port > 0, "tcp", "icmp"))
-	port := pick(kind == "icmp", 0, orDef(cfg.Port, defaultTCPPort))
+	kind := strings.ToLower(strings.TrimSpace(cfg.Type))
+	if kind == "" {
+		if cfg.Port > 0 {
+			kind = "tcp"
+		} else {
+			kind = "icmp"
+		}
+	}
+	port := 0
+	if kind != "icmp" {
+		port = cmp.Or(cfg.Port, defaultTCPPort)
+	}
 	res = metrics.NetworkTestResult{Name: cfg.Name, Type: kind, Host: cfg.Host, Port: port, Status: "error", PacketLoss: 100}
 	if kind != "tcp" && kind != "icmp" {
 		res.Error = fmt.Sprintf("不支持的网络测试类型: %s", kind)
@@ -1208,7 +1576,11 @@ func runSingleNetworkTest(ctx context.Context, cfg metrics.NetworkTestConfig, no
 			res.Error = err.Error()
 		} else if kind == "tcp" {
 			res.LatencyMs, res.Status, res.Error = probeTCPCandidates(ctx, hosts, port, tcpProbe)
-			res.PacketLoss = pick(res.Status == "ok", 0.0, 100.0)
+			if res.Status == "ok" {
+				res.PacketLoss = 0
+			} else {
+				res.PacketLoss = 100
+			}
 		} else {
 			res.LatencyMs, res.PacketLoss, res.Status, res.Error = probeICMPCandidates(ctx, hosts, icmpProbe)
 		}
@@ -1226,8 +1598,14 @@ func probeCandidates(ctx context.Context, hosts []string, roundBudget, singleBud
 		}
 		if err := ctx.Err(); err != nil || budget <= 0 {
 			if i == 0 {
-				err = orDef(err, context.DeadlineExceeded)
-				return nil, 100, pick(errors.Is(err, context.DeadlineExceeded), "timeout", "error"), err.Error()
+				if err == nil {
+					err = context.DeadlineExceeded
+				}
+				st = "error"
+				if errors.Is(err, context.DeadlineExceeded) {
+					st = "timeout"
+				}
+				return nil, 100, st, err.Error()
 			}
 			break
 		}
@@ -1242,7 +1620,10 @@ func probeCandidates(ctx context.Context, hosts []string, roundBudget, singleBud
 	}
 	if aggregateErrs && len(failures) > 1 {
 		shown := failures[:min(len(failures), 3)]
-		errText = strings.Join(shown, "; ") + pick(len(failures) > len(shown), fmt.Sprintf("（另有 %d 个地址失败）", len(failures)-len(shown)), "")
+		errText = strings.Join(shown, "; ")
+		if len(failures) > len(shown) {
+			errText += fmt.Sprintf("（另有 %d 个地址失败）", len(failures)-len(shown))
+		}
 	}
 	return
 }
@@ -1257,10 +1638,19 @@ func probeTCPCandidates(ctx context.Context, hosts []string, port int, probe fun
 	return lat, st, errText
 }
 func validateProbeHost(host string) error {
-	if host = strings.TrimSpace(host); host == "" || len(host) > 253 {
-		return errors.New(pick(host == "", "host 不能为空", "host 超长（>253 字节）"))
-	} else if net.ParseIP(host) == nil && slices.ContainsFunc(strings.Split(host, "."), func(l string) bool { return !dnsLabelRegex.MatchString(l) }) {
-		return errors.New("host 格式无效")
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return errors.New("host 不能为空")
+	}
+	if len(host) > 253 {
+		return errors.New("host 超长（>253 字节）")
+	}
+	if net.ParseIP(host) == nil {
+		for label := range strings.SplitSeq(host, ".") {
+			if !dnsLabelRegex.MatchString(label) {
+				return errors.New("host 格式无效")
+			}
+		}
 	}
 	return nil
 }
@@ -1275,17 +1665,29 @@ func resolvePublicProbeHostWithResolver(ctx context.Context, host string, lookup
 	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	if ip := net.ParseIP(name); ip != nil {
 		lit, err := checkIP(ip)
-		return pick(err == nil, []string{lit}, nil), err
+		if err != nil {
+			return nil, err
+		}
+		return []string{lit}, nil
 	} else if err := validateProbeHost(name); err != nil {
 		return nil, err
 	} else if name == "localhost" || strings.HasSuffix(name, ".localhost") || !strings.Contains(name, ".") {
 		return nil, errors.New("远程网络测试不允许使用本地或内网主机名")
 	}
-	lCtx, cancel := context.WithTimeout(pick(ctx != nil, ctx, context.Background()), publicProbeLookupTimeout)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	lCtx, cancel := context.WithTimeout(ctx, publicProbeLookupTimeout)
 	defer cancel()
-	ips, err := pick(lookup != nil, lookup, lookupProbeHostIPs)(lCtx, name)
+	if lookup == nil {
+		lookup = lookupProbeHostIPs
+	}
+	ips, err := lookup(lCtx, name)
 	if err != nil || len(ips) == 0 {
-		return nil, fmt.Errorf("解析远程网络测试主机失败: %w", orDef(err, errors.New("empty address set")))
+		if err == nil {
+			err = errors.New("empty address set")
+		}
+		return nil, fmt.Errorf("解析远程网络测试主机失败: %w", err)
 	}
 	resolved := make([]string, 0, min(len(ips), maxProbeCandidates))
 	for _, ip := range ips {
@@ -1304,7 +1706,7 @@ func newPingCommandForOS(ctx context.Context, goos, pingPath, ping6Path, host st
 	case goos == "windows":
 		args = []string{"-n", count, "-w", "2000", host}
 	case goos == "darwin" && isIPv6:
-		bin, args = orDef(strings.TrimSpace(ping6Path), "/sbin/ping6"), []string{"-c", count, host}
+		bin, args = cmp.Or(strings.TrimSpace(ping6Path), "/sbin/ping6"), []string{"-c", count, host}
 	case goos == "freebsd" && isIPv6:
 		args = []string{"-6", "-c", count, host}
 	case goos == "darwin" || goos == "freebsd":
@@ -1320,7 +1722,7 @@ func parsePingOutput(o string) (*float64, float64, string, string) {
 func parsePingOutputForOS(goos, output string) (lat *float64, loss float64, st, errText string) {
 	parseF := func(m []string, i int) *float64 {
 		if len(m) > i {
-			if v, err := strconv.ParseFloat(m[i], 64); err == nil {
+			if v, err := strconv.ParseFloat(m[i], 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 {
 				return &v
 			}
 		}
@@ -1332,17 +1734,24 @@ func parsePingOutputForOS(goos, output string) (lat *float64, loss float64, st, 
 			if m := re.FindStringSubmatch(output); len(m) > 2 {
 				sent, e1 := strconv.Atoi(m[1])
 				recv, e2 := strconv.Atoi(m[2])
-				lossPtr = new(pick(e1 == nil && e2 == nil && sent > 0, float64(max(sent-recv, 0))/float64(sent)*100, 0))
+				val := 0.0
+				if e1 == nil && e2 == nil && sent > 0 {
+					val = float64(max(sent-recv, 0)) / float64(sent) * 100
+				}
+				lossPtr = new(val)
 				break
 			}
 		}
 	}
 	if goos == "windows" {
 		winSum, winCnt := 0.0, 0
-		for _, line := range strings.Split(output, "\n") {
+		for line := range strings.SplitSeq(output, "\n") {
 			if m := pingWindowsReplyTimeRegex.FindAllStringSubmatch(line, -1); len(m) == 1 {
-				if v, err := strconv.ParseFloat(m[0][2], 64); err == nil {
-					winSum, winCnt = winSum+pick(m[0][1] == "<" && v <= 1, 0.5, v), winCnt+1
+				if v, err := strconv.ParseFloat(m[0][2], 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 {
+					if m[0][1] == "<" && v <= 1 {
+						v = 0.5
+					}
+					winSum, winCnt = winSum+v, winCnt+1
 				}
 			}
 		}
@@ -1350,7 +1759,9 @@ func parsePingOutputForOS(goos, output string) (lat *float64, loss float64, st, 
 			lossPtr = new(float64(pingSampleCount-winCnt) * 100 / float64(pingSampleCount))
 		}
 		if lat = parseF(pingWindowsAverageRegex.FindStringSubmatch(output), 1); lat == nil && winCnt > 0 {
-			lat = new(winSum / float64(winCnt))
+			if avg := winSum / float64(winCnt); !math.IsNaN(avg) && !math.IsInf(avg, 0) && avg >= 0 {
+				lat = new(avg)
+			}
 		}
 	} else if lat = parseF(pingUnixAverageRegex.FindStringSubmatch(output), 2); lat == nil {
 		if all := pingReplyTimeRegex.FindAllStringSubmatch(output, -1); len(all) > 0 {
@@ -1362,5 +1773,12 @@ func parsePingOutputForOS(goos, output string) (lat *float64, loss float64, st, 
 	} else if lo := strings.ToLower(output); lat == nil && (strings.Contains(output, "100%") || strings.Contains(lo, "timeout") || strings.Contains(lo, "timed out")) {
 		loss = 100
 	}
-	return pick(loss >= 100, (*float64)(nil), lat), max(min(loss, 100), 0), pick(loss >= 100, "timeout", pick(lat == nil, "error", "ok")), ""
+	clampedLoss := max(min(loss, 100), 0)
+	if loss >= 100 {
+		return nil, clampedLoss, "timeout", ""
+	}
+	if lat == nil {
+		return nil, clampedLoss, "error", ""
+	}
+	return lat, clampedLoss, "ok", ""
 }

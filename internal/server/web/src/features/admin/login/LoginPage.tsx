@@ -58,7 +58,7 @@ export function LoginPage({
             <a
               href={statusHref}
               title={t("admin.openPublic")}
-              className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2 text-[13px] text-[var(--ink-secondary)] transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+              className="inline-flex h-8 items-center gap-1 rounded-[6px] px-2 text-[13px] text-[var(--ink-secondary)] transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
             >
               <span className="hidden sm:inline">{isEn ? "Status" : "公开页"}</span>
               <ArrowUpRight aria-hidden="true" className="size-3.5" />
@@ -72,7 +72,7 @@ export function LoginPage({
           <CrosshairMark className="absolute -top-[4.5px] -left-[4.5px] z-10" />
           <CrosshairMark className="absolute -top-[4.5px] -right-[4.5px] z-10" />
           <CrosshairMark className="absolute -bottom-[4.5px] -left-[4.5px] z-10" />
-          <CrosshairMark className="absolute -bottom-[4.5px] -right-[4.5px] z-10" />
+          <CrosshairMark className="absolute -right-[4.5px] -bottom-[4.5px] z-10" />
 
           <LoginPosterColumn />
 

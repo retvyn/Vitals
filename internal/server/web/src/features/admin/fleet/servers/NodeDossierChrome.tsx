@@ -1,17 +1,8 @@
 import { Loader2, Save } from "lucide-react";
 import siliconDieSrc from "@/assets/art/silicon-die.svg";
 import { Button } from "@/components/ui/button";
-import {
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import {
-  formatVersionLabel,
-  resolveNodeIdentitySummary,
-  resolveNodeName,
-} from "@/lib/format";
+import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { formatVersionLabel, resolveNodeIdentitySummary, resolveNodeName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -30,7 +21,7 @@ export function NodeDossierHeader({ node }: { node: NodeView }) {
         src={siliconDieSrc}
         alt=""
         aria-hidden="true"
-        className="pointer-events-none absolute -top-3 -right-8 h-[144px] w-auto select-none opacity-[0.12] [mask-image:linear-gradient(to_left,black_30%,transparent_100%)] dark:opacity-[0.15] dark:invert"
+        className="pointer-events-none absolute -top-3 -right-8 h-[144px] w-auto [mask-image:linear-gradient(to_left,black_30%,transparent_100%)] opacity-[0.12] select-none dark:opacity-[0.15] dark:invert"
       />
       <div
         aria-hidden="true"
@@ -49,7 +40,7 @@ export function NodeDossierHeader({ node }: { node: NodeView }) {
               {isEn ? "Pending" : "待注册"}
             </span>
           ) : (
-            <span className="rounded-[2px] bg-[#171717] px-1.5 py-0.5 text-white dark:bg-[#ededed] dark:text-[#0a0a0a]">
+            <span className="rounded-[2px] bg-primary px-1.5 py-0.5 text-primary-foreground">
               {isEn ? "Offline" : "离线"}
             </span>
           )}
@@ -67,7 +58,7 @@ export function NodeDossierHeader({ node }: { node: NodeView }) {
         <SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] tracking-[0.02em] text-muted-foreground">
           <span className="truncate">{resolveNodeIdentitySummary(node)}</span>
           {node.stats.agent_version ? (
-            <span className="shrink-0 tabular-nums text-foreground">
+            <span className="shrink-0 text-foreground tabular-nums">
               · {formatVersionLabel(node.stats.agent_version)}
             </span>
           ) : null}
@@ -102,13 +93,19 @@ export function NodeDossierFooter({
           aria-hidden="true"
           className={cn(
             "size-1.5 shrink-0 rounded-full",
-            isDirty ? "bg-foreground" : "bg-[#297a3a] dark:bg-[#3dd68c]",
+            isDirty ? "bg-foreground" : "bg-[#297a3a] dark:bg-[#3dd68c]"
           )}
         />
         <span>{isDirty ? t("common.unsavedChanges") : isEn ? "Synced" : "已同步"}</span>
       </span>
       <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onDiscardOrClose}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={onDiscardOrClose}
+        >
           {isDirty ? t("common.discard") : t("common.close")}
         </Button>
         <Button

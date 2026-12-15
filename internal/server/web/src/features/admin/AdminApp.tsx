@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { TriangleMark } from "@/components/canvas";
+import { TriangleMark } from "@/components/canvas/Primitives";
 import { Button } from "@/components/ui/button";
 import { LoginPage } from "@/features/admin/login/LoginPage";
 import {
@@ -29,7 +29,13 @@ import {
   normalizePublicIconURL,
 } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { AIProviderConfig, GroupMove, GroupNode } from "@/lib/types";
+import type {
+  AIProviderConfig,
+  GroupMove,
+  GroupNode,
+  SettingsUpdate,
+  TestCatalogItem,
+} from "@/lib/types";
 
 const DashboardPage = lazy(() => import("@/features/admin/dashboard"));
 const ServersPage = lazy(() => import("@/features/admin/fleet/servers"));
@@ -40,38 +46,86 @@ const AlertsPage = lazy(() => import("@/features/admin/ops/alerts"));
 const AIPage = lazy(() => import("@/features/admin/ops/ai"));
 const LogsPage = lazy(() => import("@/features/admin/logs"));
 
+function handleTestAIProvider(
+  provider: string,
+  config: AIProviderConfig | null,
+  signal?: AbortSignal
+): Promise<void> {
+  return testAIProvider(provider, config, signal).then(() => undefined);
+}
+
+function handleFetchAIModels(
+  provider: string,
+  config: AIProviderConfig | null,
+  signal?: AbortSignal
+): Promise<string[]> {
+  return fetchAIModels(provider, config, signal).then((res) => res.models || []);
+}
+
 export function AdminApp() {
   const { t } = useI18n();
   const [commandOpen, setCommandOpen] = useState(false);
+  const [pendingSelectNodeId, setPendingSelectNodeId] = useState<string | null>(null);
   const [sectionErrors, setSectionErrors] = useState<AdminSectionErrors>({});
   const resetDirtyRef = useRef<() => void>(() => {});
 
   const handleSessionCleared = useCallback(() => {
     setSectionErrors({});
     setCommandOpen(false);
+    setPendingSelectNodeId(null);
     resetDirtyRef.current();
   }, []);
 
   const data = useAdminData({ onSessionCleared: handleSessionCleared });
-  const { authenticated, refreshSystemUpdate } = data;
+  const { authenticated, refreshSystemUpdate, updateSettings } = data;
 
-  const nav = useAdminNavigation({
+  const {
+    currentPage,
+    currentSection,
+    setHasUnsavedChanges,
+    unsavedDialogOpen,
+    navigate,
+    requestLogout,
+    cancelPendingAction,
+    confirmPendingAction,
+    resetDirtyState,
+  } = useAdminNavigation({
     authenticated,
     onConfirmLogout: data.handleLogout,
   });
 
   useEffect(() => {
-    resetDirtyRef.current = nav.resetDirtyState;
-  }, [nav.resetDirtyState]);
+    resetDirtyRef.current = resetDirtyState;
+  }, [resetDirtyState]);
 
   useEffect(() => {
-    if (!authenticated || nav.currentPage !== "settings") return;
+    if (!authenticated || currentPage !== "settings") return;
     void refreshSystemUpdate(false).catch(() => {});
-  }, [authenticated, nav.currentPage, refreshSystemUpdate]);
+  }, [authenticated, currentPage, refreshSystemUpdate]);
+
+  const handleSelectNode = useCallback(
+    (nodeId: string) => {
+      const id = nodeId.trim();
+      if (!id) return;
+      setPendingSelectNodeId(id);
+      if (currentPage !== "servers") {
+        navigate("servers");
+      }
+    },
+    [currentPage, navigate]
+  );
+
+  const handleConsumeSelectNodeId = useCallback(() => {
+    setPendingSelectNodeId(null);
+  }, []);
+
+  const handleOpenCommandPalette = useCallback(() => {
+    setCommandOpen(true);
+  }, []);
 
   const siteTitle = resolveBrandTitle(data.settings, data.publicSettings);
   const siteIcon = normalizePublicIconURL(
-    data.settings?.site_icon || data.publicSettings?.site_icon || "",
+    data.settings?.site_icon || data.publicSettings?.site_icon || ""
   );
   const publicMonitorUrl = resolvePublicMonitorURL(data.settings);
   const version = data.settings?.version || data.publicSettings?.version;
@@ -93,12 +147,12 @@ export function AdminApp() {
   }, [siteTitle, siteIcon, t]);
 
   const handleSettingsSectionReq = useCallback(
-    (section: string) => nav.navigate("settings", section),
-    [nav],
+    (section: string) => navigate("settings", section),
+    [navigate]
   );
   const handleAlertsSectionReq = useCallback(
-    (section: string) => nav.navigate("alerts", section),
-    [nav],
+    (section: string) => navigate("alerts", section),
+    [navigate]
   );
   const handleSettingsErrorSections = useCallback((sections: readonly string[]) => {
     setSectionErrors((prev) => ({ ...prev, settings: sections }));
@@ -106,6 +160,41 @@ export function AdminApp() {
   const handleAlertsErrorSections = useCallback((sections: readonly string[]) => {
     setSectionErrors((prev) => ({ ...prev, alerts: sections }));
   }, []);
+
+  const handleSaveServersSettings = useCallback(
+    (payload: SettingsUpdate) => updateSettings("servers", payload),
+    [updateSettings]
+  );
+  const handleSaveGroups = useCallback(
+    (groupTree: GroupNode[], groupMoves?: GroupMove[]) =>
+      updateSettings(
+        "groups",
+        groupMoves && groupMoves.length > 0
+          ? { group_tree: groupTree, group_moves: groupMoves }
+          : { group_tree: groupTree }
+      ),
+    [updateSettings]
+  );
+  const handleSaveProbes = useCallback(
+    (testCatalog: TestCatalogItem[]) => updateSettings("probes", { test_catalog: testCatalog }),
+    [updateSettings]
+  );
+  const handleSaveSettings = useCallback(
+    (payload: SettingsUpdate) => updateSettings("settings", payload),
+    [updateSettings]
+  );
+  const handleSaveAlerts = useCallback(
+    (payload: SettingsUpdate) => updateSettings("alerts", payload),
+    [updateSettings]
+  );
+  const handleSaveAI = useCallback(
+    (payload: SettingsUpdate) => updateSettings("ai", payload),
+    [updateSettings]
+  );
+  const handleManualRefreshSystemUpdate = useCallback(
+    () => refreshSystemUpdate(true),
+    [refreshSystemUpdate]
+  );
 
   if (!data.sessionChecked) {
     return (
@@ -141,11 +230,9 @@ export function AdminApp() {
   const renderPage = () => {
     if (data.loading) {
       const variant =
-        nav.currentPage === "dashboard"
+        currentPage === "dashboard"
           ? "dashboard"
-          : nav.currentPage === "settings" ||
-              nav.currentPage === "alerts" ||
-              nav.currentPage === "ai"
+          : currentPage === "settings" || currentPage === "alerts" || currentPage === "ai"
             ? "settings"
             : "list";
       return <AdminPageSkeleton variant={variant} label={t("common.loading")} />;
@@ -165,15 +252,18 @@ export function AdminApp() {
       );
     }
 
-    switch (nav.currentPage) {
+    switch (currentPage) {
       case "dashboard":
         return (
-          <Suspense fallback={<AdminPageSkeleton variant="dashboard" label={t("common.loading")} />}>
+          <Suspense
+            fallback={<AdminPageSkeleton variant="dashboard" label={t("common.loading")} />}
+          >
             <DashboardPage
               settings={data.settings}
               nodes={data.nodes}
               nodesLoaded={data.nodesLoaded}
-              onNavigate={nav.navigate}
+              onNavigate={navigate}
+              onSelectNode={handleSelectNode}
             />
           </Suspense>
         );
@@ -184,14 +274,16 @@ export function AdminApp() {
               settings={data.settings}
               nodes={data.nodes}
               loading={data.refreshingNodes || data.loading}
+              initialNodeId={pendingSelectNodeId}
+              onConsumeInitialNodeId={handleConsumeSelectNodeId}
               onRefresh={data.handleRefreshNodes}
               onSaveNode={data.handleSaveNode}
               onDeleteNode={data.handleDeleteNode}
-              onSaveSettings={(payload) => data.updateSettings("servers", payload)}
-              onCheckAgentUpdate={(nodeID) => fetchAgentUpdateInfo(nodeID)}
-              onTriggerAgentUpdate={(nodeID) => triggerAgentUpdate(nodeID)}
-              onDirtyChange={nav.setHasUnsavedChanges}
-              onNavigate={nav.navigate}
+              onSaveSettings={handleSaveServersSettings}
+              onCheckAgentUpdate={fetchAgentUpdateInfo}
+              onTriggerAgentUpdate={triggerAgentUpdate}
+              onDirtyChange={setHasUnsavedChanges}
+              onNavigate={navigate}
             />
           </Suspense>
         );
@@ -202,15 +294,8 @@ export function AdminApp() {
               groupTree={data.settings?.group_tree || []}
               nodes={data.nodes}
               saving={data.savingPage === "groups"}
-              onSave={(groupTree: GroupNode[], groupMoves?: GroupMove[]) =>
-                data.updateSettings(
-                  "groups",
-                  groupMoves && groupMoves.length > 0
-                    ? { group_tree: groupTree, group_moves: groupMoves }
-                    : { group_tree: groupTree },
-                )
-              }
-              onDirtyChange={nav.setHasUnsavedChanges}
+              onSave={handleSaveGroups}
+              onDirtyChange={setHasUnsavedChanges}
             />
           </Suspense>
         );
@@ -222,8 +307,8 @@ export function AdminApp() {
               groupTree={data.settings?.group_tree || []}
               nodes={data.nodes}
               saving={data.savingPage === "probes"}
-              onSave={(testCatalog) => data.updateSettings("probes", { test_catalog: testCatalog })}
-              onDirtyChange={nav.setHasUnsavedChanges}
+              onSave={handleSaveProbes}
+              onDirtyChange={setHasUnsavedChanges}
             />
           </Suspense>
         );
@@ -232,20 +317,20 @@ export function AdminApp() {
           <Suspense fallback={<AdminPageSkeleton variant="settings" label={t("common.loading")} />}>
             <SettingsPage
               settings={data.settings}
-              section={nav.currentSection}
+              section={currentSection}
               saving={data.savingPage === "settings"}
               systemUpdateInfo={data.systemUpdateInfo}
               refreshingSystemUpdate={data.refreshingSystemUpdate}
               startingSystemUpdate={data.startingSystemUpdate}
-              onSave={(payload) => data.updateSettings("settings", payload)}
+              onSave={handleSaveSettings}
               onExport={data.handleExport}
               onImport={data.handleImport}
-              onRefreshSystemUpdate={() => refreshSystemUpdate(true)}
+              onRefreshSystemUpdate={handleManualRefreshSystemUpdate}
               onTriggerSystemUpdate={data.handleTriggerSystemUpdate}
               onRequestSectionChange={handleSettingsSectionReq}
               onValidationErrorSectionsChange={handleSettingsErrorSections}
-              onDirtyChange={nav.setHasUnsavedChanges}
-              onNavigate={nav.navigate}
+              onDirtyChange={setHasUnsavedChanges}
+              onNavigate={navigate}
             />
           </Suspense>
         );
@@ -255,12 +340,12 @@ export function AdminApp() {
             <AlertsPage
               settings={data.settings}
               nodes={data.nodes}
-              section={nav.currentSection}
+              section={currentSection}
               saving={data.savingPage === "alerts"}
-              onSave={(payload) => data.updateSettings("alerts", payload)}
+              onSave={handleSaveAlerts}
               onRequestSectionChange={handleAlertsSectionReq}
               onValidationErrorSectionsChange={handleAlertsErrorSections}
-              onDirtyChange={nav.setHasUnsavedChanges}
+              onDirtyChange={setHasUnsavedChanges}
             />
           </Suspense>
         );
@@ -270,18 +355,10 @@ export function AdminApp() {
             <AIPage
               settings={data.settings}
               saving={data.savingPage === "ai"}
-              onSave={(payload) => data.updateSettings("ai", payload)}
-              onTestProvider={(
-                provider: string,
-                config: AIProviderConfig | null,
-                signal?: AbortSignal,
-              ) => testAIProvider(provider, config, signal).then(() => undefined)}
-              onFetchModels={(
-                provider: string,
-                config: AIProviderConfig | null,
-                signal?: AbortSignal,
-              ) => fetchAIModels(provider, config, signal).then((res) => res.models || [])}
-              onDirtyChange={nav.setHasUnsavedChanges}
+              onSave={handleSaveAI}
+              onTestProvider={handleTestAIProvider}
+              onFetchModels={handleFetchAIModels}
+              onDirtyChange={setHasUnsavedChanges}
             />
           </Suspense>
         );
@@ -304,23 +381,23 @@ export function AdminApp() {
       </a>
 
       <AdminTopbar
-        currentPage={nav.currentPage}
+        currentPage={currentPage}
         sectionErrors={sectionErrors}
         siteTitle={siteTitle}
         publicUrl={publicMonitorUrl}
         socketStatus={data.socketStatus}
         socketDetail={data.socketDetail}
-        onNavigate={nav.navigate}
-        onOpenCommandPalette={() => setCommandOpen(true)}
+        onNavigate={navigate}
+        onOpenCommandPalette={handleOpenCommandPalette}
         onReconnectSocket={data.reconnectSocket}
-        onRequestLogout={nav.requestLogout}
+        onRequestLogout={requestLogout}
       />
 
       <AdminSectionStrip
-        currentPage={nav.currentPage}
-        currentSection={nav.currentSection}
+        currentPage={currentPage}
+        currentSection={currentSection}
         sectionErrors={sectionErrors}
-        onNavigate={nav.navigate}
+        onNavigate={navigate}
       />
 
       <main
@@ -333,7 +410,7 @@ export function AdminApp() {
         />
         <AdminImportRecoveryBanner
           notice={data.importRecoveryNotice}
-          onNavigate={nav.navigate}
+          onNavigate={navigate}
           onDismiss={data.dismissImportRecoveryNotice}
         />
         {renderPage()}
@@ -346,7 +423,7 @@ export function AdminApp() {
               href={VITALS_GITHUB_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-[4px] text-foreground transition-opacity hover:underline hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+              className="inline-flex items-center gap-2 rounded-[4px] text-foreground transition-opacity hover:underline hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
             >
               <TriangleMark size={14} className="opacity-85" />
               <span>Vitals</span>
@@ -366,15 +443,16 @@ export function AdminApp() {
         onOpenChange={setCommandOpen}
         nodes={data.nodes}
         publicUrl={publicMonitorUrl}
-        onNavigate={nav.navigate}
+        onNavigate={navigate}
+        onSelectNode={handleSelectNode}
         onExportConfig={data.handleExport}
-        onRequestLogout={nav.requestLogout}
+        onRequestLogout={requestLogout}
       />
 
       <AdminUnsavedDialog
-        open={nav.unsavedDialogOpen}
-        onCancel={nav.cancelPendingAction}
-        onConfirm={nav.confirmPendingAction}
+        open={unsavedDialogOpen}
+        onCancel={cancelPendingAction}
+        onConfirm={confirmPendingAction}
       />
     </div>
   );

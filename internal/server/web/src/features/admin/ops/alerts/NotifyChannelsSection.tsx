@@ -164,7 +164,7 @@ export function NotifyChannelsSection({
           return (
             <span
               title={ch.lastTest.error || undefined}
-              className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-[#171717] px-2 font-mono text-[11px] leading-none text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
+              className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-primary px-2 font-mono text-[11px] leading-none text-primary-foreground"
             >
               <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
               <span>{bi(locale, "失败", "Failed")}</span>
@@ -231,7 +231,7 @@ export function NotifyChannelsSection({
       onToggleChannel,
       t,
       testingChannelId,
-    ],
+    ]
   );
 
   return (
@@ -247,7 +247,7 @@ export function NotifyChannelsSection({
         emptyDescription={bi(
           locale,
           "支持 Telegram、飞书、Bark、Slack、钉钉、企业微信与 SMTP 邮件 7 种投递渠道。",
-          "Add Telegram, Feishu, Bark, Slack, DingTalk, WeCom, or Email (SMTP) channels.",
+          "Add Telegram, Feishu, Bark, Slack, DingTalk, WeCom, or Email (SMTP) channels."
         )}
         emptyAction={<AddChannelMenu disabled={disabled} onSelect={onAddChannel} />}
       />

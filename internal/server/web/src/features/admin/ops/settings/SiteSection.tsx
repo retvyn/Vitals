@@ -39,6 +39,28 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         )}
       >
         <OpsFieldRow
+          label={t("admin.settings.publicUrl")}
+          htmlFor="settings-public-url"
+          hint={t("admin.settings.publicUrlHint")}
+          error={fieldErrors.publicUrl}
+          errorId="settings-public-url-error"
+        >
+          <Input
+            id="settings-public-url"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            value={draft.publicUrl}
+            disabled={disabled}
+            placeholder="https://status.example.com"
+            className="font-mono text-xs"
+            aria-invalid={Boolean(fieldErrors.publicUrl) || undefined}
+            onChange={(e) => onChange("publicUrl", e.target.value)}
+          />
+        </OpsFieldRow>
+
+        <OpsFieldRow
           label={t("admin.settings.siteTitle")}
           htmlFor="settings-site-title"
           hint={bi(locale, "用于浏览器标签页与管理后台品牌名。", "Shown in browser tab title and admin console header.")}

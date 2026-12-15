@@ -1,7 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { CrosshairMark, TriangleMark } from "@/components/canvas";
 import { ThemeLocaleMenus } from "@/features/admin/shell/ThemeLocaleMenus";
-import { publicMonitorPath } from "@/lib/api";
+import { resolvePublicMonitorURL } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type { OAuthLoginProvider } from "@/lib/types";
 import { LoginAuthCard } from "./LoginAuthCard";
@@ -17,6 +17,7 @@ export interface LoginPageProps {
   lockUntilMs?: number;
   homeTitle?: string;
   siteIcon?: string;
+  publicUrl?: string;
   oauthProviders?: OAuthLoginProvider[];
   passwordLoginEnabled?: boolean;
   loginConfigLoaded?: boolean;
@@ -31,6 +32,7 @@ export function LoginPage({
   lockUntilMs = 0,
   homeTitle = "Vitals",
   siteIcon,
+  publicUrl,
   oauthProviders = [],
   passwordLoginEnabled = true,
   loginConfigLoaded = true,
@@ -38,7 +40,7 @@ export function LoginPage({
 }: LoginPageProps) {
   const { locale, t } = useI18n();
   const isEn = locale === "en-US";
-  const statusHref = publicMonitorPath();
+  const statusHref = resolvePublicMonitorURL({ public_url: publicUrl });
 
   return (
     <div className="bg-paper-grid relative flex min-h-svh flex-col bg-background text-foreground">

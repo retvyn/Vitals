@@ -163,6 +163,41 @@ export type ValidatedHTTPParts = {
   rawPath: string;
 };
 
+export function normalizeHTTPURLInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || hasControlChar(trimmed) || /\s/.test(trimmed)) return trimmed;
+  const m = RAW_ABS_URL_RE.exec(trimmed);
+  if (!m) return trimmed;
+  const scheme = m[1].toLowerCase();
+  if (scheme !== "http" && scheme !== "https") return trimmed;
+  const [, rawScheme, rawAuthority, rawPath, rawQuery, rawFragment] = m;
+  if (
+    !rawAuthority ||
+    rawAuthority.includes("@") ||
+    rawAuthority.startsWith("[") ||
+    !rawAuthority.includes(":")
+  ) {
+    return trimmed;
+  }
+  const rebuild = (nextAuth: string) =>
+    `${rawScheme}://${nextAuth}${rawPath}${rawQuery !== undefined ? `?${rawQuery}` : ""}${rawFragment !== undefined ? `#${rawFragment}` : ""}`;
+  if (parseIPv6Bytes(rawAuthority)) {
+    return rebuild(`[${rawAuthority}]`);
+  }
+  const lastColon = rawAuthority.lastIndexOf(":");
+  if (lastColon > 0) {
+    const hostPart = rawAuthority.slice(0, lastColon);
+    const portPart = rawAuthority.slice(lastColon + 1);
+    if (/^[0-9]+$/.test(portPart)) {
+      const port = Number.parseInt(portPart, 10);
+      if (port >= 1 && port <= 65535 && parseIPv6Bytes(hostPart)) {
+        return rebuild(`[${hostPart}]:${portPart}`);
+      }
+    }
+  }
+  return trimmed;
+}
+
 export function parseValidHTTPURL(
   trimmed: string,
   options: { httpsOnly?: boolean; disallowQuery?: boolean; disallowFragment?: boolean },

@@ -5,6 +5,7 @@ import {
   validateAdminPathInput,
   validateAgentEndpointInput,
   validatePublicImageURL,
+  validatePublicSiteURLInput,
 } from "@/lib/validation";
 import { bi } from "../ops-shared";
 import {
@@ -31,6 +32,7 @@ export type BasicErrorField =
   | "turnstileSecretKey"
   | "agentEndpoint"
   | "resourceHistoryDays"
+  | "publicUrl"
   | "siteIcon"
   | "siteBackgroundImage";
 
@@ -54,6 +56,7 @@ export const BASIC_ERROR_ELEMENT_IDS: Record<BasicErrorField, string> = {
   turnstileSecretKey: "settings-turnstile-secret-key",
   agentEndpoint: "settings-agent-endpoint",
   resourceHistoryDays: "settings-resource-history-days",
+  publicUrl: "settings-public-url",
   siteIcon: "settings-site-icon",
   siteBackgroundImage: "settings-site-background-image",
 };
@@ -203,16 +206,18 @@ export function validateBasicSettings(
   }
 
   const siteErrors: BasicFieldErrors = {};
+  const publicUrlErr = validatePublicSiteURLInput(draft.publicUrl);
+  if (publicUrlErr) siteErrors.publicUrl = publicUrlErr;
   const iconErr = validatePublicImageURL(draft.siteIcon, "站点 Icon");
   if (iconErr) siteErrors.siteIcon = iconErr;
   const bgErr = validatePublicImageURL(draft.siteBackgroundImage, "首页背景图");
   if (bgErr) siteErrors.siteBackgroundImage = bgErr;
-  if (iconErr || bgErr) {
+  if (publicUrlErr || iconErr || bgErr) {
     return {
-      error: iconErr || bgErr || "",
+      error: publicUrlErr || iconErr || bgErr || "",
       section: "site",
       fieldErrors: siteErrors,
-      firstField: iconErr ? "siteIcon" : "siteBackgroundImage",
+      firstField: publicUrlErr ? "publicUrl" : iconErr ? "siteIcon" : "siteBackgroundImage",
     };
   }
   return null;
@@ -233,6 +238,7 @@ const SERVER_ERROR_SECTIONS: ReadonlyArray<readonly [string, string]> = [
   ["admin path", "credentials"],
   ["admin_user", "credentials"],
   ["admin_pass", "credentials"],
+  ["public_url", "site"],
   ["site_icon", "site"],
   ["site_background_image", "site"],
 ];

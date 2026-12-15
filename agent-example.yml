@@ -13,7 +13,7 @@ services:
     pid: "host"
 
     environment:
-      # 服务端接入地址（单端口部署通常为 25012；若服务端开启了 VITALS_SPLIT_PORT=true，请改为 25013）
+      # 服务端接入地址（单端口通常为 25012，双端口模式改为 25013；IPv6 示例：http://[2001:db8::1]:25012）
       VITALS_SERVER_URL: "http://YOUR_SERVER_IP:25012"
 
       # 接入令牌或节点专属令牌（在管理后台「节点管理 → 接入 Agent」获取）

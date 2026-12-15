@@ -117,7 +117,7 @@ const REGION_COORDS: Record<string, GeoCoord> = {
   AU: { lat: -33.87, lon: 151.21, iso: "AU", city: "Sydney" },
   KR: { lat: 37.57, lon: 126.98, iso: "KR", city: "Seoul" },
   TW: { lat: 25.03, lon: 121.57, iso: "TW", city: "Taipei" },
-  CN: { lat: 31.23, lon: 121.47, iso: "CN", city: "Shanghai" },
+  CN: { lat: 35.86, lon: 104.2, iso: "CN", city: "China" },
   IN: { lat: 19.08, lon: 72.88, iso: "IN", city: "Mumbai" },
   BR: { lat: -23.55, lon: -46.63, iso: "BR", city: "Sao Paulo" },
   RU: { lat: 55.76, lon: 37.62, iso: "RU", city: "Moscow" },
@@ -180,18 +180,20 @@ export function resolveNodeGeo(node: NodeView, slotIndex = 0, slotCount = 1): Ge
     .join(" ");
 
   let base: GeoCoord | null = null;
-  for (const [pattern, coord] of CITY_TOKENS) {
-    if (pattern.test(hint)) {
-      base = coord;
-      break;
-    }
-  }
-
   const rawRegion = String(node.region || "").trim().toUpperCase();
-  if (!base && rawRegion) {
+  if (rawRegion) {
     const code = rawRegion.slice(0, 2);
     if (REGION_COORDS[code]) {
       base = REGION_COORDS[code];
+    }
+  }
+
+  if (!base) {
+    for (const [pattern, coord] of CITY_TOKENS) {
+      if (pattern.test(hint)) {
+        base = coord;
+        break;
+      }
     }
   }
 

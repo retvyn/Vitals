@@ -54,6 +54,7 @@ type sqliteAgentSettingsRow struct {
 }
 
 type sqliteSiteSettingsRow struct {
+	PublicURL           string `json:"public_url,omitempty"`
 	SiteTitle           string `json:"site_title,omitempty"`
 	SiteIcon            string `json:"site_icon,omitempty"`
 	SiteBackgroundImage string `json:"site_background_image,omitempty"`
@@ -409,6 +410,7 @@ func readSQLiteSettingsTx(ctx context.Context, tx *sql.Tx, st *Settings) error {
 			if err := strictUnmarshalJSON([]byte(val), &r); err != nil {
 				return fmt.Errorf("decode settings.site: %w", err)
 			}
+			st.PublicURL = r.PublicURL
 			st.SiteTitle, st.SiteIcon, st.SiteBackgroundImage = r.SiteTitle, r.SiteIcon, r.SiteBackgroundImage
 			st.HomeTitle, st.HomeSubtitle, st.Locale = r.HomeTitle, r.HomeSubtitle, r.Locale
 			st.RegionGroupDisabled, st.ShowConsoleButton, st.ResourceHistoryDays = r.RegionGroupDisabled, r.ShowConsoleButton, r.ResourceHistoryDays
@@ -717,7 +719,7 @@ func writeSQLiteSettingsTx(ctx context.Context, tx *sql.Tx, st Settings, now int
 			AgentToken: st.AgentToken, AgentEndpoint: st.AgentEndpoint,
 		}},
 		{"site", sqliteSiteSettingsRow{
-			SiteTitle: st.SiteTitle, SiteIcon: st.SiteIcon, SiteBackgroundImage: st.SiteBackgroundImage,
+			PublicURL: st.PublicURL, SiteTitle: st.SiteTitle, SiteIcon: st.SiteIcon, SiteBackgroundImage: st.SiteBackgroundImage,
 			HomeTitle: st.HomeTitle, HomeSubtitle: st.HomeSubtitle, Locale: st.Locale,
 			RegionGroupDisabled: st.RegionGroupDisabled, ShowConsoleButton: st.ShowConsoleButton,
 			ResourceHistoryDays: st.ResourceHistoryDays,

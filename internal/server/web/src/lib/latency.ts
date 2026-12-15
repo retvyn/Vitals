@@ -7,6 +7,19 @@ export const PUBLIC_HISTORY_RANGES: readonly PublicHistoryRangeKey[] = [
   "7d",
 ] as const;
 
+export const PUBLIC_HISTORY_WINDOW_SEC: Record<PublicHistoryRangeKey, number> = {
+  "1h": 3600,
+  "6h": 6 * 3600,
+  "24h": 24 * 3600,
+  "7d": 7 * 24 * 3600,
+};
+
+export interface LiveProbeSample {
+  time: number;
+  latency: number | null;
+  loss: number | null;
+}
+
 export const PROBE_CHART_COLORS: readonly string[] = [
   "var(--chart-1)",
   "var(--chart-2)",
@@ -351,4 +364,80 @@ export function buildProbeChartSeries(
   });
 
   return { points, series, rawBySeries };
+}
+
+/**
+ * Merges live WebSocket probe samples onto fetched TSDB probe history so the
+ * public oscilloscope advances in real time without manual refreshes.
+ */
+export function mergeProbeHistoryWithLive(
+  historyTests: Record<string, TestHistoryEntry | undefined> | null | undefined,
+  liveSamplesByProbe: Record<string, ReadonlyArray<LiveProbeSample> | undefined>,
+  range: PublicHistoryRangeKey,
+): Record<string, TestHistoryEntry> {
+  const windowSec = PUBLIC_HISTORY_WINDOW_SEC[range] || 3600;
+  const keys = new Set<string>([
+    ...Object.keys(historyTests || {}),
+    ...Object.keys(liveSamplesByProbe || {}),
+  ]);
+  const out: Record<string, TestHistoryEntry> = {};
+
+  for (const key of keys) {
+    const base = historyTests?.[key];
+    const live = liveSamplesByProbe?.[key] || [];
+
+    const times: number[] = Array.isArray(base?.times) ? [...base.times] : [];
+    const latency: Array<number | null> = Array.isArray(base?.latency)
+      ? base.latency.map((v) => normalizeNumber(v))
+      : [];
+    const loss: Array<number | null> = Array.isArray(base?.loss)
+      ? base.loss.map((v) => normalizeNumber(v))
+      : [];
+
+    while (latency.length < times.length) latency.push(null);
+    while (loss.length < times.length) loss.push(null);
+
+    let lastTs = times.length > 0 ? times[times.length - 1] : 0;
+    for (const sample of live) {
+      const ts = Math.floor(Number(sample.time));
+      if (!Number.isFinite(ts) || ts <= 0) continue;
+      if (ts < lastTs) continue;
+      const latVal = normalizeNumber(sample.latency);
+      const lossVal = normalizeNumber(sample.loss);
+      if (ts === lastTs && times.length > 0) {
+        const lastIdx = times.length - 1;
+        latency[lastIdx] = latVal;
+        loss[lastIdx] = lossVal;
+      } else {
+        times.push(ts);
+        latency.push(latVal);
+        loss.push(lossVal);
+        lastTs = ts;
+      }
+    }
+
+    if (times.length === 0) continue;
+
+    const latestTs = times[times.length - 1];
+    const cutoff = latestTs - windowSec;
+    let startIdx = 0;
+    while (startIdx < times.length && times[startIdx] < cutoff) {
+      startIdx += 1;
+    }
+
+    const trimmedTimes = startIdx > 0 ? times.slice(startIdx) : times;
+    const trimmedLatency = startIdx > 0 ? latency.slice(startIdx) : latency;
+    const trimmedLoss = startIdx > 0 ? loss.slice(startIdx) : loss;
+
+    out[key] = {
+      times: trimmedTimes,
+      latency: trimmedLatency,
+      loss: trimmedLoss,
+      last_at: latestTs,
+      min_interval_sec: base?.min_interval_sec,
+      avg_interval_sec: base?.avg_interval_sec,
+    };
+  }
+
+  return out;
 }

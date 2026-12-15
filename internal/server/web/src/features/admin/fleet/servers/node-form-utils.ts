@@ -54,7 +54,6 @@ export interface NodeFormState {
   alias: string;
   region: string;
   groups: string[];
-  hideFromDisplay: boolean;
   hideFromCR: boolean;
   hideFromAll: boolean;
   alertEnabled: boolean;
@@ -137,7 +136,6 @@ export function buildNodeFormState(node: NodeView, catalog: TestCatalogItem[]): 
     alias: node.alias || "",
     region: node.region || "",
     groups: resolveNodeSelectionValues(node),
-    hideFromDisplay: node.hidden_from_display === true,
     hideFromCR: node.hidden_from_cr === true,
     hideFromAll: node.hidden_from_all === true,
     alertEnabled: node.alert_enabled !== false,
@@ -230,7 +228,6 @@ export function buildNodeProfilePayload(
     alias: form.alias.trim(),
     region,
     groups: normalizeSelectionValues(form.groups),
-    hide_from_display: form.hideFromDisplay,
     hide_from_cr: form.hideFromCR,
     hide_from_all: form.hideFromAll,
     alert_enabled: form.alertEnabled,

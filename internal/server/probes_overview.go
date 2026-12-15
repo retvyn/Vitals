@@ -74,8 +74,8 @@ func handleAdminProbesOverview(store *Store, sem chan struct{}) http.HandlerFunc
 		payload []byte
 		failed  bool
 	}
-	var slots [3]atomic.Pointer[cachedEntry]
-	var inFlight [3]*flightEntry
+	var slots [4]atomic.Pointer[cachedEntry]
+	var inFlight [4]*flightEntry
 	var mu sync.Mutex
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -85,7 +85,7 @@ func handleAdminProbesOverview(store *Store, sem chan struct{}) http.HandlerFunc
 		rawRange := ""
 		if q := r.URL.RawQuery; q == "" || q == "range=1h" {
 			rawRange = "1h"
-		} else if q == "range=24h" || q == "range=1d" || q == "range=7d" {
+		} else if q == "range=6h" || q == "range=24h" || q == "range=1d" || q == "range=7d" {
 			rawRange = q[6:]
 		} else if v, err := url.ParseQuery(q); err == nil {
 			rawRange = v.Get("range")
@@ -96,7 +96,7 @@ func handleAdminProbesOverview(store *Store, sem chan struct{}) http.HandlerFunc
 			scWriteErr(w, http.StatusBadRequest, "invalid range")
 			return
 		}
-		slot, gen := scIf(rangeKey == "1h", 0, scIf(rangeKey == "24h", 1, 2)), store.ProbesOverviewGen()
+		slot, gen := scIf(rangeKey == "1h", 0, scIf(rangeKey == "6h", 1, scIf(rangeKey == "24h", 2, 3))), store.ProbesOverviewGen()
 		hit := func() []byte {
 			if c := slots[slot].Load(); c != nil && c.gen == gen && now.Before(c.expiresAt) {
 				return c.payload

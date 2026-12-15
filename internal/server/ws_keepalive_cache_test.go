@@ -82,9 +82,8 @@ func TestTickRunnerWSIdleHeartbeatPublicAndAdmin(t *testing.T) {
 		LastSeen: now,
 	}
 	store.profiles["hidden-1"] = &NodeProfile{
-		HideFromDisplay: true,
-		HideFromCR:      true,
-		HideFromAll:     true,
+		HideFromCR:  true,
+		HideFromAll: true,
 	}
 
 	webRoot, err := fs.Sub(webFS, "web")
@@ -711,9 +710,8 @@ func TestWSPublicScopeIgnoresAmbientAdminCookieAndLogout(t *testing.T) {
 		LastSeen: now,
 	}
 	store.profiles["hidden-1"] = &NodeProfile{
-		HideFromDisplay: true,
-		HideFromCR:      true,
-		HideFromAll:     true,
+		HideFromCR:  true,
+		HideFromAll: true,
 	}
 
 	webRoot, err := fs.Sub(webFS, "web")
@@ -842,9 +840,8 @@ func TestWSPauseResumeVisibilityLifecycle(t *testing.T) {
 		LastSeen: now,
 	}
 	store.profiles["hidden-1"] = &NodeProfile{
-		HideFromDisplay: true,
-		HideFromCR:      true,
-		HideFromAll:     true,
+		HideFromCR:  true,
+		HideFromAll: true,
 	}
 
 	webRoot, err := fs.Sub(webFS, "web")
@@ -1114,7 +1111,7 @@ func TestServerHardeningRound1Fixes(t *testing.T) {
 		now := time.Now().Truncate(time.Second)
 		store.nodes["pub-1"] = NodeState{Stats: metrics.NodeStats{NodeID: "pub-1", Hostname: "pub-host"}, LastSeen: now}
 		store.nodes["hidden-1"] = NodeState{Stats: metrics.NodeStats{NodeID: "hidden-1", Hostname: "hidden-host"}, LastSeen: now}
-		store.profiles["hidden-1"] = &NodeProfile{HideFromDisplay: true, HideFromCR: true, HideFromAll: true}
+		store.profiles["hidden-1"] = &NodeProfile{HideFromCR: true, HideFromAll: true}
 
 		webRoot, err := fs.Sub(webFS, "web")
 		if err != nil {

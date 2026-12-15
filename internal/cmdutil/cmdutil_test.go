@@ -178,11 +178,30 @@ func TestValidateHTTPURL(t *testing.T) {
 		"https://monitor.example.com/subpath",
 		"HTTP://LOCALHOST:8080/",
 		"https://[::1]:443",
+		"http://::1:25012",
+		"http://240e:390:100::1:25012",
+		"https://2001:db8::1",
+		"https://2001:db8::1/status",
 		"  https://monitor.example.com:8443/cm  ",
 	}
 	for _, raw := range valid {
 		if err := ValidateHTTPURL(raw); err != nil {
 			t.Fatalf("ValidateHTTPURL(%q) unexpected error: %v", raw, err)
+		}
+	}
+
+	for _, tc := range []struct {
+		raw, want string
+	}{
+		{"http://::1:25012", "http://[::1]:25012"},
+		{"http://240e:390:100::1:25012", "http://[240e:390:100::1]:25012"},
+		{"https://2001:db8::1", "https://[2001:db8::1]"},
+		{"https://2001:db8::1/sub", "https://[2001:db8::1]/sub"},
+		{"https://[2001:db8::1]:25012", "https://[2001:db8::1]:25012"},
+		{"http://127.0.0.1:25012", "http://127.0.0.1:25012"},
+	} {
+		if got := NormalizeHTTPURL(tc.raw); got != tc.want {
+			t.Fatalf("NormalizeHTTPURL(%q) = %q, want %q", tc.raw, got, tc.want)
 		}
 	}
 

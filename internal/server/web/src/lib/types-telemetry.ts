@@ -183,7 +183,6 @@ export interface NodeView {
   traffic_used_bytes?: number;
   traffic_cycle_start?: number;
   scoped_test_ids?: string[];
-  hidden_from_display?: boolean;
   hidden_from_cr?: boolean;
   hidden_from_all?: boolean;
   test_interval_sec?: number;

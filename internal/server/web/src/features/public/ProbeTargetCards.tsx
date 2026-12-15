@@ -101,13 +101,7 @@ export function ProbeTargetCards({
               type="button"
               aria-pressed={isFocused}
               onClick={() => onToggleFocus(isFocused ? null : item.key)}
-              title={
-                live
-                  ? live.port
-                    ? `${live.host}:${live.port}`
-                    : live.host
-                  : item.label
-              }
+              title={item.label}
               className={cn(
                 "flex flex-col gap-1.5 rounded-[6px] bg-card px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
                 isFocused
@@ -151,11 +145,6 @@ export function ProbeTargetCards({
                   >
                     {formatLatency(liveMs)}
                   </span>
-                  {live?.type ? (
-                    <span className="text-[10px] uppercase text-muted-foreground">
-                      {live.type}
-                    </span>
-                  ) : null}
                 </div>
               </div>
 

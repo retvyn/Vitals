@@ -13,7 +13,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { fetchPublicNodeHistory } from "@/lib/api";
 import { getErrorMessage, resolveNodeId } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { buildProbeChartSeries, PUBLIC_HISTORY_RANGES } from "@/lib/latency";
+import {
+  buildProbeChartSeries,
+  mergeProbeHistoryWithLive,
+  PUBLIC_HISTORY_RANGES,
+  type LiveProbeSample,
+} from "@/lib/latency";
 import type {
   NetworkTestResult,
   NodeView,
@@ -26,6 +31,9 @@ import {
   readProbeHistoryCache,
   writeProbeHistoryCache,
 } from "./ProbeTargetCards";
+
+const HISTORY_AUTO_SYNC_MS = 15_000;
+const MAX_LIVE_PROBE_SAMPLES = 720;
 
 export interface ProbeLatencyChartProps {
   node: NodeView;
@@ -44,63 +52,176 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
     data: PublicNodeHistoryResponse | null;
     error: string | null;
   }>({ requestKey: "", data: null, error: null });
+  const [liveState, setLiveState] = useState<{
+    nodeId: string;
+    samples: Record<string, LiveProbeSample[]>;
+  }>({ nodeId: "", samples: {} });
 
   const cacheKey = `${nodeId}::${range}`;
   const requestKey = `${cacheKey}::${refreshTick}`;
 
+  // Initial fetch + silent periodic TSDB revalidation so history stays in sync without flashing.
   useEffect(() => {
     if (!nodeId) return;
-    if (refreshTick === 0) {
-      const cached = readProbeHistoryCache(cacheKey);
-      if (cached) {
-        let active = true;
-        Promise.resolve().then(() => {
-          if (active) {
-            setFetchState({ requestKey, data: cached, error: null });
-          }
+    let disposed = false;
+    let activeController: AbortController | null = null;
+
+    const loadHistory = (silent: boolean) => {
+      if (disposed) return;
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      fetchPublicNodeHistory(nodeId, range, controller.signal)
+        .then((res) => {
+          if (disposed || controller.signal.aborted) return;
+          writeProbeHistoryCache(cacheKey, res);
+          setFetchState({ requestKey, data: res, error: null });
+        })
+        .catch((err: unknown) => {
+          if (disposed || controller.signal.aborted) return;
+          if (silent) return;
+          setFetchState({
+            requestKey,
+            data: null,
+            error: getErrorMessage(err, t("public.drawer.historyError")),
+          });
         });
-        return () => {
-          active = false;
-        };
-      }
+    };
+
+    const cached = refreshTick === 0 ? readProbeHistoryCache(cacheKey) : null;
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (!disposed) {
+          setFetchState({ requestKey, data: cached, error: null });
+        }
+      });
+    } else {
+      loadHistory(false);
     }
 
-    const controller = new AbortController();
-    fetchPublicNodeHistory(nodeId, range, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        writeProbeHistoryCache(cacheKey, res);
-        setFetchState({ requestKey, data: res, error: null });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setFetchState({
-          requestKey,
-          data: null,
-          error: getErrorMessage(err, t("public.drawer.historyError")),
-        });
-      });
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      loadHistory(true);
+    }, HISTORY_AUTO_SYNC_MS);
 
-    return () => controller.abort();
+    const onVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        loadHistory(true);
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
+      activeController?.abort();
+    };
   }, [cacheKey, nodeId, range, refreshTick, requestKey, t]);
+
+  // Ingest incoming WebSocket probe results immediately into the live tail buffer.
+  useEffect(() => {
+    if (!nodeId) return;
+    const tests = node.stats.network_tests;
+    if (!tests || tests.length === 0) return;
+    let active = true;
+    const fallbackTs =
+      node.stats.timestamp && node.stats.timestamp > 0
+        ? Math.floor(node.stats.timestamp)
+        : Math.floor(Date.now() / 1000);
+
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setLiveState((prev) => {
+        const base = prev.nodeId === nodeId ? prev.samples : {};
+        let changed = prev.nodeId !== nodeId;
+        const nextSamples: Record<string, LiveProbeSample[]> = { ...base };
+
+        for (const item of tests) {
+          const name = String(item.name || "").trim();
+          if (!name) continue;
+          const ts =
+            item.checked_at && item.checked_at > 0
+              ? Math.floor(item.checked_at)
+              : fallbackTs;
+          if (!Number.isFinite(ts) || ts <= 0) continue;
+
+          const lat =
+            item.status === "ok" &&
+            typeof item.latency_ms === "number" &&
+            Number.isFinite(item.latency_ms) &&
+            item.latency_ms >= 0
+              ? item.latency_ms
+              : null;
+          const loss =
+            typeof item.packet_loss === "number" && Number.isFinite(item.packet_loss)
+              ? item.packet_loss
+              : item.status === "ok"
+                ? 0
+                : 100;
+
+          const existing = nextSamples[name] || [];
+          const tail = existing.length > 0 ? existing[existing.length - 1] : null;
+          if (tail && ts < tail.time) continue;
+          if (tail && ts === tail.time) {
+            if (tail.latency === lat && tail.loss === loss) continue;
+            const copy = existing.slice();
+            copy[copy.length - 1] = { time: ts, latency: lat, loss };
+            nextSamples[name] = copy;
+            changed = true;
+          } else {
+            const copy =
+              existing.length >= MAX_LIVE_PROBE_SAMPLES
+                ? existing.slice(existing.length - MAX_LIVE_PROBE_SAMPLES + 1)
+                : existing.slice();
+            copy.push({ time: ts, latency: lat, loss });
+            nextSamples[name] = copy;
+            changed = true;
+          }
+        }
+
+        return changed ? { nodeId, samples: nextSamples } : prev;
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [nodeId, node.stats.network_tests, node.stats.timestamp]);
 
   const loading = fetchState.requestKey !== requestKey;
   const history = fetchState.requestKey === requestKey ? fetchState.data : null;
   const error = fetchState.requestKey === requestKey ? fetchState.error : null;
 
+  const liveSamples = useMemo(
+    () => (liveState.nodeId === nodeId ? liveState.samples : {}),
+    [liveState, nodeId],
+  );
+
+  const effectiveTests = useMemo(
+    () => mergeProbeHistoryWithLive(history?.tests, liveSamples, range),
+    [history, liveSamples, range],
+  );
+
   const dataset = useMemo(() => {
-    if (!history?.tests) return { points: [], series: [], rawBySeries: {} };
-    return buildProbeChartSeries(history.tests, { clipSpikes, interpolateGaps: true });
-  }, [history, clipSpikes]);
+    if (Object.keys(effectiveTests).length === 0) {
+      return { points: [], series: [], rawBySeries: {} };
+    }
+    return buildProbeChartSeries(effectiveTests, { clipSpikes, interpolateGaps: true });
+  }, [effectiveTests, clipSpikes]);
 
   const lossBySeries = useMemo(() => {
     const out: Record<string, Array<number | null>> = {};
-    if (!history?.tests || dataset.points.length === 0) return out;
+    if (dataset.points.length === 0) return out;
 
     const timeToIndex = new Map<number, number>();
     dataset.points.forEach((pt, idx) => timeToIndex.set(pt.time, idx));
 
-    for (const [key, entry] of Object.entries(history.tests)) {
+    for (const [key, entry] of Object.entries(effectiveTests)) {
       const aligned: Array<number | null> = new Array(dataset.points.length).fill(null);
       const times = entry?.times || [];
       const losses = entry?.loss || [];
@@ -113,7 +234,7 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
       out[key] = aligned;
     }
     return out;
-  }, [dataset.points, history]);
+  }, [dataset.points, effectiveTests]);
 
   const liveProbeMap = useMemo(() => {
     const map = new Map<string, NetworkTestResult>();

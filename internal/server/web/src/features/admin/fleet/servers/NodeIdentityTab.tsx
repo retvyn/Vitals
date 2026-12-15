@@ -305,18 +305,6 @@ export function NodeIdentityTab({
       <div className="space-y-2.5">
         <div className="geist-eyebrow text-muted-foreground">{t("admin.servers.visibility")}</div>
         <SwitchFieldRow
-          id="node-hide-display"
-          label={t("admin.servers.hideFromDisplay")}
-          description={
-            isEn
-              ? "Exclude this node completely from the public status page."
-              : "开启后该节点将不会出现在公开监控展示页。"
-          }
-          checked={form.hideFromDisplay}
-          disabled={disabled}
-          onCheckedChange={(checked) => onPatch("hideFromDisplay", checked)}
-        />
-        <SwitchFieldRow
           id="node-hide-cr"
           label={isEn ? "Hide from C&R (Region) view" : "从地区 (C&R) 视图隐藏"}
           description={

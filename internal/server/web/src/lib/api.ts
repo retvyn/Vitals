@@ -37,6 +37,7 @@ import {
   publicMonitorPath,
   readAdminBootPayload,
   readPublicApiBase,
+  resolvePublicMonitorURL,
   setStoredAdminToken,
   unwrapResponse,
 } from "./api-core.ts";
@@ -54,6 +55,7 @@ export {
   publicMonitorPath,
   readAdminBootPayload,
   readPublicApiBase,
+  resolvePublicMonitorURL,
   setStoredAdminToken,
 };
 

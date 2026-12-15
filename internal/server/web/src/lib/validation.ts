@@ -5,12 +5,13 @@ import {
   hasPathTraversalSegment,
   isAmbiguousIPv4LiteralHost,
   isPrivateOrReservedHostLiteral,
+  normalizeHTTPURLInput,
   parseValidHTTPURL,
   pathUnescapeOnce,
   unescapePath,
 } from "./validation-url.ts";
 
-export { isAmbiguousIPv4LiteralHost };
+export { isAmbiguousIPv4LiteralHost, normalizeHTTPURLInput };
 
 export const MAX_LOGIN_DURATION_MINUTES = 43200;
 
@@ -101,17 +102,25 @@ export function validatePublicImageURL(
   return hasPathTraversalSegment(rawPath) ? `${prefix}不能包含路径穿越。` : null;
 }
 
-export function validateAgentEndpointInput(raw: string): string | null {
-  const trimmed = raw.trim();
+function validateHTTPBaseURLInput(raw: string, label: string): string | null {
+  const trimmed = normalizeHTTPURLInput(raw);
   if (!trimmed) return null;
-  if (hasControlChar(trimmed)) return "Agent 对接地址格式无效。";
+  if (hasControlChar(trimmed)) return `${label}格式无效。`;
   const schemeMatch = URL_SCHEME_RE.exec(trimmed);
-  if (!schemeMatch) return "Agent 对接地址格式无效。";
+  if (!schemeMatch) return `${label}格式无效。`;
   const scheme = schemeMatch[1].toLowerCase();
-  if (scheme !== "http" && scheme !== "https") return "Agent 对接地址需为 http:// 或 https:// 地址。";
+  if (scheme !== "http" && scheme !== "https") return `${label}需为 http:// 或 https:// 地址。`;
   return parseValidHTTPURL(trimmed, { disallowQuery: true, disallowFragment: true })
     ? null
-    : "Agent 对接地址格式无效。";
+    : `${label}格式无效。`;
+}
+
+export function validateAgentEndpointInput(raw: string): string | null {
+  return validateHTTPBaseURLInput(raw, "Agent 对接地址");
+}
+
+export function validatePublicSiteURLInput(raw: string): string | null {
+  return validateHTTPBaseURLInput(raw, "站点公开页地址");
 }
 
 export function isValidOIDCIssuerURL(raw: string): boolean {

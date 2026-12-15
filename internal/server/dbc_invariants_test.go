@@ -89,7 +89,7 @@ func TestDbCStoreInvariantsAndShrinker(t *testing.T) {
 		assertStoreInvariants(t, st)
 
 		hide := true
-		if _, ok, err := st.UpdateProfile("n1", NodeProfileUpdate{HideFromDisplay: &hide, Groups: &[]string{"Prod/Edge"}}); err != nil || !ok {
+		if _, ok, err := st.UpdateProfile("n1", NodeProfileUpdate{HideFromAll: &hide, Groups: &[]string{"Prod/Edge"}}); err != nil || !ok {
 			t.Fatalf("UpdateProfile failed: ok=%v err=%v", ok, err)
 		}
 		assertStoreInvariants(t, st)

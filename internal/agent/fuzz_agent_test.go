@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"testing/quick"
+
+	"vitals/internal/cmdutil"
 )
 
 func FuzzParsePingOutput(f *testing.F) {
@@ -64,6 +66,9 @@ func FuzzParseGRPCTarget(f *testing.F) {
 		"https://example.com/",
 		"https://example.com:8443",
 		"http://[::1]",
+		"http://::1:25012",
+		"http://2001:db8::1:25012",
+		"https://2001:db8::1",
 		"https://[2001:db8::1]:9443",
 		"https://example.com/subpath",
 		"https://",
@@ -76,7 +81,7 @@ func FuzzParseGRPCTarget(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, raw string) {
 		target, secure, err := parseGRPCTarget(raw)
-		trimmed := strings.TrimSpace(raw)
+		trimmed := cmdutil.NormalizeHTTPURL(raw)
 		if trimmed == "" || !strings.Contains(trimmed, "://") {
 			if err != nil || secure || target != trimmed {
 				t.Fatalf("plain target invariant violated for %q: (%q, %v, %v)", raw, target, secure, err)

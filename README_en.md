@@ -178,6 +178,7 @@ curl -fsSL "$SCRIPT" | bash -s -- uninstall-server --keep-data  # Uninstall Serv
 ```nginx
 server {
     listen 443 ssl http2;
+    listen [::]:443 ssl http2;
     server_name monitor.example.com;
     # ssl_certificate /path/to/fullchain.pem;
     # ssl_certificate_key /path/to/privkey.pem;

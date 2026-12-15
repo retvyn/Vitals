@@ -52,7 +52,7 @@ export function NodeStatusCell({
   const isWaiting = node.status === "waiting_registration";
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="inline-flex items-center justify-center gap-1.5">
       {isOnline ? (
         <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-normal tracking-[0.071em] uppercase text-foreground">
           <span
@@ -92,7 +92,7 @@ export function NodeIdentityCell({ node, isEn }: { node: NodeView; isEn: boolean
   const ipv6 = node.stats.public_ipv6?.trim() || "";
 
   return (
-    <div className="w-[162px] max-w-[162px] space-y-0.5 overflow-hidden">
+    <div className="mx-auto w-[162px] max-w-[162px] space-y-0.5 overflow-hidden text-left">
       <div className="flex items-center gap-1">
         <span
           className="truncate text-[13px] font-[450] tracking-[-0.01em] text-foreground"
@@ -166,11 +166,11 @@ export function NodeSystemCell({
   const shortOs = formatShortOsName(node.stats.os);
 
   return (
-    <div className="w-[116px] max-w-[116px] space-y-0.5 overflow-hidden">
+    <div className="mx-auto w-[116px] max-w-[116px] space-y-0.5 overflow-hidden text-center">
       <div className="truncate text-[12px] font-normal text-foreground" title={node.stats.os || ""}>
         {shortOs}
       </div>
-      <div className="flex items-center gap-1 overflow-hidden font-mono text-[10px] tracking-[0.02em] text-muted-foreground">
+      <div className="flex items-center justify-center gap-1 overflow-hidden font-mono text-[10px] tracking-[0.02em] text-muted-foreground">
         {node.stats.arch ? <span className="shrink-0 uppercase">{node.stats.arch}</span> : null}
         <span className="truncate tabular-nums text-[var(--ink-secondary)]">
           {formatVersionLabel(node.stats.agent_version)}
@@ -212,7 +212,7 @@ export function NodeActionsCell({
   onRequestDelete: (node: NodeView) => void;
 }) {
   return (
-    <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
+    <div className="flex items-center justify-center gap-0.5" onClick={(e) => e.stopPropagation()}>
       <Button
         type="button"
         variant="ghost"

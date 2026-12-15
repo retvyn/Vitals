@@ -38,6 +38,7 @@ func main() {
 	if strings.TrimSpace(cfg.ServerURL) == "" {
 		log.Fatal("必须指定 Agent 接入地址: -server-url 或 VITALS_SERVER_URL")
 	}
+	cfg.ServerURL = cmdutil.NormalizeHTTPURL(cfg.ServerURL)
 	if err := cmdutil.ValidateHTTPURL(cfg.ServerURL); err != nil {
 		log.Fatalf("-server-url / VITALS_SERVER_URL 配置无效 (%q): %v", cfg.ServerURL, err)
 	}

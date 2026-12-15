@@ -7,6 +7,7 @@ import type {
 import { adminAppLocation } from "@/lib/api";
 import {
   hasImportedSecretsRecovery,
+  normalizeHTTPURLInput,
   type ImportedSecretsRecoverySummary,
 } from "@/lib/validation";
 
@@ -44,6 +45,7 @@ export interface BasicSettingsDraft {
   turnstileSiteKey: string;
   turnstileSecretKey: string;
   agentEndpoint: string;
+  publicUrl: string;
   agentToken: string;
   resourceHistoryDays: string;
   siteTitle: string;
@@ -98,6 +100,7 @@ export function makeBasicSettingsDraft(settings: SettingsView | null): BasicSett
     turnstileSiteKey: settings?.turnstile_site_key || "",
     turnstileSecretKey: "",
     agentEndpoint: settings?.agent_endpoint || "",
+    publicUrl: settings?.public_url || "",
     agentToken: settings?.agent_token || "",
     resourceHistoryDays: String(settings?.resource_history_days || 7),
     siteTitle: settings?.site_title || "",
@@ -193,7 +196,10 @@ export function buildSettingsDiffPayload(
     payload.turnstile_site_key = draft.turnstileSiteKey.trim();
   }
   if (draft.turnstileSecretKey.trim()) payload.turnstile_secret_key = draft.turnstileSecretKey.trim();
-  if (draft.agentEndpoint.trim() !== base.agentEndpoint.trim()) payload.agent_endpoint = draft.agentEndpoint.trim();
+  const nextAgentEndpoint = normalizeHTTPURLInput(draft.agentEndpoint);
+  if (nextAgentEndpoint !== base.agentEndpoint.trim()) payload.agent_endpoint = nextAgentEndpoint;
+  const nextPublicUrl = normalizeHTTPURLInput(draft.publicUrl);
+  if (nextPublicUrl !== base.publicUrl.trim()) payload.public_url = nextPublicUrl;
   if (draft.agentToken.trim() && draft.agentToken.trim() !== base.agentToken.trim()) {
     payload.agent_token = draft.agentToken.trim();
   }

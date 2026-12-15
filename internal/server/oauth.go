@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -182,7 +183,8 @@ func issueAdminSession(w http.ResponseWriter, r *http.Request, secret string, st
 	return exp, err
 }
 func buildAdminLoginConfig(store *Store) map[string]any {
-	s := normalizeAdminAuthSettings(store.Credentials().AdminAuth)
+	creds := store.Credentials()
+	s := normalizeAdminAuthSettings(creds.AdminAuth)
 	providers := make([]map[string]string, 0, 2)
 	if sfGitHubReady(s.GitHub) {
 		providers = append(providers, map[string]string{"id": "github", "display_name": s.GitHub.DisplayName, "type": "oauth2"})
@@ -190,7 +192,11 @@ func buildAdminLoginConfig(store *Store) map[string]any {
 	if sfOIDCReady(s.OIDC) {
 		providers = append(providers, map[string]string{"id": "oidc", "display_name": s.OIDC.DisplayName, "type": "oidc"})
 	}
-	return map[string]any{"password_login_enabled": s.PasswordLoginEnabled, "oauth_providers": providers}
+	out := map[string]any{"password_login_enabled": s.PasswordLoginEnabled, "oauth_providers": providers}
+	if pubURL := cmp.Or(scTrim(creds.PublicURL), scTrim(creds.AgentEndpoint)); pubURL != "" {
+		out["public_url"] = pubURL
+	}
+	return out
 }
 func sfOAuthGate(w http.ResponseWriter, r *http.Request, store *Store, ratePrefix string, trusted bool) (string, bool) {
 	if r.Method != http.MethodGet {

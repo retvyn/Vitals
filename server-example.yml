@@ -11,7 +11,6 @@ services:
     image: ghcr.io/retvyn/vitals-server:latest
     container_name: vitals-server
     restart: always
-    network_mode: bridge
 
     ports:
       # 默认单端口模式：展示页 / 管理后台 / WebSocket / Agent gRPC 与 HTTP 共用容器内 25012 端口
@@ -35,3 +34,11 @@ services:
       - ./data:/data
       # 默认挂载宿主机 Docker Socket 以开启管理后台一键更新（如不需要容器内自更新可注释此行）
       - /var/run/docker.sock:/var/run/docker.sock
+
+networks:
+  default:
+    # 开启 IPv4 + IPv6 双栈端口监听，确保纯 IPv6 Agent 节点可直接上报
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: fd00:2501:2::/64

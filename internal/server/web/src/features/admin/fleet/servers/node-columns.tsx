@@ -71,7 +71,7 @@ export function buildNodeColumns({
         const regionStamp = formatRegionStamp(node.region, node);
         const groups = resolveNodeSelectionValues(node);
         return (
-          <div className="flex max-w-[126px] items-center gap-1 overflow-hidden">
+          <div className="mx-auto flex max-w-[126px] items-center justify-center gap-1 overflow-hidden">
             {regionStamp ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -131,7 +131,7 @@ export function buildNodeColumns({
             ticks={16}
             value={val}
             valueText={val !== null && val !== undefined ? `${val.toFixed(0)}%` : "--"}
-            className="w-[56px]"
+            className="mx-auto w-[56px]"
           />
         );
       },
@@ -149,7 +149,7 @@ export function buildNodeColumns({
             ticks={16}
             value={val}
             valueText={val !== null && val !== undefined ? `${val.toFixed(0)}%` : "--"}
-            className="w-[56px]"
+            className="mx-auto w-[56px]"
           />
         );
       },
@@ -165,7 +165,7 @@ export function buildNodeColumns({
             ticks={16}
             value={pct}
             valueText={pct !== null ? `${pct.toFixed(0)}%` : "--"}
-            className="w-[56px]"
+            className="mx-auto w-[56px]"
           />
         );
       },
@@ -184,7 +184,7 @@ export function buildNodeColumns({
           return <span className="font-mono text-xs text-muted-foreground">--</span>;
         }
         return (
-          <div className="w-[74px] space-y-0.5 font-mono text-[10px] leading-tight tabular-nums">
+          <div className="mx-auto w-[74px] space-y-0.5 text-left font-mono text-[10px] leading-tight tabular-nums">
             <div className="flex items-center gap-1 truncate text-foreground">
               <span aria-hidden="true" className="shrink-0 text-muted-foreground">
                 ↑
@@ -217,7 +217,7 @@ export function buildNodeColumns({
         return (
           <Tooltip>
             <TooltipTrigger asChild>
-              <div>
+              <div className="inline-block">
                 <BraunTickMeter
                   ticks={16}
                   value={quota.percent}
@@ -225,7 +225,7 @@ export function buildNodeColumns({
                   criticalAt={90}
                   valueText={`${Math.min(999, quota.percent).toFixed(0)}%`}
                   detail={quota.label}
-                  className="w-[72px]"
+                  className="mx-auto w-[72px]"
                 />
               </div>
             </TooltipTrigger>

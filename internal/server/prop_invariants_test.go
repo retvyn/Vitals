@@ -718,7 +718,9 @@ func TestPropSnapshotCacheAndPreGzipEquivalence(t *testing.T) {
 			p.TrafficCounter = &TrafficCounter{CycleStart: 0, AccSent: 12345, AccRecv: 67890}
 		}
 		if i == 2 {
-			p.HideFromDisplay = true
+			p.Groups = nil
+			p.HideFromCR = true
+			p.HideFromAll = true
 		}
 		store.profiles[nid] = p
 		store.mu.Unlock()
@@ -754,7 +756,7 @@ func TestPropSnapshotCacheAndPreGzipEquivalence(t *testing.T) {
 								store.applyAdminScopedTestsView(&v, node.Stats.NodeID, p)
 							}
 							views = append(views, v)
-						} else if nodePublicVisibleSetsLocked(gn, tk, tm, v.HiddenFromDisplay, v.HiddenFromCR, v.HiddenFromAll, v.Groups) {
+						} else if nodePublicVisibleSetsLocked(gn, tk, tm, v.HiddenFromCR, v.HiddenFromAll, v.Groups) {
 							views = append(views, scPublicNodeView(v, false))
 						}
 					}
@@ -829,7 +831,8 @@ func TestPropSnapshotCacheAndPreGzipEquivalence(t *testing.T) {
 			store.profiles[nid].Groups = []string{"  Edge:HK  "}
 		case 2:
 			// Visibility toggle.
-			store.profiles[nid].HideFromDisplay = !store.profiles[nid].HideFromDisplay
+			store.profiles[nid].HideFromAll = !store.profiles[nid].HideFromAll
+			store.profiles[nid].HideFromCR = !store.profiles[nid].HideFromCR
 		case 3:
 			// Traffic counter update.
 			store.profiles[nid].TrafficCounter = &TrafficCounter{

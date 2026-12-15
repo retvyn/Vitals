@@ -277,6 +277,7 @@ export function ServersPage({
         enableSorting
         enableColumnVisibility
         enableRowSelection
+        centerColumns
         onSelectedRowsChange={setSelectedNodes}
         getRowId={(node) => resolveNodeId(node)}
         onRowClick={(node) => setEditingNodeId(resolveNodeId(node))}

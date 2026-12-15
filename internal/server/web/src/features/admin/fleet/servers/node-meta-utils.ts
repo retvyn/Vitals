@@ -69,7 +69,7 @@ const DEFAULT_IATA_BY_ISO: Record<string, string> = {
   AU: "SYD",
   KR: "ICN",
   TW: "TPE",
-  CN: "SHA",
+  CN: "CHN",
   MO: "MFM",
   IN: "BOM",
   BR: "GRU",
@@ -134,6 +134,7 @@ export function normalizeRegionInput(value: string): string {
 export function formatRegionStamp(region?: string | null, node?: NodeView | null): string {
   const iso = normalizeRegionInput(String(region || "")) || String(region || "").trim().toUpperCase();
   if (!iso) return "";
+  if (iso === "CN") return "CN · CHN";
 
   if (node) {
     const hint = [node.alias, node.stats.node_name, node.stats.hostname, node.stats.node_id]

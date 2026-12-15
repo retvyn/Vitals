@@ -39,6 +39,7 @@ export interface LoginConfigResponse {
   turnstile_site_key?: string;
   password_login_enabled?: boolean;
   oauth_providers?: OAuthLoginProvider[];
+  public_url?: string;
 }
 
 export interface OAuth2ProviderSettings {
@@ -197,6 +198,7 @@ export interface SettingsView {
   turnstile_secret_key?: string;
   agent_endpoint?: string;
   agent_endpoint_suggestion?: string;
+  public_url?: string;
   agent_token?: string;
   agent_token_set?: boolean;
   site_title?: string;
@@ -237,6 +239,7 @@ export interface SettingsUpdate {
   turnstile_secret_key?: string;
   agent_token?: string;
   agent_endpoint?: string;
+  public_url?: string;
   site_title?: string;
   site_icon?: string;
   site_background_image?: string;
@@ -410,7 +413,6 @@ export interface NodeProfilePayload {
   tags?: string[];
   groups?: string[];
   region?: string;
-  hide_from_display?: boolean;
   hide_from_cr?: boolean;
   hide_from_all?: boolean;
   virtualization?: string;

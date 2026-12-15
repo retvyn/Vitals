@@ -90,8 +90,8 @@ func TestHiddenNodePreservedAcrossRestartAndConfigImport(t *testing.T) {
 	store.settings.Groups = []string{"Prod"}
 	store.settings.GroupTree = buildGroupTree([]string{"Prod"})
 	store.profiles[nodeID] = &NodeProfile{
-		ServerID: "srv-stable-01", Alias: "Secret Node", Groups: []string{"Prod"},
-		HideFromDisplay: true, HideFromCR: true, HideFromAll: true, AlertEnabled: boolPointer(true),
+		ServerID: "srv-stable-01", Alias: "Secret Node",
+		HideFromCR: true, HideFromAll: true, AlertEnabled: boolPointer(true),
 		TrafficCounter: &TrafficCounter{CycleStart: now.Add(-24 * time.Hour).Unix(), LastSent: 1000, LastRecv: 2000, AccSent: 50000, AccRecv: 80000},
 	}
 	store.nodes[nodeID] = NodeState{Stats: metrics.NodeStats{NodeID: nodeID, NodeName: "secret"}, LastSeen: now}
@@ -101,7 +101,7 @@ func TestHiddenNodePreservedAcrossRestartAndConfigImport(t *testing.T) {
 		t.Fatalf("savePersistedData failed: %v", err)
 	}
 	loaded, ok, err := loadPersistedData(dataPath)
-	if err != nil || !ok || loaded.Profiles[nodeID] == nil || !loaded.Profiles[nodeID].HideFromDisplay || !loaded.Profiles[nodeID].HideFromCR || !loaded.Profiles[nodeID].HideFromAll {
+	if err != nil || !ok || loaded.Profiles[nodeID] == nil || !loaded.Profiles[nodeID].HideFromCR || !loaded.Profiles[nodeID].HideFromAll {
 		t.Fatalf("expected hidden flags preserved after reload, ok=%v err=%v profile=%+v", ok, err, loaded.Profiles[nodeID])
 	}
 
@@ -109,11 +109,11 @@ func TestHiddenNodePreservedAcrossRestartAndConfigImport(t *testing.T) {
 		t.Fatalf("ImportConfig failed: %v", err)
 	}
 	p := store.profiles[nodeID]
-	if p == nil || !p.HideFromDisplay || !p.HideFromCR || !p.HideFromAll || p.ServerID != "srv-stable-01" || p.TrafficCounter == nil || p.TrafficCounter.AccSent != 50000 || p.TrafficCounter.AccRecv != 80000 {
+	if p == nil || !p.HideFromCR || !p.HideFromAll || p.ServerID != "srv-stable-01" || p.TrafficCounter == nil || p.TrafficCounter.AccSent != 50000 || p.TrafficCounter.AccRecv != 80000 {
 		t.Fatalf("expected hidden flags, ServerID, and TrafficCounter preserved across import, got %+v", p)
 	}
 	if len(store.Snapshot()) != 0 {
-		t.Fatalf("expected hidden node excluded from public Snapshot()")
+		t.Fatalf("expected ungrouped node hidden from both C&R and All excluded from public Snapshot()")
 	}
 }
 

@@ -222,7 +222,14 @@ func Run(ctx context.Context, cfg Config) error {
 	defer stopRun()
 	updater.SetStopHook(stopRun)
 	defer updater.SetStopHook(nil)
-	transport := newControlPlaneTransportWithOptions(cfg, &http.Client{Timeout: 10 * time.Second}, grpcTransportOptions{})
+	httpTransport := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: defaultGRPCDialTimeout, KeepAlive: 30 * time.Second, FallbackDelay: 250 * time.Millisecond}).DialContext,
+		TLSHandshakeTimeout: defaultGRPCDialTimeout,
+		IdleConnTimeout:     90 * time.Second,
+	}
+	defer httpTransport.CloseIdleConnections()
+	transport := newControlPlaneTransportWithOptions(cfg, &http.Client{Timeout: 10 * time.Second, Transport: httpTransport}, grpcTransportOptions{})
 	defer transport.Close()
 	runner := newAgentRunner(cfg, transport, metrics.NewCollector(cfg.NodeID, cfg.NodeName, cfg.HostRoot, cfg.NetIfaces))
 	syncCfg := func() { runRecovered("配置同步", func() { runner.syncRemoteConfig(runCtx) }) }
@@ -775,12 +782,12 @@ func doAgentHTTP(ctx context.Context, client *http.Client, method, endpoint, nod
 }
 func newControlPlaneTransportWithOptions(cfg Config, client *http.Client, opts grpcTransportOptions) agentControlPlane {
 	opts = grpcTransportOptions{posOr(opts.fallbackBackoff, defaultGRPCFallbackBackoff), posOr(opts.dialTimeout, defaultGRPCDialTimeout), posOr(opts.callTimeout, defaultGRPCCallTimeout)}
-	baseURL := strings.TrimRight(strings.TrimSpace(cfg.ServerURL), "/")
+	baseURL := strings.TrimRight(cmdutil.NormalizeHTTPURL(cfg.ServerURL), "/")
 	target, secure, err := parseGRPCTarget(baseURL)
 	return &controlPlaneTransport{httpClient: client, baseURL: baseURL, target: pick(err == nil, target, ""), secure: err == nil && secure, capabilities: agentCapabilitiesForConfig(cfg), opts: opts}
 }
 func parseGRPCTarget(serverURL string) (string, bool, error) {
-	if t := strings.TrimSpace(serverURL); t == "" || !strings.Contains(t, "://") {
+	if t := cmdutil.NormalizeHTTPURL(serverURL); t == "" || !strings.Contains(t, "://") {
 		return t, false, nil
 	} else if parsed, err := url.Parse(t); err != nil || (parsed.Path != "" && parsed.Path != "/") {
 		return "", false, err
@@ -874,7 +881,7 @@ func (t *controlPlaneTransport) prepareGRPC(ctx context.Context) (agentrpc.Agent
 			return nil, nil, nil, 0, epoch, status.Errorf(codes.Unavailable, "grpc dial failed: %v", t.dialErr)
 		}
 		creds := pick[credentials.TransportCredentials](t.secure, credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12}), insecure.NewCredentials())
-		if conn, err := grpc.NewClient(t.target, grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}), grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.Config{BaseDelay: time.Second, Multiplier: 1.6, Jitter: 0.2, MaxDelay: 10 * time.Second}, MinConnectTimeout: t.opts.dialTimeout}), grpc.WithTransportCredentials(creds)); err != nil {
+		if conn, err := grpc.NewClient(t.target, grpc.WithDisableServiceConfig(), grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}), grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.Config{BaseDelay: time.Second, Multiplier: 1.6, Jitter: 0.2, MaxDelay: 10 * time.Second}, MinConnectTimeout: t.opts.dialTimeout}), grpc.WithTransportCredentials(creds)); err != nil {
 			t.dialErr = err
 			return nil, nil, nil, 0, epoch, status.Errorf(codes.Unavailable, "grpc dial failed: %v", err)
 		} else {

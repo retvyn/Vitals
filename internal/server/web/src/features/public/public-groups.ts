@@ -25,7 +25,7 @@ export interface GroupTabItem {
 }
 
 export function getVisiblePublicNodes(nodes: NodeView[]): NodeView[] {
-  return nodes.filter((node) => node.hidden_from_display !== true);
+  return nodes;
 }
 
 export function splitGroupSelection(selectedGroup: string): {
@@ -236,7 +236,7 @@ export function filterPublicNodesBySearch(nodes: NodeView[], query: string): Nod
       ...(node.stats.disk || []).flatMap((d) => [d.device, d.mountpoint, d.fstype]),
       ...(node.stats.disk_details || []).flatMap((d) => [d.name, d.model, d.type]),
       ...(node.stats.gpu || []).flatMap((g) => [g.name, g.vendor]),
-      ...(node.stats.network_tests || []).flatMap((p) => [p.name, p.host]),
+      ...(node.stats.network_tests || []).map((p) => p.name),
     ]
       .filter(Boolean)
       .join(" ")

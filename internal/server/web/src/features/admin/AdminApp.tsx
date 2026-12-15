@@ -18,6 +18,7 @@ import { useAdminNavigation } from "@/features/admin/shell/useAdminNavigation";
 import {
   fetchAIModels,
   fetchAgentUpdateInfo,
+  resolvePublicMonitorURL,
   testAIProvider,
   triggerAgentUpdate,
 } from "@/lib/api";
@@ -72,6 +73,7 @@ export function AdminApp() {
   const siteIcon = normalizePublicIconURL(
     data.settings?.site_icon || data.publicSettings?.site_icon || "",
   );
+  const publicMonitorUrl = resolvePublicMonitorURL(data.settings);
   const version = data.settings?.version || data.publicSettings?.version;
   const versionLabel = formatVersionLabel(version);
 
@@ -123,6 +125,7 @@ export function AdminApp() {
         lockUntilMs={data.loginState.lockUntilMs}
         homeTitle={data.publicSettings?.home_title || siteTitle}
         siteIcon={siteIcon}
+        publicUrl={data.loginConfig?.public_url}
         oauthProviders={data.loginConfig?.oauth_providers || []}
         passwordLoginEnabled={
           data.loginConfigLoaded ? data.loginConfig?.password_login_enabled !== false : true
@@ -304,6 +307,7 @@ export function AdminApp() {
         currentPage={nav.currentPage}
         sectionErrors={sectionErrors}
         siteTitle={siteTitle}
+        publicUrl={publicMonitorUrl}
         socketStatus={data.socketStatus}
         socketDetail={data.socketDetail}
         onNavigate={nav.navigate}
@@ -361,6 +365,7 @@ export function AdminApp() {
         open={commandOpen}
         onOpenChange={setCommandOpen}
         nodes={data.nodes}
+        publicUrl={publicMonitorUrl}
         onNavigate={nav.navigate}
         onExportConfig={data.handleExport}
         onRequestLogout={nav.requestLogout}

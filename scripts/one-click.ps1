@@ -631,6 +631,33 @@ function Normalize-NodeId([string]$Raw) {
   return $id
 }
 
+function Normalize-ServerUrl([string]$Raw) {
+  $u = "$Raw".Trim().TrimEnd("/")
+  if ($u -match '^(https?://)([^/?#]+)(.*)$') {
+    $scheme = $Matches[1]
+    $auth = $Matches[2]
+    $suffix = $Matches[3]
+    if (-not $auth.Contains("@") -and -not $auth.StartsWith("[") -and $auth.Contains(":")) {
+      $ipObj = $null
+      if ([Net.IPAddress]::TryParse($auth, [ref]$ipObj) -and $ipObj.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6) {
+        return "{0}[{1}]{2}" -f $scheme, $auth, $suffix
+      }
+      $lastColon = $auth.LastIndexOf(":")
+      if ($lastColon -gt 0) {
+        $hostPart = $auth.Substring(0, $lastColon)
+        $portPart = $auth.Substring($lastColon + 1)
+        $portNum = 0
+        if ($portPart -match '^[0-9]+$' -and [int]::TryParse($portPart, [ref]$portNum) -and $portNum -ge 1 -and $portNum -le 65535) {
+          if ([Net.IPAddress]::TryParse($hostPart, [ref]$ipObj) -and $ipObj.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6) {
+            return "{0}[{1}]:{2}{3}" -f $scheme, $hostPart, $portPart, $suffix
+          }
+        }
+      }
+    }
+  }
+  return $u
+}
+
 function Register-AgentNode([string]$Url, [string]$Token, [string]$Id) {
   # Exchange the shared agent token for a token dedicated to this node.
   $resp = Invoke-RestMethod -UseBasicParsing -Method Post -TimeoutSec 15 -Body "" `
@@ -694,7 +721,7 @@ function Install-Agent([string]$Url, [string]$Token, [string]$Id, [string]$Iface
 
   $Url = "$Url".Trim()
   if (-not $Url) { $Url = $cur.Url }
-  $Url = $Url.TrimEnd("/")
+  $Url = Normalize-ServerUrl $Url
   if (-not $Url) { throw "-ServerUrl is required." }
   if (-not $Token) { throw "-AgentToken is required." }
 
@@ -732,7 +759,7 @@ function Reconnect-Agent([string]$Url, [string]$Token, [string]$Id, [string]$Ifa
   $cur = Get-AgentServiceState $AgentService
   $Url = "$Url".Trim()
   if (-not $Url) { $Url = $cur.Url }
-  $Url = $Url.TrimEnd("/")
+  $Url = Normalize-ServerUrl $Url
   if (-not $Url) { throw "-ServerUrl is required (no installed Agent configuration found)." }
 
   $newBin = Get-BinaryPath "agent"

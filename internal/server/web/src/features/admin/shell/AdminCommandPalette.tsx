@@ -20,7 +20,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
-import { publicMonitorPath } from "@/lib/api";
+import { resolvePublicMonitorURL } from "@/lib/api";
 import { resolveNodeId, resolveNodeName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
@@ -32,6 +32,7 @@ export interface AdminCommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   nodes: NodeView[];
+  publicUrl?: string;
   onNavigate: (page: AdminPage, section?: string | null) => void;
   onExportConfig: () => Promise<void>;
   onRequestLogout: () => void;
@@ -46,6 +47,7 @@ export function AdminCommandPalette({
   open,
   onOpenChange,
   nodes,
+  publicUrl,
   onNavigate,
   onExportConfig,
   onRequestLogout,
@@ -233,7 +235,7 @@ export function AdminCommandPalette({
               value={`public monitor status page ${t("admin.openPublic")}`}
               onSelect={() =>
                 runAndClose(() => {
-                  window.open(publicMonitorPath(), "_blank", "noopener,noreferrer");
+                  window.open(publicUrl || resolvePublicMonitorURL(), "_blank", "noopener,noreferrer");
                 })
               }
             >

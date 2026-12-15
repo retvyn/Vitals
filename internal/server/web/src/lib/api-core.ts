@@ -130,6 +130,34 @@ export function publicMonitorPath(): string {
   return basePath ? `${basePath}/` : "/";
 }
 
+function normalizeSafePublicHref(raw?: string | null): string {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed || trimmed.startsWith("//") || trimmed.includes("\\")) return "";
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return "";
+  }
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("/")) return trimmed;
+  return "";
+}
+
+/**
+ * Resolves the target URL when opening the public status page from the admin console:
+ * 1. Explicitly configured public status page URL (`public_url`)
+ * 2. Explicitly configured Agent Endpoint URL (`agent_endpoint`)
+ * 3. Default relative public path (`/` or `${adminBasePath}/`)
+ */
+export function resolvePublicMonitorURL(
+  settings?: { public_url?: string | null; agent_endpoint?: string | null } | null,
+): string {
+  const explicitPublic = normalizeSafePublicHref(settings?.public_url);
+  if (explicitPublic) return explicitPublic;
+  const configuredAgent = normalizeSafePublicHref(settings?.agent_endpoint);
+  if (configuredAgent) return configuredAgent;
+  return publicMonitorPath();
+}
+
 export function adminOAuthLoginLocation(providerID: string, returnTo = ""): string {
   const params = new URLSearchParams({ provider: providerID });
   if (returnTo.trim()) {

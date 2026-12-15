@@ -104,9 +104,8 @@ func TestWSAuthMixedPublicFallbackAndExplicitBearerOrigin(t *testing.T) {
 		LastSeen: now,
 	}
 	store.profiles["hidden-node"] = &NodeProfile{
-		HideFromDisplay: true,
-		HideFromAll:     true,
-		HideFromCR:      true,
+		HideFromAll: true,
+		HideFromCR:  true,
 	}
 
 	webRoot, err := fs.Sub(webFS, "web")

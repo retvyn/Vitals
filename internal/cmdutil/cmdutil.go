@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -82,8 +83,63 @@ func MustListen(flagName, value string) string {
 func hasCtrlChar(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
-func ValidateHTTPURL(raw string) error {
+func isAllASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizeHTTPURL canonicalizes unbracketed IPv6 literals inside http(s) URLs
+// (e.g. "http://2001:db8::1:25012" -> "http://[2001:db8::1]:25012",
+// "https://2001:db8::1" -> "https://[2001:db8::1]") so IPv6-only hosts work
+// seamlessly even when users omit square brackets.
+func NormalizeHTTPURL(raw string) string {
 	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || hasCtrlChar(trimmed) || strings.IndexFunc(trimmed, unicode.IsSpace) >= 0 {
+		return trimmed
+	}
+	schemeLen := 0
+	if len(trimmed) >= 7 && strings.EqualFold(trimmed[:7], "http://") {
+		schemeLen = 7
+	} else if len(trimmed) >= 8 && strings.EqualFold(trimmed[:8], "https://") {
+		schemeLen = 8
+	} else {
+		return trimmed
+	}
+	rest := trimmed[schemeLen:]
+	authEnd := strings.IndexAny(rest, "/?#")
+	authority := rest
+	suffix := ""
+	if authEnd >= 0 {
+		authority, suffix = rest[:authEnd], rest[authEnd:]
+	}
+	if authority == "" || strings.Contains(authority, "@") || strings.HasPrefix(authority, "[") || !strings.Contains(authority, ":") {
+		return trimmed
+	}
+	if addr, err := netip.ParseAddr(authority); err == nil && addr.Is6() {
+		return trimmed[:schemeLen] + "[" + authority + "]" + suffix
+	}
+	if idx := strings.LastIndexByte(authority, ':'); idx > 0 {
+		hostPart, portPart := authority[:idx], authority[idx+1:]
+		if isAllASCIIDigits(portPart) {
+			if port, err := strconv.Atoi(portPart); err == nil && port >= 1 && port <= 65535 {
+				if addr, err := netip.ParseAddr(hostPart); err == nil && addr.Is6() {
+					return trimmed[:schemeLen] + "[" + hostPart + "]:" + portPart + suffix
+				}
+			}
+		}
+	}
+	return trimmed
+}
+
+func ValidateHTTPURL(raw string) error {
+	trimmed := NormalizeHTTPURL(raw)
 	if trimmed == "" {
 		return errors.New("URL 不能为空")
 	}

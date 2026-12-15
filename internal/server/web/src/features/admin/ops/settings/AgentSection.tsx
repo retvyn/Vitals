@@ -83,7 +83,11 @@ export function AgentSection({
         <OpsFieldRow
           label={t("admin.settings.agentEndpoint")}
           htmlFor="settings-agent-endpoint"
-          hint={bi(locale, "留空按当前访问域名自动推断。", "Leave blank to infer from the current host.")}
+          hint={bi(
+            locale,
+            "留空按当前访问域名自动推断；IPv6 请用方括号（如 http://[2001:db8::1]:25012）。配置后后台「公开页」也会默认跳转至此地址。",
+            "Leave blank to infer from the current host (bracket IPv6 like http://[2001:db8::1]:25012). Also used as the default public page link.",
+          )}
           error={fieldErrors.agentEndpoint}
           errorId="settings-agent-endpoint-error"
         >

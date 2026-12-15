@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { ArrowUpRight, LogOut, Search } from "lucide-react";
 import { TriangleMark } from "@/components/canvas";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { publicMonitorPath } from "@/lib/api";
+import { resolvePublicMonitorURL } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { adminPageHref, shouldHandleAdminNavigation } from "@/lib/sections";
 import type { AdminPage } from "@/lib/types";
@@ -16,6 +16,7 @@ export interface AdminTopbarProps {
   currentPage: AdminPage;
   sectionErrors: AdminSectionErrors;
   siteTitle: string;
+  publicUrl?: string;
   socketStatus: SocketStatus;
   socketDetail: SocketStatusDetail;
   onNavigate: (page: AdminPage, section?: string | null) => void;
@@ -28,6 +29,7 @@ export function AdminTopbar({
   currentPage,
   sectionErrors,
   siteTitle,
+  publicUrl,
   socketStatus,
   socketDetail,
   onNavigate,
@@ -37,7 +39,7 @@ export function AdminTopbar({
 }: AdminTopbarProps) {
   const { locale, t } = useI18n();
   const isEn = locale === "en-US";
-  const monitorHref = publicMonitorPath();
+  const monitorHref = publicUrl || resolvePublicMonitorURL();
 
   const handleLinkClick = (
     event: MouseEvent<HTMLAnchorElement>,

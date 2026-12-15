@@ -28,6 +28,7 @@ const CITY_IATA_MAP: Record<string, string> = {
   Sydney: "SYD",
   Seoul: "ICN",
   Taipei: "TPE",
+  China: "CHN",
   Shanghai: "SHA",
   Beijing: "PEK",
   Shenzhen: "SZX",
@@ -93,7 +94,10 @@ export function resolveNodeRegionStamp(node: NodeView): NodeRegionStamp {
     .join(" ");
   const hasLocation = Boolean(explicitIso) || KNOWN_CITY_HINT.test(hint);
   const iso = explicitIso || geo.iso || "GL";
-  const iata = CITY_IATA_MAP[geo.city] || (geo.city ? geo.city.slice(0, 3).toUpperCase() : iso);
+  const iata =
+    iso === "CN"
+      ? "CHN"
+      : CITY_IATA_MAP[geo.city] || (geo.city ? geo.city.slice(0, 3).toUpperCase() : iso);
   const shortLoc = hasLocation ? iata : "Local";
   return {
     iso,

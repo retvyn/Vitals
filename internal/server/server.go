@@ -242,7 +242,6 @@ type NodeProfile struct {
 	Region                   string                  `json:"region,omitempty"`
 	HideFromCR               bool                    `json:"hide_from_cr,omitempty"`
 	HideFromAll              bool                    `json:"hide_from_all,omitempty"`
-	HideFromDisplay          bool                    `json:"hide_from_display,omitempty"`
 	Virtualization           string                  `json:"virtualization,omitempty"`
 	DiskType                 string                  `json:"disk_type,omitempty"`
 	DiskCheckIntervalSec     int                     `json:"disk_check_interval_sec,omitempty"`
@@ -294,7 +293,6 @@ type NodeView struct {
 	Tags                     []string          `json:"tags,omitempty"`
 	Groups                   []string          `json:"groups,omitempty"`
 	Region                   string            `json:"region,omitempty"`
-	HiddenFromDisplay        bool              `json:"hidden_from_display,omitempty"`
 	HiddenFromCR             bool              `json:"hidden_from_cr,omitempty"`
 	HiddenFromAll            bool              `json:"hidden_from_all,omitempty"`
 	Virtualization           string            `json:"virtualization,omitempty"`
@@ -424,7 +422,6 @@ type NodeProfileUpdate struct {
 	NetSpeedMbps         *int             `json:"net_speed_mbps"`
 	ExpireAt             *int64           `json:"expire_at"`
 	AutoRenew            *bool            `json:"auto_renew"`
-	HideFromDisplay      *bool            `json:"hide_from_display"`
 	HideFromCR           *bool            `json:"hide_from_cr"`
 	HideFromAll          *bool            `json:"hide_from_all"`
 	RenewIntervalSec     *int64           `json:"renew_interval_sec"`
@@ -679,6 +676,7 @@ type Settings struct {
 	AuthToken            string            `json:"auth_token,omitempty"`
 	AgentToken           string            `json:"agent_token,omitempty"`
 	AgentEndpoint        string            `json:"agent_endpoint,omitempty"`
+	PublicURL            string            `json:"public_url,omitempty"`
 	SiteTitle            string            `json:"site_title,omitempty"`
 	SiteIcon             string            `json:"site_icon,omitempty"`
 	SiteBackgroundImage  string            `json:"site_background_image,omitempty"`
@@ -711,6 +709,7 @@ type SettingsView struct {
 	TurnstileSecretKey      string                         `json:"turnstile_secret_key,omitempty"`
 	AgentEndpoint           string                         `json:"agent_endpoint,omitempty"`
 	AgentEndpointSuggestion string                         `json:"agent_endpoint_suggestion,omitempty"`
+	PublicURL               string                         `json:"public_url,omitempty"`
 	AgentToken              string                         `json:"agent_token,omitempty"`
 	AgentTokenSet           bool                           `json:"agent_token_set,omitempty"`
 	SiteTitle               string                         `json:"site_title,omitempty"`
@@ -750,6 +749,7 @@ type SettingsUpdate struct {
 	TurnstileSecretKey   *string            `json:"turnstile_secret_key"`
 	AgentToken           *string            `json:"agent_token"`
 	AgentEndpoint        *string            `json:"agent_endpoint"`
+	PublicURL            *string            `json:"public_url"`
 	SiteTitle            *string            `json:"site_title"`
 	SiteIcon             *string            `json:"site_icon"`
 	SiteBackgroundImage  *string            `json:"site_background_image"`
@@ -912,7 +912,6 @@ type ConfigTransferProfile struct {
 	Region               string          `json:"region,omitempty"`
 	HideFromCR           bool            `json:"hide_from_cr,omitempty"`
 	HideFromAll          bool            `json:"hide_from_all,omitempty"`
-	HideFromDisplay      bool            `json:"hide_from_display,omitempty"`
 	Virtualization       string          `json:"virtualization,omitempty"`
 	DiskType             string          `json:"disk_type,omitempty"`
 	DiskCheckIntervalSec int             `json:"disk_check_interval_sec,omitempty"`
@@ -1182,6 +1181,12 @@ func scPublicNodeView(v NodeView, shallow bool) NodeView {
 	if !shallow || slices.ContainsFunc(v.Stats.DiskDetails, func(d metrics.DiskDevice) bool { return publicDiskTypeLabel(d.Type) != d.Type }) {
 		v.Stats.DiskDetails = scCloneSliceFn(v.Stats.DiskDetails, func(d *metrics.DiskDevice) {
 			d.PowerOnHours, d.ReadBytes, d.WriteBytes, d.Type = scClonePtr(d.PowerOnHours), scClonePtr(d.ReadBytes), scClonePtr(d.WriteBytes), publicDiskTypeLabel(d.Type)
+		})
+	}
+	if len(v.Stats.NetworkTests) > 0 {
+		v.Stats.NetworkTests = scCloneSliceFn(v.Stats.NetworkTests, func(nt *metrics.NetworkTestResult) {
+			nt.Type, nt.Host, nt.Port, nt.Error = "", "", 0, ""
+			nt.LatencyMs = scClonePtr(nt.LatencyMs)
 		})
 	}
 	scWhen(metrics.IsPhysicalHostMarker(v.Virtualization), func() { v.Virtualization, v.Stats.Virtualization = "", "" })
@@ -2110,7 +2115,7 @@ func normalizeSiteTitle(t string) string { return scDefaultedTrim(t, defaultSite
 func parsePublicHistoryRange(raw string, now time.Time) (string, time.Time, time.Time, error) {
 	key := cmp.Or(scLow(raw), "1h")
 	key = scIf(key == "1d", "24h", key)
-	dur, ok := map[string]time.Duration{"1h": time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour}[key]
+	dur, ok := map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour}[key]
 	if !ok {
 		return "", time.Time{}, time.Time{}, errors.New("invalid range")
 	}
@@ -2156,7 +2161,7 @@ func (s *Store) HasNode(id string) bool {
 	return scRLock(&s.mu, func() bool {
 		if p := s.profiles[id]; p != nil {
 			gn, tk, tm := groupSelectionSets(s.settings)
-			if !nodePublicVisibleSetsLocked(gn, tk, tm, p.HideFromDisplay, p.HideFromCR, p.HideFromAll, normalizeGroupSelections(p.Groups)) {
+			if !nodePublicVisibleSetsLocked(gn, tk, tm, p.HideFromCR, p.HideFromAll, normalizeGroupSelections(p.Groups)) {
 				return false
 			}
 		}
@@ -2178,6 +2183,112 @@ func (s *Store) QueryPublicNodeHistory(ctx context.Context, id string, from, to 
 		})
 	}
 	return out, nil
+}
+func (s *Store) RedactPublicNodeHistory(nodeID string, raw map[string]*TestHistoryEntry) map[string]*TestHistoryEntry {
+	if len(raw) == 0 {
+		return map[string]*TestHistoryEntry{}
+	}
+	exactBySeriesKey := map[string]string{}
+	byLowerName := map[string]string{}
+	scRLock(&s.mu, func() struct{} {
+		for _, it := range s.settings.TestCatalog {
+			name := scTrim(it.Name)
+			if name == "" {
+				continue
+			}
+			byLowerName[scLow(name)] = name
+			if sk := history.BuildNetworkTestKey(metrics.NetworkTestResult{Name: name, Type: it.Type, Host: it.Host, Port: it.Port}); sk != "" {
+				exactBySeriesKey[sk] = name
+			}
+		}
+		if node, ok := s.nodes[scTrim(nodeID)]; ok {
+			for _, nt := range node.Stats.NetworkTests {
+				name := scTrim(nt.Name)
+				if name == "" {
+					continue
+				}
+				byLowerName[scLow(name)] = name
+				if sk := history.BuildNetworkTestKey(nt); sk != "" {
+					exactBySeriesKey[sk] = name
+				}
+			}
+		}
+		return struct{}{}
+	})
+	out := make(map[string]*TestHistoryEntry, len(raw))
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
+		entry := raw[k]
+		if entry == nil {
+			continue
+		}
+		label := exactBySeriesKey[k]
+		if label == "" {
+			if parsed, err := history.ParseNetworkSeriesKey(k); err == nil {
+				if orig := byLowerName[scLow(parsed.Name)]; orig != "" {
+					label = orig
+				} else if n := scTrim(parsed.Name); n != "" && scLow(n) != scLow(parsed.Host) {
+					label = n
+				} else {
+					label = "Probe"
+				}
+			} else {
+				label = "Probe"
+			}
+		}
+		if prev := out[label]; prev == nil {
+			out[label] = entry
+		} else {
+			out[label] = mergePublicTestHistoryEntries(prev, entry)
+		}
+	}
+	return out
+}
+func mergePublicTestHistoryEntries(a, b *TestHistoryEntry) *TestHistoryEntry {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	normalizeHistoryEntry(a)
+	normalizeHistoryEntry(b)
+	older, newer := a, b
+	if a.LastAt > b.LastAt {
+		older, newer = b, a
+	}
+	type pt struct {
+		lat, loss *float64
+	}
+	byTS := make(map[int64]pt, len(older.Times)+len(newer.Times))
+	for i, ts := range older.Times {
+		byTS[ts] = pt{scClonePtr(older.Latency[i]), scClonePtr(older.Loss[i])}
+	}
+	for i, ts := range newer.Times {
+		byTS[ts] = pt{scClonePtr(newer.Latency[i]), scClonePtr(newer.Loss[i])}
+	}
+	times := slices.Sorted(maps.Keys(byTS))
+	lat := make([]*float64, len(times))
+	loss := make([]*float64, len(times))
+	for i, ts := range times {
+		p := byTS[ts]
+		lat[i], loss[i] = p.lat, p.loss
+	}
+	minIv := older.MinIntervalSec
+	if minIv <= 0 || (newer.MinIntervalSec > 0 && newer.MinIntervalSec < minIv) {
+		minIv = newer.MinIntervalSec
+	}
+	avgIv := newer.AvgIntervalSec
+	if avgIv <= 0 {
+		avgIv = older.AvgIntervalSec
+	}
+	return &TestHistoryEntry{
+		Latency:        lat,
+		Loss:           loss,
+		Times:          times,
+		LastAt:         max(older.LastAt, newer.LastAt),
+		MinIntervalSec: minIv,
+		AvgIntervalSec: avgIv,
+	}
 }
 func (s *Store) QueryNodeProbeOverviewStats(ctx context.Context, id string, from, to time.Time) (map[string]*history.NetworkOverviewStats, error) {
 	if id = scTrim(id); id == "" || s == nil || s.historyManager == nil || s.historyManager.NetworkStore() == nil {
@@ -2202,12 +2313,12 @@ func (s *Store) AdminSnapshot() []NodeView {
 func (s *Store) publicSnapshotLocked() []NodeView {
 	gn, tk, tm := groupSelectionSets(s.settings)
 	return scFilterMap(s.snapshotLocked(false), func(v NodeView) (NodeView, bool) {
-		ok := nodePublicVisibleSetsLocked(gn, tk, tm, v.HiddenFromDisplay, v.HiddenFromCR, v.HiddenFromAll, v.Groups)
+		ok := nodePublicVisibleSetsLocked(gn, tk, tm, v.HiddenFromCR, v.HiddenFromAll, v.Groups)
 		return scIf(ok, publicNodeView(v), NodeView{}), ok
 	})
 }
-func nodePublicVisibleSetsLocked(gn, tk map[string]struct{}, tm, hideDisplay, hideCR, hideAll bool, groups []string) bool {
-	return !hideDisplay && (!hideCR || !hideAll || len(filterGroupSelections(groups, gn, tk, tm)) > 0)
+func nodePublicVisibleSetsLocked(gn, tk map[string]struct{}, tm, hideCR, hideAll bool, groups []string) bool {
+	return !hideCR || !hideAll || len(filterGroupSelections(groups, gn, tk, tm)) > 0
 }
 func (s *Store) applyAdminScopedTestsView(view *NodeView, nodeID string, profile *NodeProfile) {
 	if profile == nil {
@@ -2296,7 +2407,7 @@ func scAssembleNodeView(stats metrics.NodeStats, lastSeen, firstSeen int64, stat
 	scWhen(deep, func() { tags, groups, sels = slices.Clone(tags), slices.Clone(groups), slices.Clone(sels) })
 	return NodeView{
 		Stats: stats, LastSeen: lastSeen, FirstSeen: firstSeen, Status: status, ServerID: p.ServerID, AlertEnabled: isAlertEnabled(p),
-		HiddenFromDisplay: p.HideFromDisplay, HiddenFromCR: p.HideFromCR, HiddenFromAll: p.HideFromAll, Alias: alias, Group: group, Tags: tags, Groups: groups, Region: p.Region,
+		HiddenFromCR: p.HideFromCR, HiddenFromAll: p.HideFromAll, Alias: alias, Group: group, Tags: tags, Groups: groups, Region: p.Region,
 		Virtualization: p.Virtualization, DiskType: p.DiskType, DiskCheckIntervalSec: normalizeDiskCheckIntervalSec(p.DiskCheckIntervalSec),
 		NetSpeedMbps: p.NetSpeedMbps, ExpireAt: p.ExpireAt, AutoRenew: p.AutoRenew, RenewIntervalSec: p.RenewIntervalSec,
 		TrafficLimitBytes: p.TrafficLimitBytes, TrafficLimitType: tlType, TrafficResetDay: trDay, TrafficUsedBytes: tUsed, TrafficCycleStart: tStart,
@@ -3123,7 +3234,7 @@ func (s *Store) settingsViewLocked() SettingsView {
 	})
 	return SettingsView{
 		AdminPath: st.AdminPath, AdminUser: st.AdminUser, TurnstileSiteKey: scTrim(st.TurnstileSiteKey),
-		AgentEndpoint: scTrim(st.AgentEndpoint), AgentToken: scTrim(st.AgentToken), AgentTokenSet: scTrim(st.AgentToken) != "",
+		AgentEndpoint: scTrim(st.AgentEndpoint), PublicURL: scTrim(st.PublicURL), AgentToken: scTrim(st.AgentToken), AgentTokenSet: scTrim(st.AgentToken) != "",
 		AlertWebhookSet: scTrim(st.AlertWebhook) != "", AlertTelegramTokenSet: scTrim(st.AlertTelegramToken) != "",
 		SiteTitle: st.SiteTitle, SiteIcon: safeSiteIconURL(st.SiteIcon), SiteBackgroundImage: scFirst(normalizePublicImageURL(st.SiteBackgroundImage, "site_background_image")),
 		HomeTitle: st.HomeTitle, HomeSubtitle: st.HomeSubtitle, Locale: normalizeLocale(st.Locale),
@@ -3296,6 +3407,12 @@ func (s *Store) UpdateSettings(u SettingsUpdate) (SettingsView, error) {
 	trimCheck := func(fn func(string) error) func(string) (string, error) {
 		return func(v string) (string, error) { return scTrim(v), fn(scTrim(v)) }
 	}
+	normalizeHTTPCheck := func(fn func(string) error) func(string) (string, error) {
+		return func(v string) (string, error) {
+			norm := cmdutil.NormalizeHTTPURL(v)
+			return norm, fn(norm)
+		}
+	}
 	var normCatalog []TestCatalogItem
 	apply := func() (err error) {
 		st := &s.settings
@@ -3305,7 +3422,8 @@ func (s *Store) UpdateSettings(u SettingsUpdate) (SettingsView, error) {
 		}{
 			{u.AdminPath, &st.AdminPath, normalizeAdminPath},
 			{u.AgentToken, &st.AgentToken, trimCheck(func(v string) error { return scErrIf(v == "", "agent_token invalid") })},
-			{u.AgentEndpoint, &st.AgentEndpoint, trimCheck(validateAgentEndpoint)},
+			{u.AgentEndpoint, &st.AgentEndpoint, normalizeHTTPCheck(validateAgentEndpoint)},
+			{u.PublicURL, &st.PublicURL, normalizeHTTPCheck(validatePublicSiteURL)},
 			{u.SiteIcon, &st.SiteIcon, func(v string) (string, error) { return normalizePublicImageURL(v, "site_icon") }},
 			{u.SiteBackgroundImage, &st.SiteBackgroundImage, func(v string) (string, error) { return normalizePublicImageURL(v, "site_background_image") }},
 			{u.AlertWebhook, &st.AlertWebhook, trimCheck(func(v string) error { return scWhenE(v != "", func() error { return validateWebhookURL(v) }) })},
@@ -3534,7 +3652,7 @@ func (s *Store) ImportConfig(payload ConfigTransferData) (SettingsView, error) {
 	auth.PasswordLoginEnabled = auth.PasswordLoginEnabled || !adminAuthProviderConfigured(auth)
 	ai := mergeRedactedAISettings(cloneAISettings(v.AISettings), staged.settings.AISettings)
 	u := SettingsUpdate{
-		AdminPath: scPtr(scTrim(v.AdminPath)), AgentToken: optStr(v.AgentToken), AgentEndpoint: scPtr(scTrim(v.AgentEndpoint)),
+		AdminPath: scPtr(scTrim(v.AdminPath)), AgentToken: optStr(v.AgentToken), AgentEndpoint: scPtr(scTrim(v.AgentEndpoint)), PublicURL: scPtr(scTrim(v.PublicURL)),
 		SiteTitle: scPtr(scTrim(v.SiteTitle)), SiteIcon: scPtr(scTrim(v.SiteIcon)), SiteBackgroundImage: scPtr(scTrim(v.SiteBackgroundImage)),
 		HomeTitle: scPtr(scTrim(v.HomeTitle)), HomeSubtitle: scPtr(scTrim(v.HomeSubtitle)), Locale: scPtr(scTrim(v.Locale)),
 		RegionGroupEnabled: v.RegionGroupEnabled, ShowConsoleButton: v.ShowConsoleButton, AlertWebhook: optStr(v.AlertWebhook), AlertOfflineSec: scPtr(v.AlertOfflineSec),
@@ -3839,13 +3957,8 @@ func (s *Store) UpdateProfile(nodeID string, u NodeProfileUpdate) (NodeProfile, 
 		s.clearNodeDiskDetailsLocked(nodeID)
 	}
 	scSetFn(&p.NetSpeedMbps, u.NetSpeedMbps, func(v int) int { return max(v, 0) })
-	if u.HideFromCR != nil || u.HideFromAll != nil {
-		scSet(&p.HideFromCR, u.HideFromCR)
-		scSet(&p.HideFromAll, u.HideFromAll)
-		p.HideFromDisplay = u.HideFromDisplay != nil && *u.HideFromDisplay
-	} else if u.HideFromDisplay != nil {
-		p.HideFromCR, p.HideFromAll, p.HideFromDisplay = *u.HideFromDisplay, *u.HideFromDisplay, *u.HideFromDisplay
-	}
+	scSet(&p.HideFromCR, u.HideFromCR)
+	scSet(&p.HideFromAll, u.HideFromAll)
 	scWhen(u.AutoRenew != nil, func() {
 		expChanged, p.AutoRenew = expChanged || p.AutoRenew != *u.AutoRenew, *u.AutoRenew
 		scSetIf(!p.AutoRenew, &p.RenewIntervalSec, 0)
@@ -4632,6 +4745,12 @@ func validateAgentEndpoint(raw string) error {
 		return errors.New(scIf(errors.Is(err, errHTTPBaseURLScheme), "agent endpoint 需为 http 或 https", "agent endpoint 无效"))
 	})
 }
+func validatePublicSiteURL(raw string) error {
+	err := validateHTTPBaseURL(raw)
+	return scWhenE(err != nil, func() error {
+		return errors.New(scIf(errors.Is(err, errHTTPBaseURLScheme), "public_url 需为 http 或 https", "public_url 无效"))
+	})
+}
 func safeSiteIconURL(raw string) string { return scFirst(normalizePublicImageURL(raw, "site_icon")) }
 func normalizePublicImageURL(raw, field string) (string, error) {
 	v := scTrim(raw)
@@ -4661,7 +4780,7 @@ func normalizeLocale(raw string) string {
 	return scIf(slices.Contains([]string{"en", "en-us", "en_us"}, scLow(raw)), "en-US", defaultLocale)
 }
 func validateHTTPBaseURL(raw string) error {
-	v := scTrim(raw)
+	v := cmdutil.NormalizeHTTPURL(raw)
 	if v == "" {
 		return nil
 	}
@@ -5217,9 +5336,6 @@ func scHashProfile(id string, p *NodeProfile, tickU int64, tickW, snapW *[32][2]
 	if p.HideFromAll {
 		flags |= 1 << 4
 	}
-	if p.HideFromDisplay {
-		flags |= 1 << 5
-	}
 	if p.AutoRenew {
 		flags |= 1 << 6
 	}
@@ -5334,7 +5450,7 @@ func scHashSettings(h *maphash.Hash, st *Settings) (sfp, sh, gh uint64) {
 		}
 	}
 	sh = h.Sum64()
-	ws(st.SiteTitle, st.SiteIcon, st.SiteBackgroundImage, st.HomeTitle, st.HomeSubtitle, st.Locale)
+	ws(st.SiteTitle, st.SiteIcon, st.SiteBackgroundImage, st.HomeTitle, st.HomeSubtitle, st.Locale, st.PublicURL)
 	scWhen(st.ShowConsoleButton, func() { ws(st.AdminPath) })
 	_ = h.WriteByte(scIf(st.RegionGroupDisabled, byte(1), 0) | scIf(st.ShowConsoleButton, byte(2), 0))
 	return h.Sum64(), sh, gh
@@ -5458,7 +5574,7 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 		view := scAssembleNodeView(node.Stats, node.LastSeen.Unix(), node.FirstSeen.Unix(), scIf(sc.offline, nodeStatusOffline, nodeStatusOnline), np, np.Alias, grp, tags, groups, now, false, true)
 		pubVis := e != nil && profReuse && e.groupHash == groupHash && e.publicVisible
 		scWhen(!(profReuse && e.groupHash == groupHash), func() {
-			pubVis = nodePublicVisibleSetsLocked(c.groupNames, c.tagKeys, c.treeMode, view.HiddenFromDisplay, view.HiddenFromCR, view.HiddenFromAll, view.Groups)
+			pubVis = nodePublicVisibleSetsLocked(c.groupNames, c.tagKeys, c.treeMode, view.HiddenFromCR, view.HiddenFromAll, view.Groups)
 		})
 		commit(e, id, true, sc.nh, ph, pmh, p, view, pubVis, profReuse)
 	}
@@ -6604,6 +6720,9 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		}
 		defer func() { <-publicHistorySem }()
 		tests, err := store.QueryPublicNodeHistory(qCtx, nodeID, from, to)
+		if err == nil {
+			tests = store.RedactPublicNodeHistory(nodeID, tests)
+		}
 		return PublicNodeHistoryResponse{nodeID, rangeKey, from.Unix(), to.Unix(), tests}, scWrap(err, http.StatusInternalServerError, "query public node history failed")
 	}))
 	publicMux.HandleFunc("/api/v1/ingest", scJSON(http.MethodPost, func(_ http.ResponseWriter, r *http.Request, p metrics.NodeStats) (any, error) {
@@ -7778,7 +7897,7 @@ func mergeSettings(ex, fb Settings) (Settings, error) {
 		*p[0] = scDefaultedTrim(*p[0], scTrim(*p[1]))
 	}
 	for _, p := range [][2]*string{
-		{&ex.AgentEndpoint, &fb.AgentEndpoint}, {&ex.SiteTitle, &fb.SiteTitle},
+		{&ex.AgentEndpoint, &fb.AgentEndpoint}, {&ex.PublicURL, &fb.PublicURL}, {&ex.SiteTitle, &fb.SiteTitle},
 		{&ex.HomeTitle, &fb.HomeTitle}, {&ex.HomeSubtitle, &fb.HomeSubtitle}, {&ex.SiteIcon, &fb.SiteIcon}, {&ex.AlertTelegramToken, &fb.AlertTelegramToken},
 	} {
 		*p[0] = cmp.Or(*p[0], *p[1])

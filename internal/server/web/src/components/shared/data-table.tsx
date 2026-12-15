@@ -290,8 +290,11 @@ export function DataTable<TData, TValue = unknown>({
               Array.from({ length: skeletonRows }).map((_, rIdx) => (
                 <TableRow key={`skeleton-${rIdx}`} className="border-b border-border hover:bg-transparent">
                   {Array.from({ length: visibleColumnsCount }).map((__, cIdx) => (
-                    <TableCell key={`skeleton-${rIdx}-${cIdx}`}>
-                      <Skeleton className="h-4 w-full max-w-[160px]" />
+                    <TableCell
+                      key={`skeleton-${rIdx}-${cIdx}`}
+                      className={centerColumns ? "text-center" : undefined}
+                    >
+                      <Skeleton className={cn("h-4 w-full max-w-[160px]", centerColumns && "mx-auto")} />
                     </TableCell>
                   ))}
                 </TableRow>

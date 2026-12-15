@@ -29,7 +29,10 @@ import {
   buildProbeChartSeries,
   clipLatencySpikes,
   interpolateLatencyGaps,
+  mergeProbeHistoryWithLive,
 } from "../src/lib/latency.ts";
+import { resolvePublicMonitorURL } from "../src/lib/api-core.ts";
+import { resolveNodeGeo } from "../src/components/canvas/geo-data.ts";
 import {
   buildChannelPayload,
   makeChannelDraft,
@@ -51,10 +54,12 @@ import {
   isValidOIDCIssuerURL,
   missingSecretChannelsNotice,
   normalizeBasePath,
+  normalizeHTTPURLInput,
   redactSecretsInObject,
   validateAdminPathInput,
   validateAgentEndpointInput,
   validatePublicImageURL,
+  validatePublicSiteURLInput,
 } from "../src/lib/validation.ts";
 import {
   countMatchedNodes,
@@ -520,4 +525,88 @@ test("every TypeScript module in src/ is reachable from public/admin entrypoints
     [],
     `Unreferenced TypeScript modules found in internal/server/web/src/: ${deadFiles.join(", ")}`,
   );
+});
+
+test("v0.0.3: mergeProbeHistoryWithLive appends live samples and enforces range window", () => {
+  const merged = mergeProbeHistoryWithLive(
+    {
+      Cloudflare: {
+        times: [1000, 1005],
+        latency: [10, 11],
+        loss: [0, 0],
+        last_at: 1005,
+        min_interval_sec: 5,
+      },
+    },
+    {
+      Cloudflare: [
+        { time: 1000, latency: 99, loss: 0 }, // older than history -> ignored
+        { time: 1005, latency: 12, loss: 0 }, // same ts -> updated in place
+        { time: 1010, latency: 14, loss: 0 }, // newer -> appended
+      ],
+      FreshProbe: [{ time: 1010, latency: 22, loss: 0 }],
+    },
+    "1h",
+  );
+  assert.deepEqual(merged.Cloudflare.times, [1000, 1005, 1010]);
+  assert.deepEqual(merged.Cloudflare.latency, [10, 12, 14]);
+  assert.deepEqual(merged.FreshProbe.times, [1010]);
+  assert.deepEqual(merged.FreshProbe.latency, [22]);
+
+  // Sliding window pruning (1h = 3600s)
+  const pruned = mergeProbeHistoryWithLive(
+    {
+      P1: { times: [100, 3800], latency: [10, 20], loss: [0, 0], last_at: 3800 },
+    },
+    { P1: [{ time: 3900, latency: 25, loss: 0 }] },
+    "1h",
+  );
+  assert.deepEqual(pruned.P1.times, [3800, 3900]);
+});
+
+test("v0.0.3: public URL fallback priority, IPv6 URL normalization, and CN -> CHN region mapping", () => {
+  assert.equal(normalizeHTTPURLInput("http://240e:390:100::1:25012"), "http://[240e:390:100::1]:25012");
+  assert.equal(normalizeHTTPURLInput("https://2001:db8::1"), "https://[2001:db8::1]");
+  assert.equal(validateAgentEndpointInput("http://240e:390:100::1:25012"), null);
+  assert.equal(validatePublicSiteURLInput("https://status.example.com"), null);
+  assert.equal(validatePublicSiteURLInput("http://240e:390:100::1:25013"), null);
+  assert.notEqual(validatePublicSiteURLInput("javascript:alert(1)"), null);
+  assert.notEqual(validatePublicSiteURLInput("https://status.example.com?a=1"), null);
+
+  assert.equal(resolvePublicMonitorURL(null), "/");
+  assert.equal(
+    resolvePublicMonitorURL({ agent_endpoint: "https://agent.example.com:25013" }),
+    "https://agent.example.com:25013",
+  );
+  assert.equal(
+    resolvePublicMonitorURL({
+      public_url: "https://status.example.com",
+      agent_endpoint: "https://agent.example.com:25013",
+    }),
+    "https://status.example.com",
+  );
+  assert.equal(resolvePublicMonitorURL({ public_url: "javascript:alert(1)" }), "/");
+
+  // Explicit region CN must resolve to China (CHN), even if hostname contains "sha"
+  const geo = resolveNodeGeo({
+    status: "online",
+    last_seen: 1000,
+    alert_enabled: true,
+    agent_update_supported: true,
+    region: "CN",
+    stats: {
+      node_id: "cn-sha-01",
+      node_name: "shanghai-edge",
+      hostname: "sha-node",
+      uptime_sec: 100,
+      timestamp: 1000,
+      cpu: { usage_percent: 1, load1: 0, load5: 0, load15: 0 },
+      memory: { total: 1, used: 1, free: 0, used_percent: 100 },
+      disk: [],
+      disk_io: { read_bytes: 0, write_bytes: 0, read_bytes_per_sec: 0, write_bytes_per_sec: 0 },
+      network: { bytes_sent: 0, bytes_recv: 0, tx_bytes_per_sec: 0, rx_bytes_per_sec: 0 },
+    },
+  });
+  assert.equal(geo.iso, "CN");
+  assert.equal(geo.city, "China");
 });

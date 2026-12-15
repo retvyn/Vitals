@@ -1668,3 +1668,77 @@ func TestDockerAgentInContainerUpdateAndUnsupportedGuidance(t *testing.T) {
 		}
 	})
 }
+
+func TestControlPlaneTransportIPv6OnlyServerGRPCAndHTTPFallback(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 loopback unavailable on test host: %v", err)
+	}
+	defer ln.Close()
+
+	rpcStub := &stubAgentRPCServer{}
+	grpcSrv := grpc.NewServer(grpc.ForceServerCodec(agentrpc.GobCodec{}))
+	agentrpc.RegisterAgentServiceServer(grpcSrv, rpcStub)
+	defer grpcSrv.Stop()
+
+	var httpCalls atomic.Int32
+	httpMux := http.NewServeMux()
+	httpMux.HandleFunc("/api/v1/ingest", func(w http.ResponseWriter, _ *http.Request) {
+		httpCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "refresh_config": false})
+	})
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor == 2 && strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/grpc") {
+			grpcSrv.ServeHTTP(w, r)
+			return
+		}
+		httpMux.ServeHTTP(w, r)
+	})
+
+	protos := new(http.Protocols)
+	protos.SetHTTP1(true)
+	protos.SetUnencryptedHTTP2(true)
+	srv := &http.Server{Handler: handler, Protocols: protos}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatalf("SplitHostPort(%q): %v", ln.Addr().String(), err)
+	}
+
+	// Verify both bracketed ("http://[::1]:PORT") and unbracketed ("http://::1:PORT") IPv6 URLs work for gRPC and HTTP fallback.
+	for _, rawURL := range []string{"http://[::1]:" + port, "http://::1:" + port} {
+		rpcStub.failGRPC.Store(false)
+		beforeGRPC := rpcStub.grpcCalls.Load()
+		beforeHTTP := httpCalls.Load()
+
+		tr := newControlPlaneTransportWithOptions(
+			Config{ServerURL: rawURL, NodeID: "ipv6-only-node"},
+			&http.Client{Timeout: 5 * time.Second},
+			grpcTransportOptions{fallbackBackoff: time.Second, dialTimeout: 2 * time.Second, callTimeout: 2 * time.Second},
+		)
+		sample := metrics.NodeStats{NodeID: "ipv6-only-node", PublicIPv6: "2001:db8::88"}
+		if _, err := tr.ReportStats(context.Background(), sample, "tok-v6"); err != nil {
+			_ = tr.Close()
+			t.Fatalf("gRPC ReportStats over tcp6 (%s) failed: %v", rawURL, err)
+		}
+		if rpcStub.grpcCalls.Load() != beforeGRPC+1 {
+			_ = tr.Close()
+			t.Fatalf("expected gRPC call over tcp6 (%s), got delta=%d", rawURL, rpcStub.grpcCalls.Load()-beforeGRPC)
+		}
+
+		rpcStub.failGRPC.Store(true)
+		if _, err := tr.ReportStats(context.Background(), sample, "tok-v6"); err != nil {
+			_ = tr.Close()
+			t.Fatalf("HTTP fallback ReportStats over tcp6 (%s) failed: %v", rawURL, err)
+		}
+		if httpCalls.Load() != beforeHTTP+1 {
+			_ = tr.Close()
+			t.Fatalf("expected HTTP fallback call over tcp6 (%s), got delta=%d", rawURL, httpCalls.Load()-beforeHTTP)
+		}
+		_ = tr.Close()
+	}
+}

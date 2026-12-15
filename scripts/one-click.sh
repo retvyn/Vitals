@@ -1097,12 +1097,39 @@ urlencode() {
   done
 }
 
+normalize_server_url() {
+  local raw="$1" scheme="" auth="" suffix="" host="" port=""
+  while [[ "${raw}" == */ ]]; do
+    raw="${raw%/}"
+  done
+  if [[ "${raw}" =~ ^([Hh][Tt][Tt][Pp][Ss]?://)([^/?#]*)(.*)$ ]]; then
+    scheme="${BASH_REMATCH[1]}"
+    auth="${BASH_REMATCH[2]}"
+    suffix="${BASH_REMATCH[3]}"
+    # 自动为未加方括号的 IPv6 地址补充 []（如 http://2001:db8::1:25012 -> http://[2001:db8::1]:25012）
+    if [[ -n "${auth}" && "${auth}" != *"@"* && "${auth}" != "["* && "${auth}" == *":"*":"* ]]; then
+      if [[ "${auth}" =~ ^(.+):([0-9]{1,5})$ ]] && (( 10#${BASH_REMATCH[2]} >= 1 && 10#${BASH_REMATCH[2]} <= 65535 )) && [[ "${BASH_REMATCH[1]}" == *":"* ]]; then
+        host="${BASH_REMATCH[1]}"
+        port="${BASH_REMATCH[2]}"
+        if [[ "${auth}" =~ ^[0-9A-Fa-f:]+$ && ( "${#port}" -eq 5 || "${auth}" =~ ^([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}:[0-9]{1,5}$ ) ]]; then
+          raw="${scheme}[${host}]:${port}${suffix}"
+        elif [[ "${auth}" =~ ^[0-9A-Fa-f:]+$ ]]; then
+          raw="${scheme}[${auth}]${suffix}"
+        fi
+      elif [[ "${auth}" =~ ^[0-9A-Fa-f:.]+$ ]]; then
+        raw="${scheme}[${auth}]${suffix}"
+      fi
+    fi
+  fi
+  printf '%s\n' "${raw}"
+}
+
 request_node_token() {
   local server_url="$1" token="$2" node_id="$3"
   local encoded_id reg_tmp http_code node_token err_msg
   encoded_id="$(urlencode "${node_id}")"
   reg_tmp="$(mktemp "${TMPDIR:-/tmp}/vitals-register.XXXXXX")"
-  http_code="$(curl -sS --connect-timeout 5 --max-time 15 \
+  http_code="$(curl -gsS --connect-timeout 5 --max-time 15 \
     -X POST \
     -H "X-AGENT-TOKEN: ${token}" \
     --data "" \
@@ -1154,9 +1181,7 @@ install_agent() {
   cur_node_id="$(read_agent_setting "${src_conf}" VITALS_NODE_ID)"
   old_id_file="$(read_agent_setting "${src_conf}" VITALS_NODE_ID_FILE)"
   old_token_file="$(read_agent_setting "${src_conf}" VITALS_AGENT_TOKEN_FILE)"
-  while [[ "${server_url}" == */ ]]; do
-    server_url="${server_url%/}"
-  done
+  server_url="$(normalize_server_url "${server_url}")"
   [[ -n "${server_url}" ]] || die "缺少 --server-url"
   [[ -n "${token}" ]] || die "缺少 --agent-token"
 
@@ -1203,9 +1228,7 @@ reconnect_agent() {
   local src_conf=""
   src_conf="$(find_existing_agent_conf)"
   [[ -n "${server_url}" ]] || server_url="$(read_agent_setting "${src_conf}" VITALS_SERVER_URL)"
-  while [[ "${server_url}" == */ ]]; do
-    server_url="${server_url%/}"
-  done
+  server_url="$(normalize_server_url "${server_url}")"
   [[ -n "${server_url}" ]] || die "缺少 --server-url（未检测到已安装的 Agent 配置）"
 
   local new_bin legacy_bin=""

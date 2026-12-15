@@ -17,7 +17,6 @@ import {
   type FleetEmptyProps,
 } from "./FleetEmptyState";
 import {
-  formatNodeExpiryBadge,
   formatOfflineDuration,
   formatShortOS,
   formatThroughputPair,
@@ -167,7 +166,7 @@ export function NodeCompactTable({
       },
       {
         id: "network",
-        header: locale === "en-US" ? "Traffic" : "吞吐",
+        header: locale === "en-US" ? "Network" : "网络",
         accessorFn: (row) =>
           resolvePublicNodeStatus(row, nowSec) === "online"
             ? (row.stats.network?.tx_bytes_per_sec || 0) +
@@ -191,15 +190,14 @@ export function NodeCompactTable({
       },
       {
         id: "uptime",
-        header: locale === "en-US" ? "Uptime" : "时长",
+        header: locale === "en-US" ? "Uptime" : "运行",
         accessorFn: (row) =>
           resolvePublicNodeStatus(row, nowSec) === "online" ? row.stats.uptime_sec || 0 : -1,
         cell: ({ row }) => {
           const node = row.original;
           const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
-          const expiry = formatNodeExpiryBadge(node, locale, nowSec);
           return (
-            <div className="mx-auto flex w-[124px] items-center justify-center gap-2 font-mono text-[11px] tabular-nums">
+            <div className="mx-auto flex w-[112px] items-center justify-center font-mono text-[11px] tabular-nums">
               <span
                 className={cn(
                   "truncate",
@@ -210,26 +208,66 @@ export function NodeCompactTable({
                   ? formatUptime(node.stats.uptime_sec, locale)
                   : `${locale === "en-US" ? "Offline" : "离线"} ${formatOfflineDuration(node, locale, nowSec)}`}
               </span>
-              {expiry.isException && expiry.shortLabel ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span
-                      onClick={(e) => e.stopPropagation()}
-                      className={cn(
-                        "shrink-0 rounded-[2px] px-1.5 py-0.5 text-[10px] leading-none",
-                        expiry.state === "expired"
-                          ? "bg-[#171717] text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
-                          : "border border-foreground/35 text-foreground",
-                      )}
-                    >
-                      {expiry.shortLabel}
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent side="top">
-                    <span className="text-[11px]">{expiry.tooltip}</span>
-                  </TooltipContent>
-                </Tooltip>
-              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: "remaining",
+        header: locale === "en-US" ? "Remaining" : "剩余",
+        accessorFn: (row) =>
+          row.expire_at && Number.isFinite(row.expire_at) && row.expire_at > 0
+            ? row.expire_at - nowSec
+            : Number.MAX_SAFE_INTEGER,
+        cell: ({ row }) => {
+          const node = row.original;
+          if (!node.expire_at || !Number.isFinite(node.expire_at) || node.expire_at <= 0) {
+            return (
+              <div className="mx-auto w-[88px] text-center font-mono text-[11px] text-muted-foreground tabular-nums">
+                —
+              </div>
+            );
+          }
+          const diffSec = node.expire_at - nowSec;
+          const isExpired = diffSec <= 0;
+          const days = isExpired ? 0 : Math.ceil(diffSec / 86400);
+          const isSoon = !isExpired && days <= 7;
+          const label = isExpired
+            ? locale === "en-US"
+              ? "Expired"
+              : "已到期"
+            : diffSec < 86400
+              ? formatUptime(diffSec, locale)
+              : locale === "en-US"
+                ? `${days}d`
+                : `${days} 天`;
+          const dateText = new Date(node.expire_at * 1000).toLocaleDateString(locale);
+          const tooltipText = node.auto_renew
+            ? `${dateText} · ${locale === "en-US" ? "Auto-renew" : "自动续费"}`
+            : dateText;
+          return (
+            <div className="mx-auto flex w-[88px] items-center justify-center font-mono text-[11px] tabular-nums">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    onClick={(e) => e.stopPropagation()}
+                    className={cn(
+                      "inline-flex items-center truncate",
+                      isExpired
+                        ? "rounded-[2px] bg-[#171717] px-1.5 py-0.5 text-[10px] leading-none text-white dark:bg-[#ededed] dark:text-[#0a0a0a]"
+                        : isSoon
+                          ? "rounded-[2px] border border-foreground/35 px-1.5 py-0.5 text-[10px] leading-none text-foreground"
+                          : "text-[var(--ink-secondary)]",
+                    )}
+                  >
+                    {label}
+                    {node.auto_renew ? " ↻" : ""}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  <span className="font-mono text-[11px]">{tooltipText}</span>
+                </TooltipContent>
+              </Tooltip>
             </div>
           );
         },

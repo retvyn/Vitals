@@ -190,6 +190,13 @@ export async function fetchAdminLogs(
   );
 }
 
+export async function clearAdminLogs(): Promise<{ status: string; cleared: number }> {
+  return unwrapResponse<{ status: string; cleared: number }>(
+    await adminFetch("/api/v1/admin/logs", { method: "DELETE" }),
+    "清空日志失败"
+  );
+}
+
 export async function fetchSystemStatus(): Promise<SystemStatusView> {
   return unwrapResponse<SystemStatusView>(
     await adminFetch("/api/v1/admin/system/status"),

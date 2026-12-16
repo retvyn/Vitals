@@ -231,12 +231,32 @@ export interface PublicNodeHistoryResponse {
   tests: Record<string, TestHistoryEntry>;
 }
 
+export interface PublicFleetSummary {
+  total: number;
+  online: number;
+  offline: number;
+  region_count: number;
+  tx_bytes_per_sec: number;
+  rx_bytes_per_sec: number;
+  bytes_sent: number;
+  bytes_recv: number;
+  total_cores: number;
+  avg_cpu_percent?: number | null;
+  mem_used_bytes: number;
+  mem_total_bytes: number;
+  mem_percent?: number | null;
+  disk_used_bytes: number;
+  disk_total_bytes: number;
+  disk_percent?: number | null;
+}
+
 export type SnapshotType = "snapshot";
 
 export interface Snapshot {
   type: SnapshotType;
   generated_at: number;
   nodes: NodeView[];
+  fleet_summary?: PublicFleetSummary;
   groups?: string[];
   group_tree?: GroupNode[];
   settings?: PublicSettings;

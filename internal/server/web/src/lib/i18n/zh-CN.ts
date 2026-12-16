@@ -93,7 +93,6 @@ export const zhCN = {
   "public.card.noMatch": "没有符合当前筛选条件的节点",
   "public.card.clearFilters": "清空筛选",
   "public.drawer.systemInfo": "系统信息",
-  "public.drawer.hostname": "主机名",
   "public.drawer.os": "操作系统",
   "public.drawer.arch": "架构",
   "public.drawer.virtualization": "虚拟化",
@@ -149,7 +148,7 @@ export const zhCN = {
   "admin.dashboard.kpi.throughput": "全网实时吞吐",
   "admin.dashboard.systemRuntime": "主控运行时",
   "admin.dashboard.quickActions": "快捷操作",
-  "admin.dashboard.topNodes": "高负载节点",
+  "admin.dashboard.topNodes": "节点预览",
   "admin.dashboard.alertsFiring": "{firing} 条告警触发 · 涉及 {nodes} 台节点",
 
   // Admin Servers
@@ -165,6 +164,7 @@ export const zhCN = {
   "admin.servers.checkUpdate": "检查更新",
   "admin.servers.triggerUpdate": "远程升级",
   "admin.servers.alias": "显示别名",
+  "admin.servers.hostname": "主机名",
   "admin.servers.region": "地区代码 (ISO-2)",
   "admin.servers.groups": "分组与标签",
   "admin.servers.visibility": "公开展示策略",
@@ -277,6 +277,7 @@ export const zhCN = {
   "admin.logs.subtitle": "查看主控内存环形日志缓冲，支持级别过滤与实时检索",
   "admin.logs.level": "日志级别",
   "admin.logs.searchPlaceholder": "过滤来源或日志正文…",
+  "admin.logs.clear": "清空",
   "admin.logs.empty": "当前筛选条件下暂无日志",
 } as const;
 

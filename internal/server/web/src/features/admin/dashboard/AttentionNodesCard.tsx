@@ -72,9 +72,10 @@ export function AttentionNodesCard({
         cell: ({ row }) => {
           const item = row.original;
           const iso = normalizeIsoRegion(item.region);
-          const subtitle = [item.ipv4, item.osLabel].filter(Boolean).join(" · ");
+          const hostLabel = item.hostname && item.hostname !== item.nodeName ? item.hostname : "";
+          const subtitle = [hostLabel, item.ipv4, item.osLabel].filter(Boolean).join(" · ");
           return (
-            <div className="flex min-w-0 items-center gap-2.5">
+            <div className="mx-auto flex w-fit max-w-[220px] min-w-0 items-center gap-2.5 text-left">
               <span
                 aria-hidden="true"
                 className={cn(
@@ -121,7 +122,7 @@ export function AttentionNodesCard({
             );
           }
           return (
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex flex-wrap items-center justify-center gap-1">
               {item.reasons.map((reason) => {
                 const isCritical = reason === "offline" || item.severity === "critical";
                 return (
@@ -145,7 +146,7 @@ export function AttentionNodesCard({
         accessorKey: "cpuPct",
         header: "CPU",
         cell: ({ row }) => (
-          <div className="w-[96px]">
+          <div className="mx-auto w-[96px]">
             <BraunTickMeter
               value={row.original.cpuPct}
               ticks={16}
@@ -159,7 +160,7 @@ export function AttentionNodesCard({
         accessorKey: "memPct",
         header: t("public.card.memory"),
         cell: ({ row }) => (
-          <div className="w-[96px]">
+          <div className="mx-auto w-[96px]">
             <BraunTickMeter
               value={row.original.memPct}
               ticks={16}
@@ -173,7 +174,7 @@ export function AttentionNodesCard({
         accessorKey: "diskPct",
         header: t("public.card.disk"),
         cell: ({ row }) => (
-          <div className="w-[96px]">
+          <div className="mx-auto w-[96px]">
             <BraunTickMeter
               value={row.original.diskPct}
               ticks={16}
@@ -301,6 +302,7 @@ export function AttentionNodesCard({
         enablePagination={displayedRows.length > 10}
         pageSize={10}
         paginationResetKey={scopeTab}
+        centerColumns
         getRowId={(row) => row.nodeId}
         onRowClick={(row) => onSelectNode(row.nodeId)}
         emptyTitle={t("public.card.noData")}

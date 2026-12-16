@@ -60,11 +60,6 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
 
   const specRows: Array<{ label: string; value: string; mono?: boolean }> = [
     {
-      label: t("public.drawer.hostname"),
-      value: node.stats.hostname || "—",
-      mono: true,
-    },
-    {
       label: t("public.drawer.region"),
       value: regionText,
       mono: true,

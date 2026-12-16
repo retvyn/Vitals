@@ -1,11 +1,11 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Pause, Play, RefreshCw, Search } from "lucide-react";
+import { Copy, Pause, Play, RefreshCw, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { LogsPageProps } from "@/features/admin/page-contracts";
-import { AdminApiError, fetchAdminLogs } from "@/lib/api";
+import { AdminApiError, clearAdminLogs, fetchAdminLogs } from "@/lib/api";
 import { copyTextToClipboard, getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { AdminLogEntry, AdminLogLevel } from "@/lib/types";
@@ -41,6 +41,7 @@ const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps)
   const [levelCounts, setLevelCounts] = useState<LevelCounts>(EMPTY_COUNTS);
   const [detailEntry, setDetailEntry] = useState<AdminLogEntry | null>(null);
   const [copiedDetailId, setCopiedDetailId] = useState<number | null>(null);
+  const [clearing, setClearing] = useState(false);
 
   const inFlightRef = useRef(false);
   const reqSeqRef = useRef(0);
@@ -155,6 +156,35 @@ const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps)
       );
     } catch {
       toast.error(isEn ? "Clipboard copy failed" : "复制失败，请检查剪贴板权限");
+    }
+  };
+
+  const handleClearLogs = async () => {
+    if (clearing || (entries.length === 0 && totalCount === 0)) return;
+    setClearing(true);
+    const seq = ++reqSeqRef.current;
+    inFlightRef.current = true;
+    try {
+      await clearAdminLogs();
+      if (seq !== reqSeqRef.current) return;
+      lastSignatureRef.current = "";
+      errorNotifiedRef.current = false;
+      setSyncFailed(false);
+      setEntries([]);
+      setLevelCounts(EMPTY_COUNTS);
+      setDetailEntry(null);
+      setLoadedAt(Date.now());
+      toast.success(isEn ? "System logs cleared" : "系统日志已清空");
+    } catch (error) {
+      if (seq !== reqSeqRef.current) return;
+      if (!(error instanceof AdminApiError && error.status === 401)) {
+        toast.error(getErrorMessage(error, isEn ? "Failed to clear logs" : "清空日志失败"));
+      }
+    } finally {
+      if (seq === reqSeqRef.current) {
+        inFlightRef.current = false;
+      }
+      setClearing(false);
     }
   };
 
@@ -324,6 +354,18 @@ const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps)
                 {isEn ? "Copy" : "复制"}
                 {filteredEntries.length > 0 ? ` (${filteredEntries.length})` : ""}
               </span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 px-2.5 text-xs hover:border-destructive/40 hover:text-destructive"
+              disabled={clearing || (entries.length === 0 && totalCount === 0)}
+              onClick={() => void handleClearLogs()}
+            >
+              <Trash2 aria-hidden="true" className="size-3.5" />
+              <span>{t("admin.logs.clear")}</span>
             </Button>
           </div>
         </div>

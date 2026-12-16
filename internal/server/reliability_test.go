@@ -990,7 +990,7 @@ func TestTrafficQuotaAutoRenewAndReconcileBehavioral(t *testing.T) {
 	}
 	qSum := pubByID["quota-sum"]
 	if qSum.ServerID != "" || qSum.AlertEnabled || qSum.DiskCheckIntervalSec != 0 || qSum.AgentUpdateState != "" || qSum.AgentUpdateMessage != "" ||
-		qSum.Stats.PublicIPv4 != "" || qSum.Stats.PublicIPv6 != "" || qSum.Stats.DeployMode != "" || qSum.Stats.AgentVersion != "" ||
+		qSum.Stats.Hostname != "" || qSum.Stats.PublicIPv4 != "" || qSum.Stats.PublicIPv6 != "" || qSum.Stats.DeployMode != "" || qSum.Stats.AgentVersion != "" ||
 		qSum.Stats.AgentUpdateDisabled || qSum.Stats.AgentUpdateInsecure || qSum.Stats.AgentRemoteUpdate {
 		t.Fatalf("public snapshot leaked admin/security redline field: %+v", qSum)
 	}

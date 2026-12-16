@@ -58,6 +58,7 @@ import {
   isDiskHiddenByList,
   isSensitivePublicDiskModel,
   normalizeHiddenDisks,
+  resolveNodeIdentitySummary,
   toggleHiddenDisk,
 } from "../src/lib/node-helpers.ts";
 import {
@@ -868,6 +869,16 @@ test("filterNodesBySearch indexes public_ipv6, legacy group, and tags", () => {
   ];
   assert.equal(filterNodesBySearch(nodes, "2001:db8:abcd::42").length, 1);
   assert.equal(filterNodesBySearch(nodes, "2001:db8:abcd::42", { includePublicIPs: false }).length, 0);
+  assert.equal(filterNodesBySearch(nodes, "alpha.internal").length, 1);
+  assert.equal(filterNodesBySearch(nodes, "alpha.internal", { includePublicIPs: false }).length, 0);
+  assert.equal(resolveNodeIdentitySummary(nodes[0]), "n-v6 / alpha.internal / 2001:db8:abcd::42");
+  assert.equal(
+    resolveNodeIdentitySummary({
+      status: "online",
+      stats: { node_id: "same-host", hostname: "same-host", public_ipv4: "198.51.100.7" },
+    }),
+    "same-host / 198.51.100.7",
+  );
   assert.equal(filterNodesBySearch(nodes, "legacygroup").length, 1);
   assert.equal(filterNodesBySearch(nodes, "edgetag").length, 1);
   assert.equal(filterNodesBySearch(nodes, "nonexistent").length, 0);
@@ -1249,7 +1260,7 @@ test("every export in src/lib and src/components (excluding wire types) is refer
   assert.deepEqual(unused, [], `unused exports found:\n${unused.join("\n")}`);
 });
 
-test("public showcase omits agent version/deploy mode and hides GPU tab when no GPUs exist", () => {
+test("public showcase omits hostname/agent version/deploy mode, hides GPU tab when empty, uses fleet_summary for hero, and admin displays hostname", () => {
   const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const publicDir = path.join(webRoot, "src", "features", "public");
   for (const entry of fs.readdirSync(publicDir, { withFileTypes: true })) {
@@ -1259,8 +1270,8 @@ test("public showcase omits agent version/deploy mode and hides GPU tab when no 
     const content = fs.readFileSync(path.join(publicDir, entry.name), "utf8");
     assert.doesNotMatch(
       content,
-      /\bagent_version\b|\bdeploy_mode\b|public\.drawer\.agentVersion/,
-      `${entry.name} must not expose agent version or deploy mode on public showcase`,
+      /\bhostname\b|\bagent_version\b|\bdeploy_mode\b|public\.drawer\.hostname|public\.drawer\.agentVersion/,
+      `${entry.name} must not expose hostname, agent version, or deploy mode on public showcase`,
     );
   }
 
@@ -1269,4 +1280,39 @@ test("public showcase omits agent version/deploy mode and hides GPU tab when no 
   assert.match(inspectorSrc, /tab === "silicon" && !hasGpu/);
   assert.match(inspectorSrc, /\{hasGpu \? \(\s*<TabsTrigger[\s\S]*?value="silicon"/);
   assert.match(inspectorSrc, /\{hasGpu \? \(\s*<TabsContent[\s\S]*?value="silicon"/);
+
+  const publicAppSrc = fs.readFileSync(path.join(publicDir, "PublicMonitorApp.tsx"), "utf8");
+  assert.match(publicAppSrc, /const fleetSummary = snapshot\?\.fleet_summary/);
+  assert.match(publicAppSrc, /fleetSummaryToMetrics\(fleetSummary/);
+  assert.match(publicAppSrc, /<PublicHeroCanvas[\s\S]*?metrics=\{heroMetrics\}/);
+  assert.match(publicAppSrc, /<FleetToolbar[\s\S]*?offlineCount=\{groupMetrics\.offline\}/);
+
+  const adminServersDir = path.join(webRoot, "src", "features", "admin", "fleet", "servers");
+  const rowCellsSrc = fs.readFileSync(path.join(adminServersDir, "NodeRowCells.tsx"), "utf8");
+  assert.match(rowCellsSrc, /node\.stats\.hostname\?\.trim\(\)/);
+  const identityTabSrc = fs.readFileSync(path.join(adminServersDir, "NodeIdentityTab.tsx"), "utf8");
+  assert.match(identityTabSrc, /t\("admin\.servers\.hostname"\)/);
+  assert.match(identityTabSrc, /node\.stats\.hostname\?\.trim\(\)/);
+});
+
+test("admin logs includes clear action near copy and dashboard node preview centers table headers", () => {
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  assert.equal(zhCN["admin.dashboard.topNodes"], "节点预览");
+  assert.equal(enUS["admin.dashboard.topNodes"], "Node Preview");
+
+  const dashboardCardSrc = fs.readFileSync(
+    path.join(webRoot, "src", "features", "admin", "dashboard", "AttentionNodesCard.tsx"),
+    "utf8",
+  );
+  assert.match(dashboardCardSrc, /<DataTable[\s\S]*?\bcenterColumns\b/);
+
+  const logsPageSrc = fs.readFileSync(
+    path.join(webRoot, "src", "features", "admin", "logs", "index.tsx"),
+    "utf8",
+  );
+  assert.match(logsPageSrc, /clearAdminLogs/);
+  assert.match(
+    logsPageSrc,
+    /handleCopyFiltered\(\)[\s\S]*?<Button[\s\S]*?handleClearLogs\(\)[\s\S]*?t\("admin\.logs\.clear"\)/,
+  );
 });

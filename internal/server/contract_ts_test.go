@@ -567,6 +567,7 @@ func TestContractGoTSJSONParity(t *testing.T) {
 
 	pairs := []contractPair{
 		{name: "Snapshot", goType: reflect.TypeFor[Snapshot](), tsInterface: "Snapshot"},
+		{name: "PublicFleetSummary", goType: reflect.TypeFor[PublicFleetSummary](), tsInterface: "PublicFleetSummary"},
 		{name: "NodeView", goType: reflect.TypeFor[NodeView](), tsInterface: "NodeView"},
 		{name: "NodeStats", goType: reflect.TypeFor[metrics.NodeStats](), tsInterface: "NodeStats"},
 		{name: "CPUInfo", goType: reflect.TypeFor[metrics.CPUInfo](), tsInterface: "CPUInfo"},

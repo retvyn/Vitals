@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -192,6 +194,9 @@ func TestTickRunnerWSIdleHeartbeatPublicAndAdmin(t *testing.T) {
 				t.Fatalf("public WS snapshot leaked alert_enabled=true: %v", nodeMap)
 			}
 			statsMap, _ := nodeMap["stats"].(map[string]any)
+			if host, _ := statsMap["hostname"].(string); host != "" {
+				t.Fatalf("public WS snapshot leaked stats.hostname=%q: %v", host, statsMap)
+			}
 			for _, secretKey := range []string{"public_ipv4", "public_ipv6", "agent_version", "deploy_mode"} {
 				if _, leaked := statsMap[secretKey]; leaked {
 					t.Fatalf("public WS snapshot leaked stats.%s: %v", secretKey, statsMap)
@@ -250,6 +255,9 @@ func TestTickRunnerWSIdleHeartbeatPublicAndAdmin(t *testing.T) {
 		nodeMap, _ := item.(map[string]any)
 		statsMap, _ := nodeMap["stats"].(map[string]any)
 		if statsMap["node_id"] == "pub-1" {
+			if statsMap["hostname"] != "pub-host" {
+				t.Fatalf("expected admin snapshot to preserve pub-1 hostname, got %v", statsMap["hostname"])
+			}
 			if nodeMap["server_id"] != "srv-secret-1" {
 				t.Fatalf("expected admin snapshot to preserve server_id, got %v", nodeMap["server_id"])
 			}
@@ -1303,4 +1311,215 @@ func TestServerHardeningRound1Fixes(t *testing.T) {
 			t.Fatalf("expected refcount=0 after owner release, got %d", got)
 		}
 	})
+}
+
+func TestPublicSnapshotFleetSummaryIncludesHiddenNodesAndRedactsHostname(t *testing.T) {
+	store := newTestStore(t)
+	now := time.Now().Truncate(time.Second)
+	const GiB = uint64(1 << 30)
+
+	store.nodes["pub-1"] = NodeState{
+		Stats: metrics.NodeStats{
+			NodeID:   "pub-1",
+			Hostname: "pub-1.internal",
+			CPU:      metrics.CPUInfo{UsagePercent: 20, Cores: 4},
+			Memory:   metrics.MemInfo{Used: 2 * GiB, Total: 8 * GiB, UsedPercent: 25},
+			Disk: []metrics.DiskPartition{
+				{Device: "/dev/vda1", Mountpoint: "/", Fstype: "ext4", Used: 40 * GiB, Total: 100 * GiB, UsedPercent: 40},
+			},
+			Network: metrics.NetworkIO{TxBytesPerSec: 1000, RxBytesPerSec: 2000, BytesSent: 10_000, BytesRecv: 20_000},
+		},
+		LastSeen: now,
+	}
+	store.profiles["pub-1"] = &NodeProfile{
+		Alias:  "Public Edge",
+		Region: "hk",
+	}
+
+	store.nodes["hidden-1"] = NodeState{
+		Stats: metrics.NodeStats{
+			NodeID:   "hidden-1",
+			Hostname: "secret-hidden.internal",
+			CPU:      metrics.CPUInfo{UsagePercent: 80, Cores: 8},
+			Memory:   metrics.MemInfo{Used: 6 * GiB, Total: 16 * GiB, UsedPercent: 37.5},
+			Disk: []metrics.DiskPartition{
+				{Device: "/dev/nvme0n1p1", Mountpoint: "/", Fstype: "ext4", Used: 100 * GiB, Total: 200 * GiB, UsedPercent: 50},
+				{Device: "/dev/sda1", Mountpoint: "/mnt/vault", Fstype: "ext4", Used: 50 * GiB, Total: 500 * GiB, UsedPercent: 10},
+			},
+			DiskDetails: []metrics.DiskDevice{
+				{Name: "nvme0n1", Model: "NVMe-0", Type: "NVMe", Used: 100 * GiB, Total: 200 * GiB, Free: 100 * GiB, UsedPercent: 50},
+				{Name: "sda", Model: "Vault-HDD", Type: "HDD", Used: 50 * GiB, Total: 500 * GiB, Free: 450 * GiB, UsedPercent: 10},
+			},
+			Network: metrics.NetworkIO{TxBytesPerSec: 3000, RxBytesPerSec: 4000, BytesSent: 30_000, BytesRecv: 40_000},
+		},
+		LastSeen: now,
+	}
+	store.profiles["hidden-1"] = &NodeProfile{
+		Alias:       "Hidden Primary",
+		Region:      "us",
+		HideFromAll: true,
+		HideFromCR:  true,
+		HiddenDisks: []string{"sda"},
+	}
+
+	store.nodes["hidden-off"] = NodeState{
+		Stats: metrics.NodeStats{
+			NodeID:   "hidden-off",
+			Hostname: "offline-hidden.internal",
+			CPU:      metrics.CPUInfo{UsagePercent: 99, Cores: 16},
+			Memory:   metrics.MemInfo{Used: 32 * GiB, Total: 64 * GiB, UsedPercent: 50},
+			Disk: []metrics.DiskPartition{
+				{Device: "/dev/vda1", Mountpoint: "/", Fstype: "ext4", Used: 400 * GiB, Total: 800 * GiB, UsedPercent: 50},
+			},
+			Network: metrics.NetworkIO{TxBytesPerSec: 9999, RxBytesPerSec: 9999, BytesSent: 5_000, BytesRecv: 6_000},
+		},
+		LastSeen: now.Add(-5 * time.Minute),
+	}
+	store.profiles["hidden-off"] = &NodeProfile{
+		Alias:       "Hidden Offline",
+		Region:      "jp",
+		HideFromAll: true,
+		HideFromCR:  true,
+	}
+
+	// Waiting-registration stub without reported node stats must NOT be counted in public fleet_summary.
+	store.profiles["pending-1"] = &NodeProfile{
+		Alias:  "Pending Node",
+		Region: "de",
+	}
+
+	decodeBuf := func(b *scSharedBuf) (Snapshot, string) {
+		t.Helper()
+		var raw bytes.Buffer
+		if err := b.writeTo(&raw); err != nil {
+			t.Fatalf("writeTo failed: %v", err)
+		}
+		if b.byteLen() != raw.Len() {
+			t.Fatalf("byteLen=%d != written=%d", b.byteLen(), raw.Len())
+		}
+		var snap Snapshot
+		if err := json.Unmarshal(raw.Bytes(), &snap); err != nil {
+			t.Fatalf("unmarshal snapshot failed: %v\nraw=%s", err, raw.String())
+		}
+		return snap, raw.String()
+	}
+
+	// 1. Initial public snapshot: hidden nodes excluded from nodes[], included in fleet_summary, hostnames redacted.
+	pubBuf, _ := store.scSnapshotBuf(now, false)
+	pubSnap, pubRaw := decodeBuf(pubBuf)
+	pubBuf.release()
+
+	for _, forbidden := range []string{"hidden-1", "hidden-off", "pending-1", "secret-hidden", "offline-hidden", "pub-1.internal", "Vault-HDD"} {
+		if strings.Contains(pubRaw, forbidden) {
+			t.Fatalf("public snapshot leaked %q: %s", forbidden, pubRaw)
+		}
+	}
+	if len(pubSnap.Nodes) != 1 || pubSnap.Nodes[0].Stats.NodeID != "pub-1" || pubSnap.Nodes[0].Stats.Hostname != "" {
+		t.Fatalf("expected 1 visible public node with redacted hostname, got %+v", pubSnap.Nodes)
+	}
+	if pubSnap.FleetSummary == nil {
+		t.Fatalf("expected public snapshot to include fleet_summary")
+	}
+	fs := pubSnap.FleetSummary
+	if fs.Total != 3 || fs.Online != 2 || fs.Offline != 1 || fs.RegionCount != 3 {
+		t.Fatalf("unexpected fleet_summary counts: %+v", fs)
+	}
+	if fs.TotalCores != 12 || fs.AvgCPUPercent == nil || math.Abs(*fs.AvgCPUPercent-50.0) > 1e-6 {
+		t.Fatalf("unexpected fleet_summary CPU: %+v", fs)
+	}
+	if fs.MemUsedBytes != 8*GiB || fs.MemTotalBytes != 24*GiB || fs.MemPercent == nil || math.Abs(*fs.MemPercent-(8.0/24.0*100.0)) > 1e-6 {
+		t.Fatalf("unexpected fleet_summary memory: %+v", fs)
+	}
+	// Hidden disk sda (50/500 GiB) must be excluded from hidden-1's storage contribution.
+	if fs.DiskUsedBytes != 140*GiB || fs.DiskTotalBytes != 300*GiB || fs.DiskPercent == nil || math.Abs(*fs.DiskPercent-(140.0/300.0*100.0)) > 1e-6 {
+		t.Fatalf("unexpected fleet_summary disk (expected hidden disk excluded): %+v", fs)
+	}
+	if fs.TxBytesPerSec != 4000 || fs.RxBytesPerSec != 6000 || fs.BytesSent != 45_000 || fs.BytesRecv != 66_000 {
+		t.Fatalf("unexpected fleet_summary network: %+v", fs)
+	}
+
+	// 2. Admin snapshot omits fleet_summary and retains all nodes + exact hostnames.
+	adminBuf, _ := store.scSnapshotBuf(now, true)
+	adminSnap, _ := decodeBuf(adminBuf)
+	adminBuf.release()
+	if adminSnap.FleetSummary != nil {
+		t.Fatalf("expected admin snapshot to omit fleet_summary, got %+v", adminSnap.FleetSummary)
+	}
+	adminHosts := make(map[string]string, len(adminSnap.Nodes))
+	for _, n := range adminSnap.Nodes {
+		adminHosts[n.Stats.NodeID] = n.Stats.Hostname
+	}
+	if adminHosts["pub-1"] != "pub-1.internal" || adminHosts["hidden-1"] != "secret-hidden.internal" || adminHosts["hidden-off"] != "offline-hidden.internal" {
+		t.Fatalf("expected admin snapshot to preserve all hostnames, got %v", adminHosts)
+	}
+
+	// 3. Single hidden-node telemetry update uses zero-copy PatchBuf and updates public fleet_summary without leaking hidden-1.
+	t1 := now.Add(time.Second)
+	store.mu.Lock()
+	h1 := store.nodes["hidden-1"]
+	h1.Stats.CPU.UsagePercent = 40
+	h1.Stats.Memory.Used = 10 * GiB
+	h1.LastSeen = t1
+	store.nodes["hidden-1"] = h1
+	store.mu.Unlock()
+
+	pubPatch, _ := store.scSnapshotBuf(t1, false)
+	if pubPatch.base == nil {
+		pubPatch.release()
+		t.Fatalf("expected zero-copy PatchBuf for single hidden-node summary update")
+	}
+	pubSnap2, pubRaw2 := decodeBuf(pubPatch)
+	pubPatch.release()
+	if strings.Contains(pubRaw2, "hidden-1") || strings.Contains(pubRaw2, "secret-hidden") {
+		t.Fatalf("patched public snapshot leaked hidden node: %s", pubRaw2)
+	}
+	if len(pubSnap2.Nodes) != 1 || pubSnap2.FleetSummary == nil {
+		t.Fatalf("unexpected patched public snapshot: nodes=%d summary=%+v", len(pubSnap2.Nodes), pubSnap2.FleetSummary)
+	}
+	if pubSnap2.FleetSummary.AvgCPUPercent == nil || math.Abs(*pubSnap2.FleetSummary.AvgCPUPercent-30.0) > 1e-6 || pubSnap2.FleetSummary.MemUsedBytes != 12*GiB {
+		t.Fatalf("expected updated fleet_summary (avgCPU=30, memUsed=12GiB), got %+v", pubSnap2.FleetSummary)
+	}
+
+	// 4. Hidden-node change that does NOT affect public summary (e.g., hostname change) must NOT trigger a public broadcast.
+	prevRes := store.scTickInspect(t1, t1, true, true, 0, 0, false, false)
+	prevPubHash, prevAdminHash := prevRes.publicHash, prevRes.adminHash
+	prevRes.publicBuf.release()
+	prevRes.adminBuf.release()
+
+	t2 := now.Add(2 * time.Second)
+	store.mu.Lock()
+	h1 = store.nodes["hidden-1"]
+	h1.Stats.Hostname = "renamed-hidden.internal"
+	store.nodes["hidden-1"] = h1
+	store.mu.Unlock()
+
+	tickRes := store.scTickInspect(t2, t2, true, true, prevAdminHash, prevPubHash, true, true)
+	if tickRes.publicBuf != nil {
+		tickRes.publicBuf.release()
+		t.Fatalf("expected no public broadcast when hidden node only changed hostname")
+	}
+	if tickRes.adminBuf == nil {
+		t.Fatalf("expected admin broadcast when hidden node changed hostname")
+	}
+	tickRes.adminBuf.release()
+
+	// 5. Even when ALL nodes are hidden, public nodes[] is empty while fleet_summary still reports all 3 nodes.
+	t3 := now.Add(3 * time.Second)
+	store.mu.Lock()
+	store.profiles["pub-1"].HideFromAll = true
+	store.profiles["pub-1"].HideFromCR = true
+	store.mu.Unlock()
+
+	allHiddenBuf, _ := store.scSnapshotBuf(t3, false)
+	allHiddenSnap, allHiddenRaw := decodeBuf(allHiddenBuf)
+	allHiddenBuf.release()
+	if len(allHiddenSnap.Nodes) != 0 {
+		t.Fatalf("expected 0 public nodes when all nodes hidden, got %d", len(allHiddenSnap.Nodes))
+	}
+	if strings.Contains(allHiddenRaw, "pub-1") || strings.Contains(allHiddenRaw, "hidden-1") {
+		t.Fatalf("all-hidden public snapshot leaked node identifier: %s", allHiddenRaw)
+	}
+	if allHiddenSnap.FleetSummary == nil || allHiddenSnap.FleetSummary.Total != 3 || allHiddenSnap.FleetSummary.Online != 2 || allHiddenSnap.FleetSummary.Offline != 1 {
+		t.Fatalf("expected all-hidden fleet_summary total=3 online=2 offline=1, got %+v", allHiddenSnap.FleetSummary)
+	}
 }

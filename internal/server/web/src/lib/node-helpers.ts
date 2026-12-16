@@ -47,8 +47,11 @@ export function resolveNodeName(node: NodeView): string {
 }
 
 export function resolveNodeIdentitySummary(node: NodeView): string {
+  const id = resolveNodeId(node);
+  const hostname = String(node.stats.hostname || "").trim();
   return [
-    resolveNodeId(node),
+    id,
+    hostname && hostname !== id ? hostname : "",
     String(node.stats.public_ipv4 || "").trim(),
     String(node.stats.public_ipv6 || "").trim(),
   ]
@@ -166,7 +169,6 @@ export function filterNodesBySearch(
       resolveNodeId(node),
       node.alias,
       node.stats.node_name,
-      node.stats.hostname,
       node.group,
       ...(node.groups || []),
       ...(node.tags || []),
@@ -182,6 +184,7 @@ export function filterNodesBySearch(
       node.stats.disk_type,
       ...(includePublicIPs
         ? [
+            node.stats.hostname,
             node.stats.public_ipv4,
             node.stats.public_ipv6,
             ...(node.stats.disk || []).flatMap((d) => [d.device, d.mountpoint, d.fstype]),

@@ -32,6 +32,7 @@ export type AttentionSeverity = "critical" | "warning" | "healthy";
 export interface AttentionNodeRow {
   nodeId: string;
   nodeName: string;
+  hostname?: string;
   region?: string;
   ipv4?: string;
   osLabel: string;
@@ -152,6 +153,7 @@ export function deriveAttentionRows(
     rows.push({
       nodeId,
       nodeName: resolveNodeName(node),
+      hostname: node.status !== "waiting_registration" ? stats?.hostname?.trim() || "" : "",
       region: node.region,
       ipv4: stats?.public_ipv4,
       osLabel: formatShortOS(stats?.os, ""),

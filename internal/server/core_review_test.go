@@ -648,6 +648,21 @@ func TestCoreLoggingSanitizationRotationAndSystemUpdateRecovery(t *testing.T) {
 	if len(snap) != 5 {
 		t.Fatalf("expected SeedFile ring buffer to retain 5 entries, got %d", len(snap))
 	}
+	lastID := snap[len(snap)-1].ID
+	if cleared := ring.Clear(); cleared != 5 {
+		t.Fatalf("expected Clear() to report 5 cleared entries, got %d", cleared)
+	}
+	if len(ring.Snapshot(adminLogLevelAll, 9999)) != 0 {
+		t.Fatalf("expected empty snapshot after Clear()")
+	}
+	if cleared := ring.Clear(); cleared != 0 {
+		t.Fatalf("expected idempotent second Clear() to return 0, got %d", cleared)
+	}
+	ring.AppendLine("server", "2026/05/01 12:00:05 post-clear line")
+	postSnap := ring.Snapshot(adminLogLevelAll, 9999)
+	if len(postSnap) != 1 || postSnap[0].ID <= lastID {
+		t.Fatalf("expected monotonic log ID > %d after Clear(), got %+v", lastID, postSnap)
+	}
 	if got := normalizeAdminLogLimit(0); got != defaultAdminLogLimit {
 		t.Fatalf("expected normalizeAdminLogLimit(0)=%d, got %d", defaultAdminLogLimit, got)
 	}
@@ -866,5 +881,117 @@ func BenchmarkAdminLoginConfig(b *testing.B) {
 		if w.status != http.StatusOK || w.bytes == 0 {
 			b.Fatalf("unexpected response: status=%d bytes=%d", w.status, w.bytes)
 		}
+	}
+}
+
+func TestAdminLogsDeleteEndpoint(t *testing.T) {
+	store := newTestStore(t)
+	webRoot, err := fs.Sub(webFS, "web")
+	if err != nil {
+		t.Fatalf("fs.Sub failed: %v", err)
+	}
+	cfg := Config{JWTSecret: "admin-logs-clear-secret"}
+	creds := store.Credentials()
+	token, _, err := generateToken(cfg.JWTSecret, creds.AdminUser, creds.TokenSalt)
+	if err != nil {
+		t.Fatalf("generateToken failed: %v", err)
+	}
+	hub := &Hub{clients: make(map[*websocket.Conn]*hubClient)}
+	defer hub.CloseAll()
+	_, adminMux, err := newRouteMuxes(routeDeps{
+		cfg:       cfg,
+		store:     store,
+		hub:       hub,
+		splitMode: true,
+		webRoot:   webRoot,
+	})
+	if err != nil {
+		t.Fatalf("newRouteMuxes failed: %v", err)
+	}
+
+	runtimeAdminLogs.Reset()
+	t.Cleanup(runtimeAdminLogs.Reset)
+	runtimeAdminLogs.AppendLine("server", "2026/05/01 12:00:01 info message")
+	runtimeAdminLogs.AppendLine("server", "2026/05/01 12:00:02 error failure")
+
+	// Unauthenticated DELETE must be rejected with 401.
+	reqUnauth := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/logs", nil)
+	recUnauth := httptest.NewRecorder()
+	adminMux.ServeHTTP(recUnauth, reqUnauth)
+	if recUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated DELETE /api/v1/admin/logs, got %d", recUnauth.Code)
+	}
+
+	// Cross-origin cookie-authenticated DELETE must be blocked by CSRF check (403) without clearing logs.
+	reqCSRF := httptest.NewRequest(http.MethodDelete, "https://panel.example.com/api/v1/admin/logs", nil)
+	reqCSRF.Header.Set("Cookie", adminSessionCookieName+"="+token)
+	reqCSRF.Header.Set("Origin", "https://evil.example.com")
+	recCSRF := httptest.NewRecorder()
+	adminMux.ServeHTTP(recCSRF, reqCSRF)
+	if recCSRF.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin cookie DELETE /api/v1/admin/logs, got %d", recCSRF.Code)
+	}
+	if len(runtimeAdminLogs.Snapshot(adminLogLevelAll, 100)) < 2 {
+		t.Fatalf("cross-origin CSRF-rejected DELETE must not clear runtimeAdminLogs")
+	}
+
+	// Unsupported method returns 405.
+	reqPost := httptest.NewRequest(http.MethodPost, "/api/v1/admin/logs", nil)
+	reqPost.Header.Set("Authorization", "Bearer "+token)
+	recPost := httptest.NewRecorder()
+	adminMux.ServeHTTP(recPost, reqPost)
+	if recPost.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for POST /api/v1/admin/logs, got %d", recPost.Code)
+	}
+
+	// Authenticated DELETE clears logs and returns cleared count.
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/logs", nil)
+	reqDel.Header.Set("Authorization", "Bearer "+token)
+	recDel := httptest.NewRecorder()
+	adminMux.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("expected 200 for DELETE /api/v1/admin/logs, got %d body=%s", recDel.Code, recDel.Body.String())
+	}
+	var delResp struct {
+		Status  string `json:"status"`
+		Cleared int    `json:"cleared"`
+	}
+	if err := json.Unmarshal(recDel.Body.Bytes(), &delResp); err != nil {
+		t.Fatalf("decode DELETE response: %v", err)
+	}
+	if delResp.Status != "cleared" || delResp.Cleared < 2 {
+		t.Fatalf("unexpected DELETE response: %+v", delResp)
+	}
+
+	// Subsequent GET sees empty log list; second DELETE is idempotent.
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/admin/logs?level=all", nil)
+	reqGet.Header.Set("Authorization", "Bearer "+token)
+	recGet := httptest.NewRecorder()
+	adminMux.ServeHTTP(recGet, reqGet)
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("expected 200 for GET /api/v1/admin/logs, got %d", recGet.Code)
+	}
+	var getResp struct {
+		Entries []adminLogEntry `json:"entries"`
+	}
+	if err := json.Unmarshal(recGet.Body.Bytes(), &getResp); err != nil {
+		t.Fatalf("decode GET response: %v", err)
+	}
+	if len(getResp.Entries) != 0 {
+		t.Fatalf("expected 0 log entries after clear, got %d", len(getResp.Entries))
+	}
+
+	reqDel2 := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/logs", nil)
+	reqDel2.Header.Set("Authorization", "Bearer "+token)
+	recDel2 := httptest.NewRecorder()
+	adminMux.ServeHTTP(recDel2, reqDel2)
+	if recDel2.Code != http.StatusOK {
+		t.Fatalf("expected 200 for idempotent second DELETE, got %d", recDel2.Code)
+	}
+	var delResp2 struct {
+		Cleared int `json:"cleared"`
+	}
+	if err := json.Unmarshal(recDel2.Body.Bytes(), &delResp2); err != nil || delResp2.Cleared != 0 {
+		t.Fatalf("expected second DELETE cleared=0, got %+v err=%v", delResp2, err)
 	}
 }

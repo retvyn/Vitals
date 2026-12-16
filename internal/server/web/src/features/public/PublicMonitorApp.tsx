@@ -22,17 +22,20 @@ import { useMonitorSocket } from "@/lib/ws";
 import { FleetToolbar } from "./FleetToolbar";
 import { NodeCardGrid } from "./NodeCardGrid";
 import {
+  appendFleetThroughputRate,
   appendFleetThroughputRing,
   buildGroupTabs,
   computeFleetMetrics,
   DEFAULT_GROUP,
   filterNodesByGroupSelection,
   filterPublicNodesBySearch,
+  fleetSummaryToMetrics,
   readPublicUrlState,
   readStoredViewMode,
   REGION_GROUP,
   resolvePublicNodeStatus,
   seedFleetThroughputSamples,
+  seedFleetThroughputSamplesFromRate,
   sortPublicNodesDefault,
   splitGroupSelection,
   UNCONFIGURED_CHILD,
@@ -80,7 +83,11 @@ export function PublicMonitorApp() {
 
   const handleSocketSnapshot = (next: Snapshot) => {
     const nextNodes = next.nodes ?? [];
-    if (nextNodes.length === 0) return;
+    const summary = next.fleet_summary;
+    if (nextNodes.length === 0 && (!summary || summary.total <= 0)) {
+      setFleetRing((prev) => (prev.samples.length === 0 ? prev : { samples: [] }));
+      return;
+    }
     const now = Math.max(Math.floor(Date.now() / 1000), Number(next.generated_at || 0));
     const rawGroup = urlState.group || DEFAULT_GROUP;
     const { parentGroup } = splitGroupSelection(rawGroup);
@@ -90,6 +97,19 @@ export function PublicMonitorApp() {
         (tab) => tab.id === REGION_GROUP
       );
       if (!hasRegions) groupKey = DEFAULT_GROUP;
+    }
+    if (groupKey === DEFAULT_GROUP || groupKey === REGION_GROUP) {
+      if (summary) {
+        const totalRate =
+          Math.max(0, Number(summary.tx_bytes_per_sec || 0)) +
+          Math.max(0, Number(summary.rx_bytes_per_sec || 0));
+        setFleetRing((prev) =>
+          appendFleetThroughputRate(prev, totalRate, summary.total, now, groupKey, 2)
+        );
+        return;
+      }
+      setFleetRing((prev) => appendFleetThroughputRing(prev, nextNodes, now, groupKey, 2));
+      return;
     }
     const scopedNodes = filterNodesByGroupSelection(nextNodes, groupKey);
     setFleetRing((prev) => appendFleetThroughputRing(prev, scopedNodes, now, groupKey, 2));
@@ -246,18 +266,43 @@ export function PublicMonitorApp() {
     [nodes, effectiveGroup]
   );
 
-  const fleetThroughputHistory = useMemo(
-    () =>
-      fleetRing.groupKey === effectiveGroup && fleetRing.samples.length > 0
-        ? fleetRing.samples
-        : seedFleetThroughputSamples(groupFilteredNodes, effectiveNowSec),
-    [fleetRing, effectiveGroup, groupFilteredNodes, effectiveNowSec]
-  );
+  const isGlobalHeroScope = effectiveGroup === DEFAULT_GROUP || effectiveGroup === REGION_GROUP;
+  const fleetSummary = snapshot?.fleet_summary;
 
-  const kpiMetrics = useMemo(
+  const fleetThroughputHistory = useMemo(() => {
+    if (fleetRing.groupKey === effectiveGroup && fleetRing.samples.length > 0) {
+      return fleetRing.samples;
+    }
+    if (isGlobalHeroScope && fleetSummary) {
+      const totalRate =
+        Math.max(0, Number(fleetSummary.tx_bytes_per_sec || 0)) +
+        Math.max(0, Number(fleetSummary.rx_bytes_per_sec || 0));
+      return seedFleetThroughputSamplesFromRate(totalRate, fleetSummary.total);
+    }
+    const seedNodes = isGlobalHeroScope ? nodes : groupFilteredNodes;
+    return seedFleetThroughputSamples(seedNodes, effectiveNowSec);
+  }, [
+    fleetRing,
+    effectiveGroup,
+    isGlobalHeroScope,
+    fleetSummary,
+    nodes,
+    groupFilteredNodes,
+    effectiveNowSec,
+  ]);
+
+  const groupMetrics = useMemo(
     () => computeFleetMetrics(groupFilteredNodes, effectiveNowSec),
     [groupFilteredNodes, effectiveNowSec]
   );
+
+  const heroMetrics = useMemo(() => {
+    if (!isGlobalHeroScope) return groupMetrics;
+    if (fleetSummary) {
+      return fleetSummaryToMetrics(fleetSummary, nodes, effectiveNowSec);
+    }
+    return computeFleetMetrics(nodes, effectiveNowSec);
+  }, [isGlobalHeroScope, groupMetrics, fleetSummary, nodes, effectiveNowSec]);
 
   const statusFilteredNodes = useMemo(() => {
     if (urlState.status === "all") return groupFilteredNodes;
@@ -333,7 +378,7 @@ export function PublicMonitorApp() {
       />
 
       <PublicHeroCanvas
-        metrics={kpiMetrics}
+        metrics={heroMetrics}
         globeNodes={heroGlobeNodes}
         nowSec={effectiveNowSec}
         selectedNodeId={urlState.node || null}
@@ -350,7 +395,7 @@ export function PublicMonitorApp() {
           onSelectGroup={handleSelectGroup}
           statusFilter={urlState.status}
           onStatusFilterChange={handleStatusFilterChange}
-          offlineCount={kpiMetrics.offline}
+          offlineCount={groupMetrics.offline}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           searchInputRef={searchInputRef}

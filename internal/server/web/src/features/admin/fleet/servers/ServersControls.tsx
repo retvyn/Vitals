@@ -187,7 +187,9 @@ export function ServersToolbar({
         <Input
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder={isEn ? "Search alias, ID, IP, OS…" : "搜索别名、ID、IP、系统…"}
+          placeholder={
+            isEn ? "Search alias, hostname, ID, IP, OS…" : "搜索别名、主机名、ID、IP、系统…"
+          }
           className="h-8 pl-8 text-[13px]"
         />
       </div>

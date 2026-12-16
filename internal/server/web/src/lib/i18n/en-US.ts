@@ -95,7 +95,6 @@ export const enUS: I18nDictionary = {
   "public.card.noMatch": "No nodes match the current filters",
   "public.card.clearFilters": "Clear filters",
   "public.drawer.systemInfo": "System Information",
-  "public.drawer.hostname": "Hostname",
   "public.drawer.os": "OS",
   "public.drawer.arch": "Architecture",
   "public.drawer.virtualization": "Virtualization",
@@ -151,7 +150,7 @@ export const enUS: I18nDictionary = {
   "admin.dashboard.kpi.throughput": "Aggregate Throughput",
   "admin.dashboard.systemRuntime": "Controller Runtime",
   "admin.dashboard.quickActions": "Quick Actions",
-  "admin.dashboard.topNodes": "High-Load Nodes",
+  "admin.dashboard.topNodes": "Node Preview",
   "admin.dashboard.alertsFiring": "{firing} firing · {nodes} nodes impacted",
 
   // Admin Servers
@@ -169,6 +168,7 @@ export const enUS: I18nDictionary = {
   "admin.servers.checkUpdate": "Check Update",
   "admin.servers.triggerUpdate": "Remote Update",
   "admin.servers.alias": "Display Alias",
+  "admin.servers.hostname": "Hostname",
   "admin.servers.region": "Region Code (ISO-2)",
   "admin.servers.groups": "Groups & Tags",
   "admin.servers.visibility": "Public Visibility",
@@ -284,5 +284,6 @@ export const enUS: I18nDictionary = {
     "Inspect the controller in-memory ring buffer with level and keyword filters",
   "admin.logs.level": "Level",
   "admin.logs.searchPlaceholder": "Filter by source or message…",
+  "admin.logs.clear": "Clear",
   "admin.logs.empty": "No log entries match the current filters",
 };

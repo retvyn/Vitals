@@ -11,7 +11,7 @@ import {
   nodeDiskTotals,
   resolveNodeSelections,
 } from "@/lib/format";
-import type { Locale, NodeView } from "@/lib/types";
+import type { Locale, NodeView, PublicFleetSummary } from "@/lib/types";
 import { sortPublicNodesWithStatus } from "./public-groups";
 import { resolveNodeRegionStamp, resolvePublicNodeStatus } from "./public-telemetry";
 
@@ -171,6 +171,40 @@ export function computeFleetMetrics(nodes: NodeView[], nowSec: number): FleetMet
     diskUsedBytes,
     diskTotalBytes,
     diskPercent,
+  };
+}
+
+export function fleetSummaryToMetrics(
+  summary: PublicFleetSummary,
+  fallbackNodes: NodeView[],
+  nowSec: number
+): FleetMetrics {
+  const fallback = computeFleetMetrics(fallbackNodes, nowSec);
+  const clampPct = (v: number | null | undefined): number | null => {
+    if (v === null || v === undefined) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : null;
+  };
+  return {
+    total: Math.max(0, Math.round(Number(summary.total || 0))),
+    online: Math.max(0, Math.round(Number(summary.online || 0))),
+    offline: Math.max(0, Math.round(Number(summary.offline || 0))),
+    regionCount: Math.max(
+      Math.max(0, Math.round(Number(summary.region_count || 0))),
+      fallback.regionCount
+    ),
+    txRate: Math.max(0, Number(summary.tx_bytes_per_sec || 0)),
+    rxRate: Math.max(0, Number(summary.rx_bytes_per_sec || 0)),
+    totalSent: Math.max(0, Number(summary.bytes_sent || 0)),
+    totalRecv: Math.max(0, Number(summary.bytes_recv || 0)),
+    totalCores: Math.max(0, Math.round(Number(summary.total_cores || 0))),
+    avgCpuPercent: clampPct(summary.avg_cpu_percent),
+    memUsedBytes: Math.max(0, Number(summary.mem_used_bytes || 0)),
+    memTotalBytes: Math.max(0, Number(summary.mem_total_bytes || 0)),
+    memPercent: clampPct(summary.mem_percent),
+    diskUsedBytes: Math.max(0, Number(summary.disk_used_bytes || 0)),
+    diskTotalBytes: Math.max(0, Number(summary.disk_total_bytes || 0)),
+    diskPercent: clampPct(summary.disk_percent),
   };
 }
 

@@ -609,7 +609,7 @@ func BenchmarkHubBroadcast100Clients(b *testing.B) {
 		for i := 0; i < b.N; i++ {
 			b.StopTimer()
 			fresh := scAcquireSnapBuf(len(patchBuf.patch), true)
-			fresh.hdrBuf, fresh.hdrLen = patchBuf.hdrBuf, patchBuf.hdrLen
+			fresh.hdr = append(fresh.hdr[:0], patchBuf.hdr...)
 			fresh.base = patchBuf.base.retain()
 			fresh.baseOff, fresh.patchOff, fresh.patchEnd = patchBuf.baseOff, patchBuf.patchOff, patchBuf.patchEnd
 			fresh.patch = append(fresh.patch[:0], patchBuf.patch...)

@@ -77,8 +77,10 @@ export function NodeIdentityTab({
   const isEn = locale === "en-US";
   const [groupOpen, setGroupOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const [copiedHostname, setCopiedHostname] = useState(false);
 
   const nodeId = resolveNodeId(node);
+  const hostname = node.status !== "waiting_registration" ? node.stats.hostname?.trim() || "" : "";
   const resolvedRegion = normalizeRegionInput(form.region);
   const regionStamp = formatRegionStamp(resolvedRegion, node);
   const regionName = resolvedRegion ? formatRegionName(resolvedRegion, locale) : "";
@@ -104,21 +106,64 @@ export function NodeIdentityTab({
     }
   };
 
+  const handleCopyHostname = async () => {
+    if (!hostname) return;
+    try {
+      await copyTextToClipboard(hostname);
+      setCopiedHostname(true);
+      toast.success(isEn ? "Hostname copied" : "主机名已复制");
+      window.setTimeout(() => setCopiedHostname(false), 1600);
+    } catch {
+      toast.error(isEn ? "Failed to copy hostname" : "复制失败");
+    }
+  };
+
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-2 rounded-[6px] bg-card px-3.5 py-2.5 shadow-[var(--geist-shadow-subtle)]">
-        <div className="min-w-0 space-y-0.5">
-          <div className="geist-eyebrow text-muted-foreground">NODE IDENTIFIER</div>
-          <div className="truncate font-mono text-xs text-foreground">{nodeId}</div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="flex items-center justify-between gap-2 rounded-[6px] bg-card px-3.5 py-2.5 shadow-[var(--geist-shadow-subtle)]">
+          <div className="min-w-0 space-y-0.5">
+            <div className="geist-eyebrow text-muted-foreground">NODE IDENTIFIER</div>
+            <div className="truncate font-mono text-xs text-foreground" title={nodeId}>
+              {nodeId}
+            </div>
+          </div>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={() => void handleCopyId()}>
+            {copiedId ? (
+              <Check className="size-3.5 text-[var(--ink-terminal)]" />
+            ) : (
+              <Copy className="size-3.5" />
+            )}
+            <span className="sr-only">{t("common.copy")}</span>
+          </Button>
         </div>
-        <Button type="button" variant="ghost" size="icon-sm" onClick={() => void handleCopyId()}>
-          {copiedId ? (
-            <Check className="size-3.5 text-[var(--ink-terminal)]" />
-          ) : (
-            <Copy className="size-3.5" />
-          )}
-          <span className="sr-only">{t("common.copy")}</span>
-        </Button>
+
+        <div className="flex items-center justify-between gap-2 rounded-[6px] bg-card px-3.5 py-2.5 shadow-[var(--geist-shadow-subtle)]">
+          <div className="min-w-0 space-y-0.5">
+            <div className="geist-eyebrow text-muted-foreground">{t("admin.servers.hostname")}</div>
+            <div
+              className="truncate font-mono text-xs text-foreground"
+              title={hostname || undefined}
+            >
+              {hostname || "—"}
+            </div>
+          </div>
+          {hostname ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => void handleCopyHostname()}
+            >
+              {copiedHostname ? (
+                <Check className="size-3.5 text-[var(--ink-terminal)]" />
+              ) : (
+                <Copy className="size-3.5" />
+              )}
+              <span className="sr-only">{t("common.copy")}</span>
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

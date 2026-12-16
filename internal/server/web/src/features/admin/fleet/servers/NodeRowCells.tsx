@@ -74,11 +74,13 @@ export function NodeStatusCell({ node, isEn }: { node: NodeView; t?: TranslateFn
 export function NodeIdentityCell({ node, isEn }: { node: NodeView; isEn: boolean }) {
   const id = resolveNodeId(node);
   const name = resolveNodeName(node);
+  const hostname = node.status !== "waiting_registration" ? node.stats.hostname?.trim() || "" : "";
   const ipv4 = node.stats.public_ipv4?.trim() || "";
   const ipv6 = node.stats.public_ipv6?.trim() || "";
+  const hostLabel = isEn ? "Hostname" : "主机名";
 
   return (
-    <div className="mx-auto w-[162px] max-w-[162px] space-y-0.5 overflow-hidden text-left">
+    <div className="mx-auto w-[180px] max-w-[180px] space-y-0.5 overflow-hidden text-left">
       <div className="flex items-center gap-1">
         <span
           className="truncate text-[13px] font-[450] tracking-[-0.01em] text-foreground"
@@ -87,6 +89,22 @@ export function NodeIdentityCell({ node, isEn }: { node: NodeView; isEn: boolean
           {name}
         </span>
       </div>
+      {hostname ? (
+        <div className="flex items-center overflow-hidden font-mono text-[10px] tracking-[0.01em] text-muted-foreground">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              copyInlineValue(hostname, hostLabel, isEn);
+            }}
+            className="group/host inline-flex max-w-full min-w-0 items-center gap-0.5 rounded-[2px] hover:text-foreground"
+            title={`${hostLabel}: ${hostname}`}
+          >
+            <span className="truncate">{hostname}</span>
+            <Copy className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover/host:opacity-100 group-focus-visible/host:opacity-100" />
+          </button>
+        </div>
+      ) : null}
       <div className="flex items-center gap-1.5 overflow-hidden font-mono text-[10px] tracking-[0.02em] text-muted-foreground">
         <button
           type="button"

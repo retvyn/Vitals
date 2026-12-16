@@ -44,22 +44,31 @@ function computeOnlineThroughputRate(nodes: NodeView[], nowSec: number): number 
   return totalRate;
 }
 
-export function seedFleetThroughputSamples(nodes: NodeView[], nowSec: number): number[] {
-  if (nodes.length === 0) return [];
-  const totalRate = computeOnlineThroughputRate(nodes, nowSec);
-  return totalRate > 0
-    ? seedBaselineWaveform(totalRate, Math.max(1, nodes.length) * 17, 14)
+export function seedFleetThroughputSamplesFromRate(totalRate: number, nodeCount: number): number[] {
+  if (nodeCount <= 0) return [];
+  const safeRate = Number.isFinite(totalRate) && totalRate > 0 ? totalRate : 0;
+  return safeRate > 0
+    ? seedBaselineWaveform(safeRate, Math.max(1, nodeCount) * 17, 14)
     : [0, 0, 0, 0];
 }
 
-export function appendFleetThroughputRing(
+export function seedFleetThroughputSamples(nodes: NodeView[], nowSec: number): number[] {
+  if (nodes.length === 0) return [];
+  return seedFleetThroughputSamplesFromRate(
+    computeOnlineThroughputRate(nodes, nowSec),
+    nodes.length
+  );
+}
+
+export function appendFleetThroughputRate(
   prev: FleetThroughputRing,
-  fleetNodes: NodeView[],
+  totalRate: number,
+  nodeCount: number,
   nowSec: number,
   groupKey: string,
   minIntervalSec = 2
 ): FleetThroughputRing {
-  if (fleetNodes.length === 0) {
+  if (nodeCount <= 0) {
     return prev.groupKey === groupKey ? prev : { samples: [], groupKey, lastSampleAt: nowSec };
   }
   const groupChanged = prev.groupKey !== groupKey;
@@ -73,16 +82,13 @@ export function appendFleetThroughputRing(
     return prev;
   }
 
-  const totalRate = computeOnlineThroughputRate(fleetNodes, nowSec);
+  const safeRate = Number.isFinite(totalRate) && totalRate > 0 ? totalRate : 0;
   const prevSamples = groupChanged ? [] : prev.samples;
   let nextSamples: number[];
   if (prevSamples.length === 0) {
-    nextSamples =
-      totalRate > 0
-        ? seedBaselineWaveform(totalRate, Math.max(1, fleetNodes.length) * 17, 14)
-        : [0, 0, 0, 0];
+    nextSamples = seedFleetThroughputSamplesFromRate(safeRate, nodeCount);
   } else {
-    const appended = [...prevSamples, totalRate];
+    const appended = [...prevSamples, safeRate];
     nextSamples =
       appended.length > FLEET_RING_CAPACITY
         ? appended.slice(appended.length - FLEET_RING_CAPACITY)
@@ -94,4 +100,21 @@ export function appendFleetThroughputRing(
     groupKey,
     lastSampleAt: nowSec,
   };
+}
+
+export function appendFleetThroughputRing(
+  prev: FleetThroughputRing,
+  fleetNodes: NodeView[],
+  nowSec: number,
+  groupKey: string,
+  minIntervalSec = 2
+): FleetThroughputRing {
+  return appendFleetThroughputRate(
+    prev,
+    computeOnlineThroughputRate(fleetNodes, nowSec),
+    fleetNodes.length,
+    nowSec,
+    groupKey,
+    minIntervalSec
+  );
 }

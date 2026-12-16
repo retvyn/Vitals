@@ -369,13 +369,32 @@ type PublicSettings struct {
 	ShowConsoleButton   bool   `json:"show_console_button,omitempty"`
 	ConsolePath         string `json:"console_path,omitempty"`
 }
+type PublicFleetSummary struct {
+	Total          int      `json:"total"`
+	Online         int      `json:"online"`
+	Offline        int      `json:"offline"`
+	RegionCount    int      `json:"region_count"`
+	TxBytesPerSec  float64  `json:"tx_bytes_per_sec"`
+	RxBytesPerSec  float64  `json:"rx_bytes_per_sec"`
+	BytesSent      uint64   `json:"bytes_sent"`
+	BytesRecv      uint64   `json:"bytes_recv"`
+	TotalCores     int      `json:"total_cores"`
+	AvgCPUPercent  *float64 `json:"avg_cpu_percent,omitempty"`
+	MemUsedBytes   uint64   `json:"mem_used_bytes"`
+	MemTotalBytes  uint64   `json:"mem_total_bytes"`
+	MemPercent     *float64 `json:"mem_percent,omitempty"`
+	DiskUsedBytes  uint64   `json:"disk_used_bytes"`
+	DiskTotalBytes uint64   `json:"disk_total_bytes"`
+	DiskPercent    *float64 `json:"disk_percent,omitempty"`
+}
 type Snapshot struct {
-	Type        string         `json:"type"`
-	GeneratedAt int64          `json:"generated_at"`
-	Nodes       []NodeView     `json:"nodes"`
-	Groups      []string       `json:"groups,omitempty"`
-	GroupTree   []GroupNode    `json:"group_tree,omitempty"`
-	Settings    PublicSettings `json:"settings,omitempty"`
+	Type         string              `json:"type"`
+	GeneratedAt  int64               `json:"generated_at"`
+	Nodes        []NodeView          `json:"nodes"`
+	FleetSummary *PublicFleetSummary `json:"fleet_summary,omitempty"`
+	Groups       []string            `json:"groups,omitempty"`
+	GroupTree    []GroupNode         `json:"group_tree,omitempty"`
+	Settings     PublicSettings      `json:"settings,omitempty"`
 }
 type PublicNodeHistoryResponse struct {
 	NodeID   string                       `json:"node_id"`
@@ -511,12 +530,28 @@ type scFleetFP struct {
 	nodesXOR, nodesAdd           uint64
 	profXOR, profAdd, settingsFP uint64
 }
+type scNodeSummary struct {
+	online               bool
+	region               string
+	txRate, rxRate       float64
+	bytesSent, bytesRecv uint64
+	cores                int
+	cpuPct               float64
+	hasCPU               bool
+	memUsed, memTotal    uint64
+	memPct               float64
+	hasMemPct            bool
+	diskUsed, diskTotal  uint64
+	diskPct              float64
+	hasDisk              bool
+}
 type scNodeCacheEntry struct {
 	nodeID, group, alias                                                  string
 	hasNode, publicVisible                                                bool
 	nodeHash, profileHash, profileMetaHash, scopeHash, groupHash, seenGen uint64
 	tags, groups, scopedTestIDs                                           []string
 	sortKey                                                               scNaturalKey
+	summary                                                               scNodeSummary
 	raw                                                                   [2][]byte
 	rawHash, posMix                                                       [2]uint64
 	off, nlen                                                             [2]int
@@ -528,11 +563,10 @@ type scNodeScan struct {
 }
 type scSharedBuf struct {
 	refs                        atomic.Int32
-	data, patch                 []byte
+	data, patch, hdr            []byte
 	base                        *scSharedBuf
 	baseOff, patchOff, patchEnd int
 	hdrBuf                      [64]byte
-	hdrLen                      int
 	gzipOnce                    sync.Once
 	gzipData                    []byte
 	gzipLenHdr                  []string
@@ -541,10 +575,11 @@ type scSharedBuf struct {
 }
 type scSnapshotCache struct {
 	mu                                                      sync.Mutex
-	valid, allNodesHaveProfile, treeMode                    bool
+	valid, allNodesHaveProfile, treeMode, pubSummaryPatched bool
 	fleetFP                                                 scFleetFP
 	settingsFP, groupHash, scopeHash, settingsSuffixHash, g uint64
-	settingsSuffix                                          []byte
+	settingsSuffix, pubFleetSummaryJSON                     []byte
+	pubFleetSummaryHash                                     uint64
 	groupNames, tagKeys                                     map[string]struct{}
 	nodes                                                   map[string]*scNodeCacheEntry
 	sorted                                                  []*scNodeCacheEntry
@@ -1418,7 +1453,7 @@ func scPublicNodeView(v NodeView, shallow bool) NodeView {
 	} else {
 		v.TrafficLimitBytes, v.TrafficLimitType, v.TrafficResetDay, v.TrafficUsedBytes, v.TrafficCycleStart = 0, "", 0, 0, 0
 	}
-	v.Stats.PublicIPv4, v.Stats.PublicIPv6, v.Stats.DeployMode, v.Stats.AgentVersion = "", "", "", ""
+	v.Stats.Hostname, v.Stats.PublicIPv4, v.Stats.PublicIPv6, v.Stats.DeployMode, v.Stats.AgentVersion = "", "", "", "", ""
 	v.Stats.AgentUpdateDisabled, v.Stats.AgentUpdateInsecure, v.Stats.AgentRemoteUpdate = false, false, false
 	v.DiskType, v.Stats.DiskType = publicDiskTypeLabel(v.DiskType), publicDiskTypeLabel(v.Stats.DiskType)
 
@@ -6420,6 +6455,11 @@ func (b *scSharedBuf) release() {
 	if isPatch {
 		b.base.release()
 		b.base, b.patch = nil, b.patch[:0]
+		if cap(b.hdr) > 4096 {
+			b.hdr = nil
+		} else {
+			b.hdr = b.hdr[:0]
+		}
 	} else if cap(b.data) > 16<<20 {
 		return
 	} else {
@@ -6435,7 +6475,7 @@ func (b *scSharedBuf) byteLen() int {
 	if b.base == nil {
 		return len(b.data)
 	}
-	return b.hdrLen + (b.patchOff - b.baseOff) + len(b.patch) + (len(b.base.data) - b.patchEnd)
+	return len(b.hdr) + (b.patchOff - b.baseOff) + len(b.patch) + (len(b.base.data) - b.patchEnd)
 }
 func (b *scSharedBuf) gzipBytes() ([]byte, []string) {
 	if b == nil {
@@ -6514,7 +6554,7 @@ func (b *scSharedBuf) writeTo(w io.Writer) error {
 	if b.base == nil {
 		return scSecond(w.Write(b.data))
 	}
-	for _, p := range [4][]byte{b.hdrBuf[:b.hdrLen], b.base.data[b.baseOff:b.patchOff], b.patch, b.base.data[b.patchEnd:]} {
+	for _, p := range [4][]byte{b.hdr, b.base.data[b.baseOff:b.patchOff], b.patch, b.base.data[b.patchEnd:]} {
 		if len(p) > 0 {
 			if _, err := w.Write(p); err != nil {
 				return err
@@ -6899,19 +6939,184 @@ func scHashSettings(h *maphash.Hash, st *Settings) (sfp, sh, gh uint64) {
 	_ = h.WriteByte(scIf(st.RegionGroupDisabled, byte(1), 0) | scIf(st.ShowConsoleButton, byte(2), 0))
 	return h.Sum64(), sh, gh
 }
+func scFiniteNonNeg(x float64) float64 {
+	if math.IsNaN(x) || math.IsInf(x, 0) || x <= 0 {
+		return 0
+	}
+	return x
+}
+func scAddFiniteNonNeg(a, b float64) float64 {
+	sum := a + b
+	if math.IsNaN(sum) || math.IsInf(sum, 0) {
+		return max(a, b)
+	}
+	if sum <= 0 {
+		return 0
+	}
+	return sum
+}
+func scClampPercent(x float64) (float64, bool) {
+	if math.IsNaN(x) || math.IsInf(x, 0) {
+		return 0, false
+	}
+	if x <= 0 {
+		return 0, true
+	}
+	if x >= 100 {
+		return 100, true
+	}
+	return x, true
+}
+func scNormalizeISORegion(region string) string {
+	r := strings.ToUpper(strings.TrimSpace(region))
+	if len(r) == 2 && r[0] >= 'A' && r[0] <= 'Z' && r[1] >= 'A' && r[1] <= 'Z' {
+		return r
+	}
+	return ""
+}
+func scBuildNodeSummary(v *NodeView) scNodeSummary {
+	s := scNodeSummary{
+		online:    v.Status == nodeStatusOnline,
+		region:    scNormalizeISORegion(v.Region),
+		bytesSent: v.Stats.Network.BytesSent,
+		bytesRecv: v.Stats.Network.BytesRecv,
+	}
+	if !s.online {
+		return s
+	}
+	s.txRate = scFiniteNonNeg(v.Stats.Network.TxBytesPerSec)
+	s.rxRate = scFiniteNonNeg(v.Stats.Network.RxBytesPerSec)
+	if v.Stats.CPU.Cores > 0 {
+		s.cores = v.Stats.CPU.Cores
+	}
+	s.cpuPct, s.hasCPU = scClampPercent(v.Stats.CPU.UsagePercent)
+	if v.Stats.Memory.Total > 0 {
+		s.memTotal = v.Stats.Memory.Total
+		s.memUsed = min(v.Stats.Memory.Used, v.Stats.Memory.Total)
+	}
+	s.memPct, s.hasMemPct = scClampPercent(v.Stats.Memory.UsedPercent)
+	if du, dt, dp, ok := nodeDiskUsage(v.Stats.Disk); ok && dt > 0 {
+		s.diskTotal = dt
+		s.diskUsed = min(du, dt)
+		s.diskPct, s.hasDisk = scClampPercent(dp)
+	}
+	return s
+}
+func scAggregateFleetSummary(entries []*scNodeCacheEntry) PublicFleetSummary {
+	var out PublicFleetSummary
+	var regions map[string]struct{}
+	var cpuSum, memPctSum, diskPctSum float64
+	var cpuCount, memPctCount, diskPctCount int
+	for _, e := range entries {
+		if !e.hasNode {
+			continue
+		}
+		ns := e.summary
+		out.Total++
+		if ns.region != "" {
+			if regions == nil {
+				regions = make(map[string]struct{}, 8)
+			}
+			regions[ns.region] = struct{}{}
+		}
+		out.BytesSent = addUint64Saturating(out.BytesSent, ns.bytesSent)
+		out.BytesRecv = addUint64Saturating(out.BytesRecv, ns.bytesRecv)
+		if ns.online {
+			out.Online++
+			out.TxBytesPerSec = scAddFiniteNonNeg(out.TxBytesPerSec, ns.txRate)
+			out.RxBytesPerSec = scAddFiniteNonNeg(out.RxBytesPerSec, ns.rxRate)
+			out.TotalCores += ns.cores
+			if ns.hasCPU {
+				cpuSum += ns.cpuPct
+				cpuCount++
+			}
+			if ns.memTotal > 0 {
+				out.MemTotalBytes = addUint64Saturating(out.MemTotalBytes, ns.memTotal)
+				out.MemUsedBytes = addUint64Saturating(out.MemUsedBytes, ns.memUsed)
+			}
+			if ns.hasMemPct {
+				memPctSum += ns.memPct
+				memPctCount++
+			}
+			if ns.diskTotal > 0 {
+				out.DiskTotalBytes = addUint64Saturating(out.DiskTotalBytes, ns.diskTotal)
+				out.DiskUsedBytes = addUint64Saturating(out.DiskUsedBytes, ns.diskUsed)
+				if ns.hasDisk {
+					diskPctSum += ns.diskPct
+					diskPctCount++
+				}
+			}
+		} else {
+			out.Offline++
+		}
+	}
+	out.RegionCount = len(regions)
+	if cpuCount > 0 {
+		if v, ok := scClampPercent(cpuSum / float64(cpuCount)); ok {
+			out.AvgCPUPercent = &v
+		}
+	}
+	if out.MemTotalBytes > 0 {
+		if v, ok := scClampPercent(float64(out.MemUsedBytes) / float64(out.MemTotalBytes) * 100); ok {
+			out.MemPercent = &v
+		}
+	} else if memPctCount > 0 {
+		if v, ok := scClampPercent(memPctSum / float64(memPctCount)); ok {
+			out.MemPercent = &v
+		}
+	}
+	if out.DiskTotalBytes > 0 {
+		if v, ok := scClampPercent(float64(out.DiskUsedBytes) / float64(out.DiskTotalBytes) * 100); ok {
+			out.DiskPercent = &v
+		}
+	} else if diskPctCount > 0 {
+		if v, ok := scClampPercent(diskPctSum / float64(diskPctCount)); ok {
+			out.DiskPercent = &v
+		}
+	}
+	return out
+}
+func (c *scSnapshotCache) updatePublicFleetSummaryLocked() (oldHash, newHash uint64) {
+	oldHash = c.pubFleetSummaryHash
+	summary := scAggregateFleetSummary(c.sorted)
+	scWhen(c.marshalEnc == nil, func() { c.marshalEnc = json.NewEncoder(&c.marshalBuf) })
+	c.marshalBuf.Reset()
+	_ = c.marshalEnc.Encode(&summary)
+	raw := bytes.TrimSuffix(c.marshalBuf.Bytes(), []byte{'\n'})
+	const key = `,"fleet_summary":`
+	c.pubFleetSummaryJSON = append(append(c.pubFleetSummaryJSON[:0], key...), raw...)
+	c.pubFleetSummaryHash = maphash.Bytes(scMapHashSeed, c.pubFleetSummaryJSON)
+	return oldHash, c.pubFleetSummaryHash
+}
 func (c *scSnapshotCache) assemblePayloadLocked(nowUnix int64, admin bool) *scSharedBuf {
 	const prefix, mid = `{"type":"snapshot","generated_at":`, `,"nodes":[`
 	v := scIf(admin, 1, 0)
-	if e, base := c.basePatched[v], c.basePayload[v]; e != nil && base != nil && (admin || e.publicVisible) && e.nlen[v] > 0 {
-		if o, end, frag := e.off[v], e.off[v]+e.nlen[v], e.raw[v]; o >= c.nodesOff[v] && end <= len(base.data) {
-			b := scAcquireSnapBuf(len(frag), true)
-			b.hdrLen = len(append(strconv.AppendInt(append(b.hdrBuf[:0], prefix...), nowUnix, 10), mid...))
-			b.base, b.baseOff, b.patchOff, b.patchEnd, b.patch = base.retain(), c.nodesOff[v], o, end, append(b.patch[:0], frag...)
+	summary := scIf(admin, []byte(nil), c.pubFleetSummaryJSON)
+	buildHdr := func(b *scSharedBuf) {
+		h := b.hdr[:0]
+		if cap(h) == 0 {
+			h = b.hdrBuf[:0]
+		}
+		h = append(append(strconv.AppendInt(append(h, prefix...), nowUnix, 10), summary...), mid...)
+		b.hdr = h
+	}
+	if base := c.basePayload[v]; base != nil {
+		if e := c.basePatched[v]; e != nil && (admin || e.publicVisible) && e.nlen[v] > 0 {
+			if o, end, frag := e.off[v], e.off[v]+e.nlen[v], e.raw[v]; o >= c.nodesOff[v] && end <= len(base.data) {
+				b := scAcquireSnapBuf(len(frag), true)
+				buildHdr(b)
+				b.base, b.baseOff, b.patchOff, b.patchEnd, b.patch = base.retain(), c.nodesOff[v], o, end, append(b.patch[:0], frag...)
+				return b
+			}
+		} else if !admin && c.pubSummaryPatched && c.nodesOff[0] > 0 && c.nodesOff[0] <= len(base.data) {
+			b := scAcquireSnapBuf(0, true)
+			buildHdr(b)
+			b.base, b.baseOff, b.patchOff, b.patchEnd, b.patch = base.retain(), c.nodesOff[0], c.nodesOff[0], c.nodesOff[0], b.patch[:0]
 			return b
 		}
 	}
-	shared := scAcquireSnapBuf(len(prefix)+20+len(mid)+c.nodesBytes[v]+1+len(c.settingsSuffix), false)
-	buf := append(strconv.AppendInt(append(shared.data, prefix...), nowUnix, 10), mid...)
+	shared := scAcquireSnapBuf(len(prefix)+20+len(summary)+len(mid)+c.nodesBytes[v]+1+len(c.settingsSuffix), false)
+	buf := append(append(strconv.AppendInt(append(shared.data, prefix...), nowUnix, 10), summary...), mid...)
 	c.nodesOff[v] = len(buf)
 	written := 0
 	for _, e := range c.sorted {
@@ -6927,6 +7132,9 @@ func (c *scSnapshotCache) assemblePayloadLocked(nowUnix int64, admin bool) *scSh
 	shared.data = append(append(buf, ']'), c.settingsSuffix...)
 	c.basePayload[v].release()
 	c.basePayload[v], c.basePatched[v] = shared.retain(), nil
+	if !admin {
+		c.pubSummaryPatched = false
+	}
 	return shared
 }
 func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFleetFP, scopeHash, groupHash uint64, wins *[32][2]int64) {
@@ -6949,7 +7157,7 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 		c.settingsSuffixHash, c.settingsFP = maphash.Bytes(scMapHashSeed, c.settingsSuffix), fp.settingsFP
 	}
 	c.scopeHash, c.g = scopeHash, c.g+1
-	gen, orderDirty, allProf, active, dirtyCnt, dirty, oldHash, oldLen := c.g, !c.valid, true, 0, 0, (*scNodeCacheEntry)(nil), [2]uint64{}, [2]int{}
+	gen, orderDirty, allProf, active, dirtyCnt, dirty, oldHash, oldLen, oldSummary := c.g, !c.valid, true, 0, 0, (*scNodeCacheEntry)(nil), [2]uint64{}, [2]int{}, scNodeSummary{}
 	profUnch := c.valid && c.fleetFP.profileCount == fp.profileCount && c.fleetFP.profXOR == fp.profXOR && c.fleetFP.profAdd == fp.profAdd
 	fastProf := profUnch && c.allNodesHaveProfile
 	commit := func(e *scNodeCacheEntry, id string, hasNode bool, nh, ph, pmh uint64, p *NodeProfile, v NodeView, pubVis, profReuse bool) {
@@ -6958,15 +7166,21 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 			c.nodes[id], orderDirty = e, true
 		} else {
 			if dirtyCnt == 0 {
-				oldHash, oldLen = e.rawHash, [2]int{len(e.raw[0]), len(e.raw[1])}
+				oldHash, oldLen, oldSummary = e.rawHash, [2]int{len(e.raw[0]), len(e.raw[1])}, e.summary
 			}
 			orderDirty = orderDirty || e.group != v.Group || e.alias != v.Alias || e.hasNode != hasNode || (hasNode && e.publicVisible != pubVis)
 		}
-		if pubVis {
+		if hasNode {
 			c.tmpPubView = scPublicNodeView(v, true)
-			e.raw[0] = c.marshalViewLocked(e.raw[0], &c.tmpPubView)
-			e.rawHash[0] = maphash.Bytes(scMapHashSeed, e.raw[0])
+			e.summary = scBuildNodeSummary(&c.tmpPubView)
+			if pubVis {
+				e.raw[0] = c.marshalViewLocked(e.raw[0], &c.tmpPubView)
+				e.rawHash[0] = maphash.Bytes(scMapHashSeed, e.raw[0])
+			} else {
+				e.raw[0], e.rawHash[0] = e.raw[0][:0], 0
+			}
 		} else {
+			e.summary = scNodeSummary{}
 			e.raw[0], e.rawHash[0] = e.raw[0][:0], 0
 		}
 		if p != nil {
@@ -7056,21 +7270,56 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 		orderDirty = true
 	})
 	if c.valid && !orderDirty && !settingsChanged && dirtyCnt == 1 {
+		oldSumHash, newSumHash := c.pubFleetSummaryHash, c.pubFleetSummaryHash
+		if dirty.summary != oldSummary {
+			oldSumHash, newSumHash = c.updatePublicFleetSummaryLocked()
+		}
+		sumChanged := newSumHash != oldSumHash
 		for v := range 2 {
-			if v == 0 && !dirty.publicVisible {
+			if v == 0 {
+				if !dirty.publicVisible {
+					if sumChanged {
+						c.contentHash[0] ^= oldSumHash ^ newSumHash
+						c.payload[0].release()
+						c.payload[0] = nil
+						if c.basePayload[0] != nil && c.basePatched[0] == nil {
+							c.pubSummaryPatched = true
+						}
+					}
+					continue
+				}
+				rawChanged := dirty.rawHash[0] != oldHash[0]
+				if newH := c.contentHash[0] ^ oldHash[0]*dirty.posMix[0] ^ dirty.rawHash[0]*dirty.posMix[0] ^ oldSumHash ^ newSumHash; newH != c.contentHash[0] {
+					c.contentHash[0] = newH
+					c.nodesBytes[0] += scIf(len(dirty.raw[0]) > 0, len(dirty.raw[0])+1, 0) - scIf(oldLen[0] > 0, oldLen[0]+1, 0)
+					c.payload[0].release()
+					c.payload[0] = nil
+					if c.basePayload[0] != nil {
+						if rawChanged {
+							if c.basePatched[0] == nil || c.basePatched[0] == dirty {
+								c.basePatched[0] = dirty
+							} else {
+								c.basePayload[0].release()
+								c.basePayload[0], c.basePatched[0], c.pubSummaryPatched = nil, nil, false
+							}
+						} else if c.basePatched[0] == nil {
+							c.pubSummaryPatched = true
+						}
+					}
+				}
 				continue
 			}
-			if newH := c.contentHash[v] ^ oldHash[v]*dirty.posMix[v] ^ dirty.rawHash[v]*dirty.posMix[v]; newH != c.contentHash[v] {
-				c.contentHash[v] = newH
-				c.nodesBytes[v] += scIf(len(dirty.raw[v]) > 0, len(dirty.raw[v])+1, 0) - scIf(oldLen[v] > 0, oldLen[v]+1, 0)
-				c.payload[v].release()
-				c.payload[v] = nil
-				if c.basePayload[v] != nil {
-					if c.basePatched[v] == nil || c.basePatched[v] == dirty {
-						c.basePatched[v] = dirty
+			if newH := c.contentHash[1] ^ oldHash[1]*dirty.posMix[1] ^ dirty.rawHash[1]*dirty.posMix[1]; newH != c.contentHash[1] {
+				c.contentHash[1] = newH
+				c.nodesBytes[1] += scIf(len(dirty.raw[1]) > 0, len(dirty.raw[1])+1, 0) - scIf(oldLen[1] > 0, oldLen[1]+1, 0)
+				c.payload[1].release()
+				c.payload[1] = nil
+				if c.basePayload[1] != nil {
+					if c.basePatched[1] == nil || c.basePatched[1] == dirty {
+						c.basePatched[1] = dirty
 					} else {
-						c.basePayload[v].release()
-						c.basePayload[v], c.basePatched[v] = nil, nil
+						c.basePayload[1].release()
+						c.basePayload[1], c.basePatched[1] = nil, nil
 					}
 				}
 			}
@@ -7088,8 +7337,9 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 			return cmp.Or(cmp.Compare(a.group, b.group), scNatCmp(a.sortKey, b.sortKey), cmp.Compare(a.alias, b.alias), cmp.Compare(a.nodeID, b.nodeID)) < 0
 		})
 	}
+	c.updatePublicFleetSummaryLocked()
 	var nBytes, idx [2]int
-	newHash := [2]uint64{c.settingsSuffixHash ^ 0x517cc1b727220a95, c.settingsSuffixHash}
+	newHash := [2]uint64{c.settingsSuffixHash ^ c.pubFleetSummaryHash ^ 0x517cc1b727220a95, c.settingsSuffixHash}
 	for _, e := range c.sorted {
 		for v := range 2 {
 			if len(e.raw[v]) > 0 && (v == 1 || e.publicVisible) {
@@ -7109,6 +7359,9 @@ func (s *Store) scRebuildCacheLocked(c *scSnapshotCache, now time.Time, fp scFle
 			c.payload[v].release()
 			c.basePayload[v].release()
 			c.payload[v], c.basePayload[v], c.basePatched[v] = nil, nil, nil
+			if v == 0 {
+				c.pubSummaryPatched = false
+			}
 		}
 	}
 	c.allNodesHaveProfile, c.fleetFP, c.valid = allProf, fp, true
@@ -7357,6 +7610,14 @@ func sanitizeLogSecrets(text string) string {
 func normalizeAdminLogLimit(n int) int { return scIf(n <= 0, defaultAdminLogLimit, min(n, 1000)) }
 func scAdminLogLevel(l string) string  { return cmp.Or(scAdminLogLevels[scLow(l)], adminLogLevelAll) }
 func (b *adminLogBuffer) Reset()       { scLock(&b.mu, func() { b.nextID, b.entries = 0, nil }) }
+func (b *adminLogBuffer) Clear() int {
+	var n int
+	scLock(&b.mu, func() {
+		n = len(b.entries)
+		b.entries = nil
+	})
+	return n
+}
 func (b *adminLogBuffer) AppendLine(source, raw string) {
 	line := strings.TrimSpace(raw)
 	if line == "" {
@@ -8380,10 +8641,17 @@ func newRouteMuxes(deps routeDeps) (publicMux *http.ServeMux, adminMux *http.Ser
 		}
 		return nil, scErr(http.StatusMethodNotAllowed, "method not allowed")
 	}))
-	regAdmin("/api/v1/admin/logs", scAPI(http.MethodGet, func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		n, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
-		limit := normalizeAdminLogLimit(scIf(err == nil, n, defaultAdminLogLimit))
-		return map[string]any{"entries": runtimeAdminLogs.Snapshot(scAdminLogLevel(r.URL.Query().Get("level")), limit), "levels": []string{adminLogLevelAll, "info", "warning", "error", "debug", "silent"}, "limit": limit}, nil
+	regAdmin("/api/v1/admin/logs", scAPI("", func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		switch r.Method {
+		case http.MethodGet:
+			n, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
+			limit := normalizeAdminLogLimit(scIf(err == nil, n, defaultAdminLogLimit))
+			return map[string]any{"entries": runtimeAdminLogs.Snapshot(scAdminLogLevel(r.URL.Query().Get("level")), limit), "levels": []string{adminLogLevelAll, "info", "warning", "error", "debug", "silent"}, "limit": limit}, nil
+		case http.MethodDelete:
+			return map[string]any{"status": "cleared", "cleared": runtimeAdminLogs.Clear()}, nil
+		default:
+			return nil, scErr(http.StatusMethodNotAllowed, "method not allowed")
+		}
 	}))
 	regAdmin("/api/v1/admin/settings", scAPI("", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		switch r.Method {

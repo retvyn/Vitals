@@ -1,4 +1,4 @@
-import { Cpu, HardDrive } from "lucide-react";
+import { HardDrive } from "lucide-react";
 import siliconDieSrc from "@/assets/art/silicon-die.svg";
 import { BraunTickMeter } from "@/components/shared/metric-bar";
 import {
@@ -336,14 +336,7 @@ export function NodeGpuTab({ node }: { node: NodeView }) {
   const gpus = node.stats.gpu || [];
 
   if (gpus.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-2 rounded-[6px] border border-dashed border-border bg-card py-12 text-center">
-        <Cpu className="size-4 text-muted-foreground" />
-        <p className="text-xs text-muted-foreground">
-          {locale === "en-US" ? "No GPU accelerators detected" : "该节点未检测到 GPU 设备"}
-        </p>
-      </div>
-    );
+    return null;
   }
 
   return (

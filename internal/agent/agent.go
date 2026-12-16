@@ -1271,7 +1271,10 @@ func shouldFallbackToHTTP(err error) bool {
 	if err == nil {
 		return false
 	} else if st, ok := status.FromError(err); ok {
-		return slices.Contains([]codes.Code{codes.Unavailable, codes.Unimplemented, codes.DeadlineExceeded}, st.Code()) || (st.Code() == codes.Internal && slices.ContainsFunc([]string{"transport", "content-type", "http status"}, func(s string) bool { return strings.Contains(strings.ToLower(st.Message()), s) }))
+		msg := strings.ToLower(st.Message())
+		return slices.Contains([]codes.Code{codes.Unavailable, codes.Unimplemented, codes.DeadlineExceeded}, st.Code()) ||
+			(slices.Contains([]codes.Code{codes.Internal, codes.Unknown}, st.Code()) && slices.ContainsFunc([]string{"transport", "content-type", "http status", "rst_stream", "http_1_1_required"}, func(s string) bool { return strings.Contains(msg, s) })) ||
+			slices.ContainsFunc([]string{"unexpected http status code", "received unexpected content-type", "missing http content-type"}, func(s string) bool { return strings.Contains(msg, s) })
 	}
 	msg := strings.ToLower(err.Error())
 	return slices.ContainsFunc([]string{"unexpected eof", "malformed http response", "http status code", "content-type", "connection refused", "no connection established", "error reading server preface"}, func(s string) bool { return strings.Contains(msg, s) })

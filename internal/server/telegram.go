@@ -20,15 +20,24 @@ import (
 )
 
 const (
-	telegramSendConcurrency = 4
-	telegramMessageLimit    = 4000
-	sfTelegramHelpText      = "已启用 Vitals 告警机器人\n可用命令：\n/all 查看所有服务器统计\n/server 查看服务器列表\n/status <服务器ID> 查看服务器状态\n/alarmson <服务器ID> 开启告警\n/alarmsoff <服务器ID> 关闭告警\n/ai <问题> AI 运维查询"
+	telegramSendConcurrency    = 4
+	telegramMessageLimit       = 4000
+	telegramPollTimeoutSec     = 10
+	telegramShortHTTPTimeout   = 15 * time.Second
+	telegramShortHeaderTimeout = 10 * time.Second
+	telegramPollHTTPTimeout    = 40 * time.Second
+	telegramPollHeaderTimeout  = 30 * time.Second
+	telegramTransientLogThresh = 3
+	telegramFailureLogCooldown = 5 * time.Minute
+	sfTelegramHelpText         = "已启用 Vitals 告警机器人\n可用命令：\n/all 查看所有服务器统计\n/server 查看服务器列表\n/status <服务器ID> 查看服务器状态\n/alarmson <服务器ID> 开启告警\n/alarmsoff <服务器ID> 关闭告警\n/ai <问题> AI 运维查询"
 )
 
 var (
 	telegramConfigWatchInterval = 250 * time.Millisecond
-	sfDefaultTelegramBotClient  = sync.OnceValue(func() *http.Client { return sfNewHTTPClient(12*time.Second, 0, false, false, nil) })
-	sfTelegramMenuCmds          = []map[string]string{
+	sfDefaultTelegramBotClient  = sync.OnceValue(func() *http.Client {
+		return sfNewHTTPClient(telegramShortHTTPTimeout, telegramShortHeaderTimeout, false, false, nil)
+	})
+	sfTelegramMenuCmds = []map[string]string{
 		{"command": "all", "description": "查看所有服务器统计"}, {"command": "server", "description": "查看服务器列表"},
 		{"command": "status", "description": "查看服务器状态 /status 服务器ID"}, {"command": "alarmson", "description": "开启告警 /alarmson 服务器ID"},
 		{"command": "alarmsoff", "description": "关闭告警 /alarmsoff 服务器ID"}, {"command": "ai", "description": "AI 运维 /ai 你的问题"},
@@ -146,6 +155,96 @@ func sfTelegramCfgChanged(store *Store, curKey string, curActive bool) bool {
 	nk, _, _, na := sfTelegramTargetKey(store.TelegramBotConfig())
 	return na != curActive || nk != curKey
 }
+func newTelegramBotHTTPClients(allowPrivate bool) (shortClient, pollClient *http.Client) {
+	return sfNewHTTPClient(telegramShortHTTPTimeout, telegramShortHeaderTimeout, allowPrivate, false, nil),
+		sfNewHTTPClient(telegramPollHTTPTimeout, telegramPollHeaderTimeout, allowPrivate, false, nil)
+}
+
+func isTransientTelegramPollError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr *telegramAPIError
+	if errors.As(err, &apiErr) {
+		return apiErr.statusCode == http.StatusBadGateway ||
+			apiErr.statusCode == http.StatusServiceUnavailable ||
+			apiErr.statusCode == http.StatusGatewayTimeout
+	}
+	msg := strings.ToLower(err.Error())
+	if slices.ContainsFunc([]string{
+		"x509:",
+		"certificate",
+		"callback private",
+		"callback host invalid",
+		"callback address invalid",
+		"telegram token",
+		"返回重定向",
+	}, func(s string) bool { return strings.Contains(msg, s) }) {
+		return false
+	}
+	return slices.ContainsFunc([]string{
+		"deadline exceeded",
+		"client.timeout",
+		"timeout",
+		"awaiting headers",
+		"eof",
+		"connection reset",
+		"broken pipe",
+		"server closed idle connection",
+		"connection refused",
+		"network is unreachable",
+		"no route to host",
+		"temporary failure",
+	}, func(s string) bool { return strings.Contains(msg, s) })
+}
+
+type telegramPollErrorTracker struct {
+	transientCount      int
+	lastNonTransientMsg string
+	lastLoggedAt        time.Time
+	loggedTransient     bool
+	loggedFailure       bool
+}
+
+func (t *telegramPollErrorTracker) reset() {
+	t.transientCount = 0
+	t.lastNonTransientMsg = ""
+	t.lastLoggedAt = time.Time{}
+	t.loggedTransient = false
+	t.loggedFailure = false
+}
+
+func (t *telegramPollErrorTracker) onFailure(err error, now time.Time) (shouldLog bool, logLine string, closeIdle bool) {
+	if err == nil {
+		return false, "", false
+	}
+	errMsg := err.Error()
+	if isTransientTelegramPollError(err) {
+		t.transientCount++
+		if t.transientCount < telegramTransientLogThresh {
+			return false, "", true
+		}
+		if !t.loggedTransient || !now.Before(t.lastLoggedAt.Add(telegramFailureLogCooldown)) {
+			t.loggedTransient, t.loggedFailure, t.lastNonTransientMsg, t.lastLoggedAt = true, true, "", now
+			return true, fmt.Sprintf("Telegram 轮询失败 (连续 %d 次): %v", t.transientCount, err), true
+		}
+		return false, "", true
+	}
+	t.transientCount = 0
+	t.loggedTransient = false
+	if !t.loggedFailure || t.lastNonTransientMsg != errMsg || !now.Before(t.lastLoggedAt.Add(telegramFailureLogCooldown)) {
+		t.loggedFailure, t.lastNonTransientMsg, t.lastLoggedAt = true, errMsg, now
+		return true, fmt.Sprintf("Telegram 轮询失败: %v", err), false
+	}
+	return false, "", false
+}
+
+func (t *telegramPollErrorTracker) onSuccess() bool {
+	wasLogged := t.loggedFailure
+	t.reset()
+	return wasLogged
+}
+
 func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -155,15 +254,19 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 				log.Printf("Telegram 机器人循环 panic 已恢复: %v\n%s", rec, debug.Stack())
 			}
 		}()
-		restricted, allowPriv := sfNewHTTPClient(15*time.Second, 0, false, false, nil), sfNewHTTPClient(15*time.Second, 0, true, false, nil)
+		restricted, pollRestricted := newTelegramBotHTTPClients(false)
+		allowPriv, pollAllowPriv := newTelegramBotHTTPClients(true)
 		defer restricted.CloseIdleConnections()
+		defer pollRestricted.CloseIdleConnections()
 		defer allowPriv.CloseIdleConnections()
+		defer pollAllowPriv.CloseIdleConnections()
 		var (
 			offset          int64
 			lastProcessedID int64
 			lastTarget      string
 			lastBotKey      string
 			menuPending     bool
+			errTracker      telegramPollErrorTracker
 		)
 		for ctx.Err() == nil {
 			stopLoop := false
@@ -173,8 +276,11 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 				if !active {
 					if lastTarget != "" {
 						lastTarget, lastBotKey, offset, lastProcessedID, menuPending = "", "", 0, 0, false
+						errTracker.reset()
 						restricted.CloseIdleConnections()
+						pollRestricted.CloseIdleConnections()
 						allowPriv.CloseIdleConnections()
+						pollAllowPriv.CloseIdleConnections()
 					}
 					if !sfWaitTelegramPoll(ctx, store, "", false, 2*time.Second) {
 						stopLoop = true
@@ -182,9 +288,9 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 					return
 				}
 				token := strings.TrimSpace(botCfg.Token)
-				client := restricted
+				client, pollClient := restricted, pollRestricted
 				if botCfg.AllowPrivate {
-					client = allowPriv
+					client, pollClient = allowPriv, pollAllowPriv
 				}
 				if apiEndpoint != defaultTelegramAPIEndpoint {
 					if err := sfValidateNotifyBaseURL(apiEndpoint, botCfg.AllowPrivate); err != nil {
@@ -207,6 +313,7 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 				}
 				if targetKey != lastTarget {
 					lastTarget, menuPending = targetKey, true
+					errTracker.reset()
 				}
 				if menuPending {
 					if err := sfTelegramBotPost(ctx, client, apiEndpoint, token, "setMyCommands", map[string]any{"commands": sfTelegramMenuCmds}, "菜单"); err != nil {
@@ -215,7 +322,7 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 						menuPending = false
 					}
 				}
-				updates, cfgChanged, err := sfPollTelegramUpdates(ctx, store, client, apiEndpoint, token, targetKey, offset)
+				updates, cfgChanged, err := sfPollTelegramUpdates(ctx, store, pollClient, apiEndpoint, token, targetKey, offset)
 				if err != nil {
 					if ctx.Err() != nil {
 						stopLoop = true
@@ -224,7 +331,13 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 					if cfgChanged {
 						return
 					}
-					log.Printf("Telegram 轮询失败: %v", err)
+					shouldLog, logLine, closeIdle := errTracker.onFailure(err, time.Now())
+					if closeIdle {
+						pollClient.CloseIdleConnections()
+					}
+					if shouldLog {
+						log.Printf("%s", logLine)
+					}
 					delay := 2 * time.Second
 					var apiErr *telegramAPIError
 					if errors.As(err, &apiErr) {
@@ -233,6 +346,8 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 							delay = min(apiErr.retryAfter, time.Minute)
 						case apiErr.statusCode == 429:
 							delay = 8 * time.Second
+						case apiErr.statusCode == http.StatusConflict:
+							delay = 15 * time.Second
 						case apiErr.permanent():
 							delay = 30 * time.Second
 						}
@@ -241,6 +356,9 @@ func startTelegramBot(ctx context.Context, store *Store) <-chan struct{} {
 						stopLoop = true
 					}
 					return
+				}
+				if errTracker.onSuccess() {
+					log.Printf("Telegram 轮询已恢复")
 				}
 				seenInBatch := make(map[int64]struct{}, len(updates))
 				batchStartWatermark := lastProcessedID
@@ -339,7 +457,7 @@ func sfPollTelegramUpdates(ctx context.Context, store *Store, client *http.Clien
 			}
 		}
 	}()
-	q := url.Values{"timeout": {"10"}, "allowed_updates": {`["message"]`}}
+	q := url.Values{"timeout": {strconv.Itoa(telegramPollTimeoutSec)}, "allowed_updates": {`["message"]`}}
 	if offset > 0 {
 		q.Set("offset", strconv.FormatInt(offset, 10))
 	}

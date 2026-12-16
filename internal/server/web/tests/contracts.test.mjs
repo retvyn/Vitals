@@ -1068,13 +1068,19 @@ test("one-click.ps1 is pure ASCII, delimiter-balanced, and implements 3-tier TLS
   }
   const src = rawBytes.toString("ascii");
 
-  // Preserves SystemDefault (0) on startup and retries SystemDefault / Tls12|Tls13 on SecureChannelFailure.
+  // Preserves SystemDefault (0) on startup and retries SystemDefault / Tls12|Tls13 on TLS channel errors.
   assert.match(src, /if \(\[int\]\[Net\.ServicePointManager\]::SecurityProtocol -ne 0\)/);
   assert.match(src, /SecureChannelFailure/);
+  assert.match(src, /ReceiveFailure/);
+  assert.match(src, /SendFailure/);
+  assert.match(src, /UnknownError/);
+  assert.match(src, /NameResolutionFailure/);
   assert.match(src, /TrustFailure/);
   assert.match(src, /Get-Command curl\.exe/);
   assert.match(src, /Resolve-NodeTokenViaAgentBinary/);
   assert.match(src, /-register -server-url/);
+  assert.match(src, /Env:\\VITALS_AGENT_TOKEN/);
+  assert.doesNotMatch(src, /-register[^\n]*-agent-token/);
 
   // Must never bypass TLS certificate validation.
   assert.doesNotMatch(src, /ServerCertificateValidationCallback/);
@@ -1239,4 +1245,26 @@ test("every export in src/lib and src/components (excluding wire types) is refer
   }
 
   assert.deepEqual(unused, [], `unused exports found:\n${unused.join("\n")}`);
+});
+
+test("public showcase omits agent version/deploy mode and hides GPU tab when no GPUs exist", () => {
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const publicDir = path.join(webRoot, "src", "features", "public");
+  for (const entry of fs.readdirSync(publicDir, { withFileTypes: true })) {
+    if (!entry.isFile() || (!entry.name.endsWith(".ts") && !entry.name.endsWith(".tsx"))) {
+      continue;
+    }
+    const content = fs.readFileSync(path.join(publicDir, entry.name), "utf8");
+    assert.doesNotMatch(
+      content,
+      /\bagent_version\b|\bdeploy_mode\b|public\.drawer\.agentVersion/,
+      `${entry.name} must not expose agent version or deploy mode on public showcase`,
+    );
+  }
+
+  const inspectorSrc = fs.readFileSync(path.join(publicDir, "NodeInspector.tsx"), "utf8");
+  assert.match(inspectorSrc, /const hasGpu = \(node\.stats\.gpu\?\.length \?\? 0\) > 0/);
+  assert.match(inspectorSrc, /tab === "silicon" && !hasGpu/);
+  assert.match(inspectorSrc, /\{hasGpu \? \(\s*<TabsTrigger[\s\S]*?value="silicon"/);
+  assert.match(inspectorSrc, /\{hasGpu \? \(\s*<TabsContent[\s\S]*?value="silicon"/);
 });

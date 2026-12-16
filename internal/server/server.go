@@ -126,7 +126,7 @@ var (
 	errSystemUpdateInProgress             = errors.New("system update already in progress")
 	ErrDataDirLocked                      = errors.New("数据目录正被其他进程使用（服务可能正在运行）")
 	defaultCallbackResolver               = callbackResolver(net.DefaultResolver)
-	defaultCallbackDialer                 = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+	defaultCallbackDialer                 = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	scMapHashSeed                         = maphash.MakeSeed()
 	scSecHeaders                          = [][2]string{
 		{"Content-Security-Policy", "default-src 'self'; img-src 'self' data: https: http:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' ws: wss: https://challenges.cloudflare.com"},

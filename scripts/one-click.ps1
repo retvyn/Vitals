@@ -727,9 +727,9 @@ function Invoke-DotNetRegister([string]$Url, [string]$RegisterUri, [string]$Toke
   $savedProto = [Net.ServicePointManager]::SecurityProtocol
   $savedInt = [int]$savedProto
   $rawCandidates = if ($savedInt -eq 0) {
-    @(0, 15360, 3072)
+    @(0, 15360, 12288, 3072)
   } else {
-    @(0, ($savedInt -bor 3072), 15360, 3072)
+    @(0, ($savedInt -bor 3072), 15360, 12288, 3072)
   }
   $candidates = @()
   foreach ($c in $rawCandidates) {
@@ -749,6 +749,8 @@ function Invoke-DotNetRegister([string]$Url, [string]$RegisterUri, [string]$Toke
         ([Net.ServicePointManager]::FindServicePoint([Uri]$RegisterUri)).CloseConnectionGroup("") | Out-Null
       } catch {}
 
+      $gotOk = $false
+      $body = ""
       try {
         $req = [System.Net.HttpWebRequest]::Create($RegisterUri)
         $req.Method = "POST"
@@ -763,9 +765,7 @@ function Invoke-DotNetRegister([string]$Url, [string]$RegisterUri, [string]$Toke
         } finally {
           $resp.Close()
         }
-        $tok = (Read-JsonStringProp $body "agent_token").Trim()
-        if (-not $tok) { throw "Registration failed: the server returned no node token." }
-        return @{ Status = "ok"; Token = $tok }
+        $gotOk = $true
       } catch {
         $ex = $_.Exception
         $we = $ex
@@ -789,10 +789,26 @@ function Invoke-DotNetRegister([string]$Url, [string]$RegisterUri, [string]$Toke
           if ($we.Status -eq [System.Net.WebExceptionStatus]::TrustFailure) {
             throw "Registration failed: SSL/TLS certificate verification failed for $Url ($($we.Message)). Ensure the server uses a valid trusted certificate."
           }
+          $isPreTlsNetErr = (
+            $we.Status -eq [System.Net.WebExceptionStatus]::NameResolutionFailure -or
+            $we.Status -eq [System.Net.WebExceptionStatus]::ProxyNameResolutionFailure -or
+            $we.Status -eq [System.Net.WebExceptionStatus]::ConnectFailure -or
+            $we.Status -eq [System.Net.WebExceptionStatus]::Timeout -or
+            $we.Status -eq [System.Net.WebExceptionStatus]::RequestProhibitedByProxy
+          )
           $isTlsChannelErr = (
             $we.Status -eq [System.Net.WebExceptionStatus]::SecureChannelFailure -or
             ($we.InnerException -is [System.Security.Authentication.AuthenticationException]) -or
-            ($isHttps -and $we.Status -eq [System.Net.WebExceptionStatus]::ConnectionClosed)
+            ($isHttps -and (
+              $we.Status -eq [System.Net.WebExceptionStatus]::ReceiveFailure -or
+              $we.Status -eq [System.Net.WebExceptionStatus]::SendFailure -or
+              $we.Status -eq [System.Net.WebExceptionStatus]::ConnectionClosed -or
+              $we.Status -eq [System.Net.WebExceptionStatus]::KeepAliveFailure -or
+              $we.Status -eq [System.Net.WebExceptionStatus]::PipelineFailure -or
+              $we.Status -eq [System.Net.WebExceptionStatus]::ServerProtocolViolation -or
+              $we.Status -eq [System.Net.WebExceptionStatus]::UnknownError -or
+              (-not $isPreTlsNetErr)
+            ))
           )
           if ($isTlsChannelErr) {
             $lastTlsErr = $we.Message
@@ -800,10 +816,16 @@ function Invoke-DotNetRegister([string]$Url, [string]$RegisterUri, [string]$Toke
           }
           throw "Registration failed: unable to connect to Server ($Url): $($we.Message)"
         }
-        if ($protoInt -eq 15360) {
+        if ($isHttps -or $protoInt -eq 15360 -or $protoInt -eq 12288) {
+          $lastTlsErr = if ($ex) { $ex.Message } else { "$_" }
           continue
         }
         throw
+      }
+      if ($gotOk) {
+        $tok = (Read-JsonStringProp $body "agent_token").Trim()
+        if (-not $tok) { throw "Registration failed: the server returned no node token." }
+        return @{ Status = "ok"; Token = $tok }
       }
     }
     return @{ Status = "tls_channel_failed"; Error = $lastTlsErr }
@@ -828,10 +850,16 @@ function Invoke-CurlExeRegister([string]$Url, [string]$RegisterUri, [string]$Tok
   $bodyTmp = Join-Path $tempDir ("vitals-reg-body-" + $nonce + ".tmp")
   $errTmp = Join-Path $tempDir ("vitals-reg-err-" + $nonce + ".tmp")
   $prevEAP = $ErrorActionPreference
+  $codeOut = ""
+  $curlExit = 1
   try {
     $ErrorActionPreference = "Continue"
-    $codeOut = & $curlCmd.Source -gsS --connect-timeout 5 --max-time 15 -X POST -H "X-AGENT-TOKEN: $Token" --data "" -o $bodyTmp -w "%{http_code}" $RegisterUri 2>$errTmp
-    $curlExit = $LASTEXITCODE
+    try {
+      $codeOut = & $curlCmd.Source -gsS --connect-timeout 5 --max-time 15 -X POST -H "X-AGENT-TOKEN: $Token" --data "" -o $bodyTmp -w "%{http_code}" $RegisterUri 2>$errTmp
+      $curlExit = $LASTEXITCODE
+    } catch {
+      if ($null -ne $LASTEXITCODE) { $curlExit = $LASTEXITCODE }
+    }
     $httpCode = ("$codeOut").Trim()
     $bodyText = if (Test-Path -LiteralPath $bodyTmp) { [string](Get-Content -LiteralPath $bodyTmp -Raw -ErrorAction SilentlyContinue) } else { "" }
     $errText = if (Test-Path -LiteralPath $errTmp) { ([string](Get-Content -LiteralPath $errTmp -Raw -ErrorAction SilentlyContinue)).Trim() } else { "" }
@@ -849,7 +877,7 @@ function Invoke-CurlExeRegister([string]$Url, [string]$RegisterUri, [string]$Tok
     $detail = (Read-JsonStringProp $bodyText "error").Trim()
     throw (Format-RegisterHttpError $Url ([int]$httpCode) $detail)
   }
-  if ($curlExit -eq 60) {
+  if ($curlExit -eq 60 -or $curlExit -eq 51) {
     throw "Registration failed: SSL/TLS certificate verification failed for $Url ($errText)."
   }
   return @{ Status = "tls_channel_failed"; Error = $errText }
@@ -883,18 +911,65 @@ function Resolve-NodeTokenViaAgentBinary([string]$BinPath, [string]$Url, [string
     $regOut = @()
     $regErrText = ""
     $exitCode = 1
+    $hadPrevTokEnv = Test-Path Env:\VITALS_AGENT_TOKEN
+    $prevTokEnv = if ($hadPrevTokEnv) { $env:VITALS_AGENT_TOKEN } else { "" }
+    $prevEncoding = $null
+    $changedEncoding = $false
+    try {
+      $prevEncoding = [Console]::OutputEncoding
+      [Console]::OutputEncoding = [Text.Encoding]::UTF8
+      $changedEncoding = $true
+    } catch {}
     try {
       $ErrorActionPreference = "Continue"
-      $regOut = @(& $BinPath -register -server-url $Url -agent-token $Token -node-id $Id 2>$regErrTmp)
-      $exitCode = $LASTEXITCODE
+      $env:VITALS_AGENT_TOKEN = $Token
+      try {
+        $regOut = @(& $BinPath -register -server-url $Url -node-id $Id 2>$regErrTmp)
+        $exitCode = $LASTEXITCODE
+      } catch {
+        if ($null -ne $LASTEXITCODE) { $exitCode = $LASTEXITCODE }
+      }
       $regErrText = if (Test-Path -LiteralPath $regErrTmp) { ([string](Get-Content -LiteralPath $regErrTmp -Raw -ErrorAction SilentlyContinue)).Trim() } else { "" }
     } finally {
       $ErrorActionPreference = $prevEAP
+      if ($hadPrevTokEnv) {
+        $env:VITALS_AGENT_TOKEN = $prevTokEnv
+      } else {
+        Remove-Item Env:\VITALS_AGENT_TOKEN -ErrorAction SilentlyContinue
+      }
+      if ($changedEncoding -and $null -ne $prevEncoding) {
+        try { [Console]::OutputEncoding = $prevEncoding } catch {}
+      }
       Remove-Item -LiteralPath $regErrTmp -Force -ErrorAction SilentlyContinue
     }
     if ($exitCode -ne 0) {
       $detail = if ($regErrText) { $regErrText } else { (($regOut | ForEach-Object { "$_" }) -join " ").Trim() }
-      throw "Registration failed via vitals-agent: $detail"
+      if ($detail -match 'register status ([1-5][0-9][0-9])(?::\s*([^\r\n]+))?') {
+        throw (Format-RegisterHttpError $Url ([int]$Matches[1]) ("$($Matches[2])".Trim()))
+      }
+      if ($detail -match 'code = Unauthenticated(?:\s+desc = ([^\r\n]+))?') {
+        throw (Format-RegisterHttpError $Url 401 ("$($Matches[1])".Trim()))
+      }
+      if ($detail -match 'code = ResourceExhausted(?:\s+desc = ([^\r\n]+))?') {
+        throw (Format-RegisterHttpError $Url 429 ("$($Matches[1])".Trim()))
+      }
+      $filteredLines = @(
+        ($detail -split "`r?`n") |
+          Where-Object {
+            $t = $_.Trim()
+            $t -and
+              ($t -notmatch '^\+\s') -and
+              ($t -notmatch '^At line:') -and
+              ($t -notmatch 'CategoryInfo\s*:') -and
+              ($t -notmatch 'FullyQualifiedErrorId\s*:') -and
+              ($t -notmatch '\bgRPC\b.*\bHTTP\b')
+          }
+      )
+      $cleanDetail = if ($filteredLines.Count -gt 0) { ($filteredLines -join " ").Trim() } else { $detail }
+      if ($cleanDetail -match '(?i)(?:x509:|certificate|tls:\s*failed to verify)') {
+        throw "Registration failed: SSL/TLS certificate verification failed for $Url ($cleanDetail). Ensure the server uses a valid trusted certificate."
+      }
+      throw "Registration failed via vitals-agent: $cleanDetail"
     }
     $issued = ""
     foreach ($line in $regOut) {

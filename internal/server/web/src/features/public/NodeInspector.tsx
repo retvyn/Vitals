@@ -34,8 +34,10 @@ export interface NodeInspectorProps {
 function InspectorBody({ node, nowSec }: { node: NodeView; nowSec: number }) {
   const { locale, t } = useI18n();
   const hasProbes = (node.stats.network_tests?.length ?? 0) > 0;
+  const hasGpu = (node.stats.gpu?.length ?? 0) > 0;
   const [tab, setTab] = useState("runtime");
-  const effectiveTab = tab === "latency" && !hasProbes ? "runtime" : tab;
+  const effectiveTab =
+    (tab === "latency" && !hasProbes) || (tab === "silicon" && !hasGpu) ? "runtime" : tab;
 
   return (
     <Tabs
@@ -65,12 +67,14 @@ function InspectorBody({ node, nowSec }: { node: NodeView; nowSec: number }) {
           >
             <span className="truncate">{locale === "en-US" ? "Storage" : "存储"}</span>
           </TabsTrigger>
-          <TabsTrigger
-            value="silicon"
-            className="rounded-none px-0.5 text-[13px] font-normal after:bottom-0 after:h-[1.5px]"
-          >
-            <span className="truncate">{t("public.card.gpu")}</span>
-          </TabsTrigger>
+          {hasGpu ? (
+            <TabsTrigger
+              value="silicon"
+              className="rounded-none px-0.5 text-[13px] font-normal after:bottom-0 after:h-[1.5px]"
+            >
+              <span className="truncate">{t("public.card.gpu")}</span>
+            </TabsTrigger>
+          ) : null}
         </TabsList>
       </div>
 
@@ -87,9 +91,11 @@ function InspectorBody({ node, nowSec }: { node: NodeView; nowSec: number }) {
           <TabsContent value="storage" className="mt-0">
             <NodeStorageTab node={node} />
           </TabsContent>
-          <TabsContent value="silicon" className="mt-0">
-            <NodeGpuTab node={node} />
-          </TabsContent>
+          {hasGpu ? (
+            <TabsContent value="silicon" className="mt-0">
+              <NodeGpuTab node={node} />
+            </TabsContent>
+          ) : null}
         </div>
       </ScrollArea>
     </Tabs>

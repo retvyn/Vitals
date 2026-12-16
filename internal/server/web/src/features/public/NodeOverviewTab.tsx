@@ -8,7 +8,6 @@ import {
   formatTrafficModeLabel,
   formatTrafficQuota,
   formatUptime,
-  formatVersionLabel,
 } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { NodeView } from "@/lib/types";
@@ -78,13 +77,6 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
     {
       label: `${t("public.drawer.arch")} / ${t("public.drawer.virtualization")}`,
       value: `${node.stats.arch || "—"} · ${virt}`,
-      mono: true,
-    },
-    {
-      label: t("public.drawer.agentVersion"),
-      value: [formatVersionLabel(node.stats.agent_version), node.stats.deploy_mode]
-        .filter(Boolean)
-        .join(" · "),
       mono: true,
     },
     {

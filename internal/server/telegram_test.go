@@ -572,3 +572,118 @@ func TestTelegramHelperFormattingAndErrors(t *testing.T) {
 		t.Fatalf("expected ok:false error 'chat not found', got %v", err)
 	}
 }
+
+func TestTelegramPollClientTimeoutAndTransientErrorTracker(t *testing.T) {
+	t.Parallel()
+
+	minPollTimeout := time.Duration(telegramPollTimeoutSec)*time.Second + 25*time.Second
+	minHeaderTimeout := time.Duration(telegramPollTimeoutSec)*time.Second + 15*time.Second
+
+	for _, allowPrivate := range []bool{false, true} {
+		shortCli, pollCli := newTelegramBotHTTPClients(allowPrivate)
+		defer shortCli.CloseIdleConnections()
+		defer pollCli.CloseIdleConnections()
+
+		if shortCli.Timeout != telegramShortHTTPTimeout {
+			t.Fatalf("allowPrivate=%v shortClient.Timeout=%v, want %v", allowPrivate, shortCli.Timeout, telegramShortHTTPTimeout)
+		}
+		if pollCli.Timeout < minPollTimeout {
+			t.Fatalf("allowPrivate=%v pollClient.Timeout=%v, want >= %v", allowPrivate, pollCli.Timeout, minPollTimeout)
+		}
+		if allowPrivate {
+			tr, ok := pollCli.Transport.(*http.Transport)
+			if !ok {
+				t.Fatalf("allowPrivate=true expected *http.Transport, got %T", pollCli.Transport)
+			}
+			if tr.ResponseHeaderTimeout < minHeaderTimeout {
+				t.Fatalf("allowPrivate=true ResponseHeaderTimeout=%v, want >= %v", tr.ResponseHeaderTimeout, minHeaderTimeout)
+			}
+		} else {
+			rt, ok := pollCli.Transport.(*proxyAwareRestrictedTransport)
+			if !ok {
+				t.Fatalf("allowPrivate=false expected *proxyAwareRestrictedTransport, got %T", pollCli.Transport)
+			}
+			if rt.direct.ResponseHeaderTimeout < minHeaderTimeout || rt.proxied.ResponseHeaderTimeout < minHeaderTimeout {
+				t.Fatalf("allowPrivate=false ResponseHeaderTimeout direct=%v proxied=%v, want >= %v",
+					rt.direct.ResponseHeaderTimeout, rt.proxied.ResponseHeaderTimeout, minHeaderTimeout)
+			}
+		}
+	}
+
+	transientCases := []error{
+		errors.New("telegram 更新发送失败: context deadline exceeded (Client.Timeout exceeded while awaiting headers)"),
+		errors.New("telegram 更新发送失败: EOF"),
+		errors.New("telegram 更新发送失败: read tcp 1.2.3.4:55555->149.154.167.220:443: read: connection reset by peer"),
+		&telegramAPIError{statusCode: http.StatusBadGateway, err: errors.New("telegram 更新响应错误: 502 Bad Gateway")},
+		&telegramAPIError{statusCode: http.StatusServiceUnavailable, err: errors.New("telegram 更新响应错误: 503 Service Unavailable")},
+		&telegramAPIError{statusCode: http.StatusGatewayTimeout, err: errors.New("telegram 更新响应错误: 504 Gateway Timeout")},
+	}
+	for _, err := range transientCases {
+		if !isTransientTelegramPollError(err) {
+			t.Fatalf("expected transient=true for %v", err)
+		}
+	}
+
+	nonTransientCases := []error{
+		&telegramAPIError{statusCode: http.StatusUnauthorized, err: errors.New("telegram 更新响应错误: 401 Unauthorized")},
+		&telegramAPIError{statusCode: http.StatusConflict, err: errors.New("telegram 更新响应错误: 409 Conflict")},
+		&telegramAPIError{statusCode: http.StatusTooManyRequests, err: errors.New("telegram 更新响应错误: 429 Too Many Requests")},
+		errors.New("telegram 更新发送失败: tls: failed to verify certificate: x509: certificate signed by unknown authority"),
+		errors.New("telegram 更新发送失败: callback private ip rejected: api.example (127.0.0.1)"),
+		errors.New("Conflict: terminated by other getUpdates request"),
+	}
+	for _, err := range nonTransientCases {
+		if isTransientTelegramPollError(err) {
+			t.Fatalf("expected transient=false for %v", err)
+		}
+	}
+
+	// Verify tracker suppresses 1-2 isolated transient blips, logs on 3rd, throttles within cooldown, and logs recovery.
+	var tracker telegramPollErrorTracker
+	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	timeoutErr := errors.New("telegram 更新发送失败: context deadline exceeded (Client.Timeout exceeded while awaiting headers)")
+
+	if shouldLog, _, closeIdle := tracker.onFailure(timeoutErr, base); shouldLog || !closeIdle {
+		t.Fatalf("1st transient blip: got shouldLog=%v closeIdle=%v, want false, true", shouldLog, closeIdle)
+	}
+	if shouldLog, _, closeIdle := tracker.onFailure(timeoutErr, base.Add(2*time.Second)); shouldLog || !closeIdle {
+		t.Fatalf("2nd transient blip: got shouldLog=%v closeIdle=%v, want false, true", shouldLog, closeIdle)
+	}
+	// Recover after 2 transient blips -> should NOT emit a spurious recovery log because no error was logged.
+	if tracker.onSuccess() {
+		t.Fatalf("expected onSuccess=false when no failure was logged")
+	}
+
+	// 3 consecutive transient failures -> logs on 3rd.
+	for i := 1; i <= 2; i++ {
+		if shouldLog, _, _ := tracker.onFailure(timeoutErr, base.Add(time.Duration(i)*time.Second)); shouldLog {
+			t.Fatalf("blip #%d should be suppressed", i)
+		}
+	}
+	shouldLog, line, closeIdle := tracker.onFailure(timeoutErr, base.Add(3*time.Second))
+	if !shouldLog || !closeIdle || !strings.Contains(line, "连续 3 次") {
+		t.Fatalf("3rd transient failure: shouldLog=%v closeIdle=%v line=%q", shouldLog, closeIdle, line)
+	}
+	// 4th transient failure with a different ephemeral local port inside cooldown -> still throttled.
+	diffPortErr := errors.New("telegram 更新发送失败: read tcp 1.2.3.4:55556->149.154.167.220:443: read: connection reset by peer")
+	if shouldLog, _, closeIdle := tracker.onFailure(diffPortErr, base.Add(10*time.Second)); shouldLog || !closeIdle {
+		t.Fatalf("4th transient failure with different ephemeral port inside cooldown: got shouldLog=%v closeIdle=%v, want false, true", shouldLog, closeIdle)
+	}
+	// Non-transient 401 occurring inside a transient cooldown must still log immediately.
+	authErr := &telegramAPIError{statusCode: http.StatusUnauthorized, err: errors.New("telegram 更新响应错误: 401 Unauthorized")}
+	if shouldLog, line, closeIdle := tracker.onFailure(authErr, base.Add(15*time.Second)); !shouldLog || closeIdle || !strings.Contains(line, "Telegram 轮询失败:") {
+		t.Fatalf("401 inside transient cooldown: shouldLog=%v closeIdle=%v line=%q", shouldLog, closeIdle, line)
+	}
+	// Recovery after logged failure -> logs recovery once.
+	if !tracker.onSuccess() {
+		t.Fatalf("expected onSuccess=true after logged failure")
+	}
+	if tracker.onSuccess() {
+		t.Fatalf("expected second onSuccess=false after reset")
+	}
+
+	// Non-transient 401 error logs immediately on 1st failure after clean reset.
+	if shouldLog, line, closeIdle := tracker.onFailure(authErr, base.Add(time.Minute)); !shouldLog || closeIdle || !strings.Contains(line, "Telegram 轮询失败:") {
+		t.Fatalf("1st 401 failure: shouldLog=%v closeIdle=%v line=%q", shouldLog, closeIdle, line)
+	}
+}

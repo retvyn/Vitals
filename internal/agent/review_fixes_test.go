@@ -2,9 +2,15 @@ package agent
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestParseGRPCTargetRejectsQueryFragmentUserinfoKeepsSubpathFallback(t *testing.T) {
@@ -94,5 +100,83 @@ func TestRegisterOnceExchangesBootstrapToken(t *testing.T) {
 	}
 	if _, err := RegisterOnce(context.Background(), Config{ServerURL: srv.URL, NodeID: "win-node-1", AgentToken: ""}); err == nil {
 		t.Fatalf("expected RegisterOnce to reject empty AgentToken")
+	}
+}
+
+func TestShouldFallbackToHTTPOnNonGRPCProxyResponses(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{
+			name: "proxy 415 unknown status",
+			err:  status.Error(codes.Unknown, `unexpected HTTP status code received from server: 415 (Unsupported Media Type); transport: received unexpected content-type "text/plain"`),
+			want: true,
+		},
+		{
+			name: "proxy 403 non-grpc content-type",
+			err:  status.Error(codes.PermissionDenied, `unexpected HTTP status code received from server: 403 (Forbidden); transport: received unexpected content-type "text/html"`),
+			want: true,
+		},
+		{
+			name: "proxy http2 rst_stream http_1_1_required",
+			err:  status.Error(codes.Internal, "stream terminated by RST_STREAM with error code: HTTP_1_1_REQUIRED"),
+			want: true,
+		},
+		{
+			name: "genuine grpc unauthenticated",
+			err:  status.Error(codes.Unauthenticated, "invalid bootstrap token"),
+			want: false,
+		},
+		{
+			name: "genuine grpc invalid argument",
+			err:  status.Error(codes.InvalidArgument, "invalid node_id"),
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		if got := shouldFallbackToHTTP(tc.err); got != tc.want {
+			t.Fatalf("%s: shouldFallbackToHTTP(%v) = %v, want %v", tc.name, tc.err, got, tc.want)
+		}
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen 127.0.0.1:0: %v", err)
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/grpc") {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			_, _ = w.Write([]byte("gRPC disabled on proxy"))
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/agent/register" &&
+			r.URL.Query().Get("node_id") == "proxy-415-node" &&
+			r.Header.Get("X-AGENT-TOKEN") == "boot-secret" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"agent_token":"issued-after-415"}`))
+			return
+		}
+		http.NotFound(w, r)
+	})
+	protos := new(http.Protocols)
+	protos.SetHTTP1(true)
+	protos.SetUnencryptedHTTP2(true)
+	srv := &http.Server{Handler: handler, Protocols: protos, ReadHeaderTimeout: 5 * time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	defer func() { _ = srv.Close() }()
+
+	tok, err := RegisterOnce(context.Background(), Config{
+		ServerURL:  "http://" + ln.Addr().String(),
+		NodeID:     "proxy-415-node",
+		AgentToken: "boot-secret",
+	})
+	if err != nil {
+		t.Fatalf("RegisterOnce expected HTTP fallback after HTTP/2 415, got error: %v", err)
+	}
+	if tok != "issued-after-415" {
+		t.Fatalf("RegisterOnce = %q, want %q", tok, "issued-after-415")
 	}
 }

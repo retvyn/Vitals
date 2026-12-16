@@ -99,7 +99,6 @@ export const zhCN = {
   "public.drawer.virtualization": "虚拟化",
   "public.drawer.region": "地区",
   "public.drawer.ip": "公网 IP",
-  "public.drawer.agentVersion": "Agent 版本",
   "public.drawer.diskSmart": "物理磁盘 (SMART)",
   "public.drawer.powerOnHours": "通电时长",
   "public.drawer.gpuUtil": "算力占用",

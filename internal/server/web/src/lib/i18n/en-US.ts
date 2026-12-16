@@ -101,7 +101,6 @@ export const enUS: I18nDictionary = {
   "public.drawer.virtualization": "Virtualization",
   "public.drawer.region": "Region",
   "public.drawer.ip": "Public IP",
-  "public.drawer.agentVersion": "Agent Version",
   "public.drawer.diskSmart": "Physical Disks (SMART)",
   "public.drawer.powerOnHours": "Power-On Hours",
   "public.drawer.gpuUtil": "Utilization",

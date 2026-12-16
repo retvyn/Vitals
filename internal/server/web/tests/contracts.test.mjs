@@ -1081,6 +1081,8 @@ test("one-click.ps1 is pure ASCII, delimiter-balanced, and implements 3-tier TLS
   assert.match(src, /-register -server-url/);
   assert.match(src, /Env:\\VITALS_AGENT_TOKEN/);
   assert.doesNotMatch(src, /-register[^\n]*-agent-token/);
+  assert.match(src, /function Read-TextFileRaw/);
+  assert.doesNotMatch(src, /\[string\]\(Get-Content\b[^\n]*\)\)?\.Trim\(/);
 
   // Must never bypass TLS certificate validation.
   assert.doesNotMatch(src, /ServerCertificateValidationCallback/);

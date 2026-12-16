@@ -685,12 +685,19 @@ function Normalize-ServerUrl([string]$Raw) {
   return $u
 }
 
+function Read-TextFileRaw([string]$Path) {
+  if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path)) { return "" }
+  $raw = Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue
+  if ($null -eq $raw) { return "" }
+  return "$raw"
+}
+
 function Read-JsonStringProp([string]$RawJson, [string]$PropName) {
   if ([string]::IsNullOrWhiteSpace($RawJson)) { return "" }
   try {
     $obj = $RawJson | ConvertFrom-Json
     if ($null -ne $obj -and $null -ne $obj.PSObject.Properties[$PropName]) {
-      return [string]$obj.$PropName
+      return "$($obj.$PropName)"
     }
   } catch {}
   return ""
@@ -861,8 +868,8 @@ function Invoke-CurlExeRegister([string]$Url, [string]$RegisterUri, [string]$Tok
       if ($null -ne $LASTEXITCODE) { $curlExit = $LASTEXITCODE }
     }
     $httpCode = ("$codeOut").Trim()
-    $bodyText = if (Test-Path -LiteralPath $bodyTmp) { [string](Get-Content -LiteralPath $bodyTmp -Raw -ErrorAction SilentlyContinue) } else { "" }
-    $errText = if (Test-Path -LiteralPath $errTmp) { ([string](Get-Content -LiteralPath $errTmp -Raw -ErrorAction SilentlyContinue)).Trim() } else { "" }
+    $bodyText = Read-TextFileRaw $bodyTmp
+    $errText = (Read-TextFileRaw $errTmp).Trim()
   } finally {
     $ErrorActionPreference = $prevEAP
     Remove-Item -LiteralPath $bodyTmp, $errTmp -Force -ErrorAction SilentlyContinue
@@ -910,6 +917,7 @@ function Resolve-NodeTokenViaAgentBinary([string]$BinPath, [string]$Url, [string
     $regErrTmp = Join-Path ([IO.Path]::GetTempPath()) ("vitals-agent-reg-" + [guid]::NewGuid().ToString("N") + ".tmp")
     $regOut = @()
     $regErrText = ""
+    $launchErr = ""
     $exitCode = 1
     $hadPrevTokEnv = Test-Path Env:\VITALS_AGENT_TOKEN
     $prevTokEnv = if ($hadPrevTokEnv) { $env:VITALS_AGENT_TOKEN } else { "" }
@@ -928,8 +936,10 @@ function Resolve-NodeTokenViaAgentBinary([string]$BinPath, [string]$Url, [string
         $exitCode = $LASTEXITCODE
       } catch {
         if ($null -ne $LASTEXITCODE) { $exitCode = $LASTEXITCODE }
+        if ($_.Exception -and $_.Exception.Message) { $launchErr = $_.Exception.Message }
       }
-      $regErrText = if (Test-Path -LiteralPath $regErrTmp) { ([string](Get-Content -LiteralPath $regErrTmp -Raw -ErrorAction SilentlyContinue)).Trim() } else { "" }
+      $regErrText = (Read-TextFileRaw $regErrTmp).Trim()
+      if (-not $regErrText -and $launchErr) { $regErrText = $launchErr.Trim() }
     } finally {
       $ErrorActionPreference = $prevEAP
       if ($hadPrevTokEnv) {
@@ -956,7 +966,7 @@ function Resolve-NodeTokenViaAgentBinary([string]$BinPath, [string]$Url, [string
       $filteredLines = @(
         ($detail -split "`r?`n") |
           Where-Object {
-            $t = $_.Trim()
+            $t = "$_".Trim()
             $t -and
               ($t -notmatch '^\+\s') -and
               ($t -notmatch '^At line:') -and

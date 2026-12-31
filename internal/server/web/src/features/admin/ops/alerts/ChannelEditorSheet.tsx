@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Loader2, Send, Trash2 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -13,6 +12,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
+import type { AlertRuleDraft } from "@/lib/alert-rules";
 import { testNotifyChannelDraft } from "@/lib/api";
 import { getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -32,12 +32,14 @@ import {
   channelDisplayName,
   channelTypeLabel,
   copyChannelDraft,
+  ruleDisplayName,
 } from "./alerts-model";
 
 export interface ChannelEditorSheetProps {
   open: boolean;
   channel: ChannelDraft;
   isNew: boolean;
+  referencingRules?: AlertRuleDraft[];
   initialErrors?: Record<string, string>;
   onDone: (draft: ChannelDraft) => void;
   onDelete?: () => void;
@@ -49,6 +51,7 @@ export function ChannelEditorSheet({
   open,
   channel,
   isNew,
+  referencingRules = [],
   initialErrors,
   onDone,
   onDelete,
@@ -56,12 +59,14 @@ export function ChannelEditorSheet({
   onClose,
 }: ChannelEditorSheetProps) {
   const { locale, t } = useI18n();
+  const isEn = locale === "en-US";
   const [form, setForm] = useState<ChannelDraft>(() => copyChannelDraft(channel));
   const [errors, setErrors] = useState<Record<string, string>>(() => ({
     ...(initialErrors || {}),
   }));
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ChannelTestResult | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const spec = CHANNEL_TYPE_SPECS[form.type];
   const allowPrivate = form.config.allow_private === "true";
@@ -83,7 +88,7 @@ export function ChannelEditorSheet({
 
   const handleTest = async () => {
     if (testing) return;
-    const nextErrors = validateChannelDraft(form);
+    const nextErrors = validateChannelDraft(form, locale);
     const firstKey = Object.keys(nextErrors)[0];
     if (firstKey) {
       setErrors(nextErrors);
@@ -112,7 +117,7 @@ export function ChannelEditorSheet({
 
   const handleDone = () => {
     if (testing) return;
-    const nextErrors = validateChannelDraft(form);
+    const nextErrors = validateChannelDraft(form, locale);
     const firstKey = Object.keys(nextErrors)[0];
     if (firstKey) {
       setErrors(nextErrors);
@@ -137,9 +142,8 @@ export function ChannelEditorSheet({
               {isNew ? t("admin.alerts.addChannel") : channelDisplayName(form, locale)}
             </span>
           </SheetTitle>
-          <SheetDescription className="flex items-center gap-2 pt-1">
-            <Badge variant="outline">{channelTypeLabel(form.type, locale)}</Badge>
-            <span className="font-mono text-[11px] text-muted-foreground">{form.id}</span>
+          <SheetDescription className="text-xs text-muted-foreground">
+            {channelTypeLabel(form.type, locale)}
           </SheetDescription>
         </SheetHeader>
 
@@ -188,8 +192,8 @@ export function ChannelEditorSheet({
                 <p className="text-[12px] text-muted-foreground">
                   {bi(
                     locale,
-                    "默认阻止私网与环回地址（SSRF 防护）。",
-                    "Private and loopback targets are blocked by default."
+                    "默认阻止私有网络与本机地址。",
+                    "Private and local network addresses are blocked by default."
                   )}
                 </p>
               </div>
@@ -208,7 +212,7 @@ export function ChannelEditorSheet({
             </div>
 
             {allowPrivate ? (
-              <OpsNotice title={bi(locale, "SSRF 内网放行已开启", "Private / LAN egress enabled")}>
+              <OpsNotice title={bi(locale, "已允许内网地址访问", "Private / LAN egress enabled")}>
                 {bi(
                   locale,
                   "仅对受信任的内网 Webhook 或 SMTP 服务器开启。",
@@ -221,7 +225,9 @@ export function ChannelEditorSheet({
           {spec.groups.map((group) => (
             <div key={group.title} className="space-y-4">
               <Separator />
-              <div className="text-[12px] font-medium text-muted-foreground">{group.title}</div>
+              <div className="text-[12px] font-medium text-muted-foreground">
+                {isEn ? group.titleEn || group.title : group.title}
+              </div>
               {group.fields.map((field) => (
                 <ChannelFieldControl
                   key={field.key}
@@ -267,50 +273,93 @@ export function ChannelEditorSheet({
             </div>
           ) : null}
 
-          <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            {!isNew && onDelete ? (
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                disabled={testing}
-                onClick={onDelete}
-              >
-                <Trash2 className="size-3.5" />
-                <span>{t("common.delete")}</span>
-              </Button>
-            ) : (
-              <span />
-            )}
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={testing}
-                onClick={onClose}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={testing}
-                onClick={() => void handleTest()}
-              >
-                {testing ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <Send className="size-3.5" />
-                )}
-                <span>{testing ? t("common.testing") : t("admin.alerts.testSend")}</span>
-              </Button>
-              <Button type="button" size="sm" disabled={testing} onClick={handleDone}>
-                {t("common.confirm")}
-              </Button>
+          {confirmingDelete && onDelete ? (
+            <div className="w-full space-y-2.5 rounded-[6px] bg-card p-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_35%,transparent)]">
+              <p className="text-xs text-foreground">
+                {referencingRules.length > 0
+                  ? bi(
+                      locale,
+                      `该渠道仍被 ${referencingRules.length} 条规则引用（${referencingRules.map((r) => ruleDisplayName(r, locale)).join("、")}），删除后将自动移除引用。`,
+                      `Referenced by ${referencingRules.length} ${referencingRules.length === 1 ? "rule" : "rules"} (${referencingRules.map((r) => ruleDisplayName(r, locale)).join(", ")}). Deleting removes it from ${referencingRules.length === 1 ? "that rule" : "those rules"}.`
+                    )
+                  : bi(
+                      locale,
+                      `确认删除渠道「${channelDisplayName(form, locale)}」？`,
+                      `Delete channel "${channelDisplayName(form, locale)}"?`
+                    )}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={testing}
+                  onClick={() => setConfirmingDelete(false)}
+                >
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={testing}
+                  onClick={() => {
+                    setConfirmingDelete(false);
+                    onDelete();
+                  }}
+                >
+                  {bi(locale, "确认删除", "Delete Channel")}
+                </Button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              {!isNew && onDelete ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={testing}
+                  onClick={() => setConfirmingDelete(true)}
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>{t("common.delete")}</span>
+                </Button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={testing}
+                  onClick={onClose}
+                >
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={testing}
+                  onClick={() => void handleTest()}
+                >
+                  {testing ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Send className="size-3.5" />
+                  )}
+                  <span>{testing ? t("common.testing") : t("admin.alerts.testSend")}</span>
+                </Button>
+                <Button type="button" size="sm" disabled={testing} onClick={handleDone}>
+                  {isNew
+                    ? bi(locale, "添加渠道", "Add Channel")
+                    : bi(locale, "保存渠道", "Save Channel")}
+                </Button>
+              </div>
+            </div>
+          )}
         </SheetFooter>
       </SheetContent>
     </Sheet>

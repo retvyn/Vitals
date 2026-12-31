@@ -1,17 +1,6 @@
 import { useMemo, useState } from "react";
 import { Check, Trash2 } from "lucide-react";
 import { ScopeSelector } from "@/components/shared";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -81,7 +70,7 @@ function ProbeEditorSheetBody({
 
   const [form, setForm] = useState<ProbeFormState>(() => toProbeFormState(editingDraft?.item));
   const [formError, setFormError] = useState<{ field: ProbeField; message: string } | null>(null);
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const isEdit = Boolean(editingDraft);
   const headerSubtitle = useMemo(() => {
@@ -90,7 +79,7 @@ function ProbeEditorSheetBody({
         ? "Configure target protocol, host, interval, and auto-dispatch scope."
         : "配置探测目标的协议参数、主机地址与自动下发范围。";
     }
-    return `${resolveProbeType(editingDraft.item).toUpperCase()} · ${formatProbeEndpoint(editingDraft.item)}`;
+    return `${resolveProbeType(editingDraft.item).toUpperCase()}  ${formatProbeEndpoint(editingDraft.item)}`;
   }, [editingDraft, isEn]);
 
   const setField = <K extends keyof ProbeFormState>(key: K, value: ProbeFormState[K]) => {
@@ -128,7 +117,7 @@ function ProbeEditorSheetBody({
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-5 p-6">
           <div className="space-y-1.5">
-            <Label htmlFor="probe-name" className="geist-eyebrow text-muted-foreground">
+            <Label htmlFor="probe-name" className="text-[13px] font-medium text-foreground">
               {t("admin.probes.name")}
             </Label>
             <Input
@@ -142,12 +131,14 @@ function ProbeEditorSheetBody({
               }
             />
             {formError?.field === "name" ? (
-              <p className="font-mono text-[11px] text-destructive">{formError.message}</p>
+              <p className="text-xs text-destructive">{formError.message}</p>
             ) : null}
           </div>
 
           <div className="space-y-1.5">
-            <Label className="geist-eyebrow text-muted-foreground">{t("admin.probes.type")}</Label>
+            <Label className="text-[13px] font-medium text-foreground">
+              {t("admin.probes.type")}
+            </Label>
             <ToggleGroup
               type="single"
               variant="outline"
@@ -168,17 +159,11 @@ function ProbeEditorSheetBody({
               }}
               className="w-full"
             >
-              <ToggleGroupItem
-                value="icmp"
-                className="flex-1 font-mono text-[11px] tracking-[0.071em] uppercase"
-              >
-                ICMP (PING)
+              <ToggleGroupItem value="icmp" className="flex-1 text-xs">
+                ICMP (Ping)
               </ToggleGroupItem>
-              <ToggleGroupItem
-                value="tcp"
-                className="flex-1 font-mono text-[11px] tracking-[0.071em] uppercase"
-              >
-                TCP CONNECT
+              <ToggleGroupItem value="tcp" className="flex-1 text-xs">
+                TCP
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
@@ -189,7 +174,7 @@ function ProbeEditorSheetBody({
                 form.type === "tcp" ? "space-y-1.5 sm:col-span-2" : "space-y-1.5 sm:col-span-3"
               }
             >
-              <Label htmlFor="probe-host" className="geist-eyebrow text-muted-foreground">
+              <Label htmlFor="probe-host" className="text-[13px] font-medium text-foreground">
                 {t("admin.probes.host")}
               </Label>
               <Input
@@ -203,13 +188,13 @@ function ProbeEditorSheetBody({
                 className="font-mono"
               />
               {formError?.field === "host" ? (
-                <p className="font-mono text-[11px] text-destructive">{formError.message}</p>
+                <p className="text-xs text-destructive">{formError.message}</p>
               ) : null}
             </div>
 
             {form.type === "tcp" ? (
               <div className="space-y-1.5">
-                <Label htmlFor="probe-port" className="geist-eyebrow text-muted-foreground">
+                <Label htmlFor="probe-port" className="text-[13px] font-medium text-foreground">
                   {t("admin.probes.port")}
                 </Label>
                 <Input
@@ -226,14 +211,14 @@ function ProbeEditorSheetBody({
                   className="font-mono tabular-nums"
                 />
                 {formError?.field === "port" ? (
-                  <p className="font-mono text-[11px] text-destructive">{formError.message}</p>
+                  <p className="text-xs text-destructive">{formError.message}</p>
                 ) : null}
               </div>
             ) : null}
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="probe-interval" className="geist-eyebrow text-muted-foreground">
+            <Label htmlFor="probe-interval" className="text-[13px] font-medium text-foreground">
               {t("admin.probes.interval")}
             </Label>
             <Input
@@ -265,14 +250,16 @@ function ProbeEditorSheetBody({
                   : `支持 1 - ${MAX_TCP_INTERVAL} 秒；留空或填 0 表示持续探测。`}
             </p>
             {formError?.field === "intervalSec" ? (
-              <p className="font-mono text-[11px] text-destructive">{formError.message}</p>
+              <p className="text-xs text-destructive">{formError.message}</p>
             ) : null}
           </div>
 
           <Separator />
 
           <div className="space-y-2.5">
-            <Label className="geist-eyebrow text-muted-foreground">{t("admin.probes.scope")}</Label>
+            <Label className="text-[13px] font-medium text-foreground">
+              {t("admin.probes.scope")}
+            </Label>
             <ScopeSelector
               allowNone
               value={form.scope}
@@ -292,71 +279,93 @@ function ProbeEditorSheetBody({
               </p>
             ) : null}
             {formError?.field === "scope" ? (
-              <p className="font-mono text-[11px] text-destructive">{formError.message}</p>
+              <p className="text-xs text-destructive">{formError.message}</p>
             ) : null}
           </div>
         </div>
       </ScrollArea>
 
-      <SheetFooter className="flex-row items-center justify-between border-t border-border bg-card px-6 py-3.5">
-        {editingDraft ? (
-          <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-            <AlertDialogTrigger asChild>
+      <SheetFooter className="flex-row flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-6 py-3.5">
+        {editingDraft && confirmingDelete ? (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-destructive">
+              {isEn
+                ? `Delete "${editingDraft.item.name}"?`
+                : `确认删除「${editingDraft.item.name}」？`}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={() => setConfirmingDelete(false)}
+              >
+                {t("common.cancel")}
+              </Button>
               <Button
                 type="button"
                 variant="destructive"
                 size="sm"
                 disabled={disabled}
+                onClick={() => {
+                  setConfirmingDelete(false);
+                  onDelete(editingDraft.uid);
+                }}
+              >
+                {isEn ? "Delete Probe" : "确认删除"}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {editingDraft ? (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={disabled}
+                onClick={() => setConfirmingDelete(true)}
                 className="gap-1.5"
               >
                 <Trash2 className="size-3.5" />
                 <span>{t("common.delete")}</span>
               </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {isEn ? "Delete probe target?" : "确认删除该探测目标？"}
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {isEn
-                    ? `Remove "${editingDraft.item.name}" from the catalog draft. Click Save in the save bar to persist.`
-                    : `将从草稿目录中移除「${editingDraft.item.name}」，点击页面底部保存栏后生效。`}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                <AlertDialogAction
-                  variant="destructive"
-                  onClick={() => {
-                    setDeleteConfirmOpen(false);
-                    onDelete(editingDraft.uid);
-                  }}
-                >
-                  {t("common.delete")}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        ) : (
-          <span />
-        )}
+            ) : (
+              <span />
+            )}
 
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={disabled}
-            onClick={handleSaveClick}
-            className="gap-1.5"
-          >
-            <Check className="size-3.5" />
-            <span>{isEn ? "Apply" : "完成"}</span>
-          </Button>
-        </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={onClose}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={disabled}
+                onClick={handleSaveClick}
+                className="gap-1.5"
+              >
+                <Check className="size-3.5" />
+                <span>
+                  {isEdit
+                    ? isEn
+                      ? "Save Probe"
+                      : "保存探测项"
+                    : isEn
+                      ? "Add Probe"
+                      : "添加探测项"}
+                </span>
+              </Button>
+            </div>
+          </>
+        )}
       </SheetFooter>
     </>
   );

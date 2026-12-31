@@ -40,20 +40,21 @@ export function NodeStatusCell({ node, isEn }: { node: NodeView; t?: TranslateFn
   return (
     <div className="inline-flex items-center justify-center gap-1.5">
       {isOnline ? (
-        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-normal tracking-[0.071em] text-foreground uppercase">
+        <span className="inline-flex items-center gap-1.5 text-xs text-foreground">
           <span
             aria-hidden="true"
             className="size-1.5 shrink-0 rounded-full bg-[#297a3a] dark:bg-[#3dd68c]"
           />
-          <span>{isEn ? "NOMINAL" : "在线"}</span>
+          <span>{isEn ? "Online" : "在线"}</span>
         </span>
       ) : isWaiting ? (
-        <span className="inline-flex h-5 items-center gap-1 rounded-[2px] border border-dashed border-border bg-card px-1.5 font-mono text-[10px] font-normal tracking-[0.071em] text-muted-foreground uppercase">
-          <span>{isEn ? "PENDING" : "待注册"}</span>
+        <span className="inline-flex h-5 items-center gap-1 rounded-[4px] border border-dashed border-border bg-card px-1.5 text-[11px] font-medium text-muted-foreground">
+          <span>{isEn ? "Pending" : "待注册"}</span>
         </span>
       ) : (
-        <span className="inline-flex h-5 items-center rounded-[2px] bg-primary px-1.5 font-mono text-[10px] font-normal tracking-[0.071em] text-primary-foreground uppercase">
-          {isEn ? "OFFLINE" : "离线"}
+        <span className="inline-flex h-5 items-center gap-1.5 rounded-[4px] bg-destructive/10 px-1.5 text-[11px] font-medium text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_25%,transparent)]">
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
+          <span>{isEn ? "Offline" : "离线"}</span>
         </span>
       )}
 
@@ -80,7 +81,7 @@ export function NodeIdentityCell({ node, isEn }: { node: NodeView; isEn: boolean
   const hostLabel = isEn ? "Hostname" : "主机名";
 
   return (
-    <div className="mx-auto w-[180px] max-w-[180px] space-y-0.5 overflow-hidden text-left">
+    <div className="mx-auto w-[104px] max-w-[104px] space-y-0.5 overflow-hidden text-left min-[380px]:w-[114px] min-[380px]:max-w-[114px] sm:w-[144px] sm:max-w-[144px] lg:w-[156px] lg:max-w-[156px] xl:w-[180px] xl:max-w-[180px]">
       <div className="flex items-center gap-1">
         <span
           className="truncate text-[13px] font-[450] tracking-[-0.01em] text-foreground"
@@ -90,14 +91,14 @@ export function NodeIdentityCell({ node, isEn }: { node: NodeView; isEn: boolean
         </span>
       </div>
       {hostname ? (
-        <div className="flex items-center overflow-hidden font-mono text-[10px] tracking-[0.01em] text-muted-foreground">
+        <div className="hidden items-center overflow-hidden font-mono text-[10px] tracking-[0.01em] text-muted-foreground sm:flex">
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               copyInlineValue(hostname, hostLabel, isEn);
             }}
-            className="group/host inline-flex max-w-full min-w-0 items-center gap-0.5 rounded-[2px] hover:text-foreground"
+            className="group/host inline-flex max-w-full min-w-0 cursor-pointer items-center gap-0.5 rounded-[2px] hover:text-foreground"
             title={`${hostLabel}: ${hostname}`}
           >
             <span className="truncate">{hostname}</span>
@@ -105,14 +106,17 @@ export function NodeIdentityCell({ node, isEn }: { node: NodeView; isEn: boolean
           </button>
         </div>
       ) : null}
-      <div className="flex items-center gap-1.5 overflow-hidden font-mono text-[10px] tracking-[0.02em] text-muted-foreground">
+      <div className="flex items-center gap-1.5 overflow-hidden pr-px font-mono text-[10px] tracking-[0.02em] text-muted-foreground">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             copyInlineValue(id, "Node ID", isEn);
           }}
-          className="group/id inline-flex min-w-0 shrink items-center gap-0.5 rounded-[2px] hover:text-foreground"
+          className={cn(
+            "group/id inline-flex min-w-[36px] shrink cursor-pointer items-center gap-0.5 rounded-[2px] hover:text-foreground",
+            ipv4 && "hidden sm:inline-flex"
+          )}
           title={`ID: ${id}`}
         >
           <span className="truncate">{id}</span>
@@ -125,7 +129,7 @@ export function NodeIdentityCell({ node, isEn }: { node: NodeView; isEn: boolean
               e.stopPropagation();
               copyInlineValue(ipv4, "IPv4", isEn);
             }}
-            className="shrink-0 rounded-[2px] tabular-nums hover:text-foreground"
+            className="min-w-0 cursor-pointer truncate rounded-[2px] tabular-nums hover:text-foreground sm:shrink-0"
             title={`IPv4: ${ipv4}`}
           >
             {ipv4}
@@ -140,9 +144,9 @@ export function NodeIdentityCell({ node, isEn }: { node: NodeView; isEn: boolean
                   e.stopPropagation();
                   copyInlineValue(ipv6, "IPv6", isEn);
                 }}
-                className="shrink-0 rounded-[2px] px-1 text-muted-foreground uppercase shadow-[var(--geist-shadow-subtle-2)] hover:text-foreground"
+                className="hidden shrink-0 cursor-pointer rounded-[3px] border border-border px-1 leading-[14px] text-muted-foreground hover:text-foreground sm:inline-flex"
               >
-                V6
+                v6
               </button>
             </TooltipTrigger>
             <TooltipContent className="font-mono text-xs">{ipv6}</TooltipContent>
@@ -173,31 +177,34 @@ export function NodeSystemCell({
   );
   const hasUpdate = isNodeUpdateAvailable(node, serverVersion, checkedInfo);
   const shortOs = formatShortOsName(node.stats.os);
+  const versionLabel = formatVersionLabel(node.stats.agent_version);
+
+  if (shortOs === "--" && !node.stats.arch && versionLabel === "--") {
+    return <span className="font-mono text-xs text-muted-foreground">—</span>;
+  }
 
   return (
-    <div className="mx-auto w-[116px] max-w-[116px] space-y-0.5 overflow-hidden text-center">
+    <div className="mx-auto w-[122px] max-w-[122px] space-y-0.5 overflow-hidden text-center xl:w-[132px] xl:max-w-[132px]">
       <div className="truncate text-[12px] font-normal text-foreground" title={node.stats.os || ""}>
         {shortOs}
       </div>
       <div className="flex items-center justify-center gap-1 overflow-hidden font-mono text-[10px] tracking-[0.02em] text-muted-foreground">
-        {node.stats.arch ? <span className="shrink-0 uppercase">{node.stats.arch}</span> : null}
-        <span className="truncate text-[var(--ink-secondary)] tabular-nums">
-          {formatVersionLabel(node.stats.agent_version)}
-        </span>
+        {node.stats.arch ? <span className="shrink-0">{node.stats.arch}</span> : null}
+        <span className="shrink-0 text-[var(--ink-secondary)] tabular-nums">{versionLabel}</span>
         {updateMeta?.active ? (
           <span
             className={cn(
-              "inline-flex h-4 shrink-0 items-center rounded-[2px] px-1 font-mono text-[9px] tracking-[0.05em] uppercase",
+              "inline-flex h-4 shrink-0 items-center rounded-[4px] px-1 text-[10px] font-medium",
               updateMeta.tone === "critical"
-                ? "text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_35%,transparent)]"
+                ? "bg-destructive/10 text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_30%,transparent)]"
                 : "bg-secondary text-foreground shadow-[var(--geist-shadow-subtle-2)]"
             )}
           >
             {updateMeta.label}
           </span>
         ) : hasUpdate ? (
-          <span className="inline-flex h-4 shrink-0 items-center rounded-[2px] bg-primary px-1 font-mono text-[9px] tracking-[0.05em] text-primary-foreground uppercase">
-            {isEn ? "UPD" : "更新"}
+          <span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-secondary px-1.5 text-[10px] font-medium text-foreground shadow-[var(--geist-shadow-subtle-2)]">
+            {isEn ? "Update" : "可更新"}
           </span>
         ) : null}
       </div>
@@ -228,12 +235,19 @@ export function NodeActionsCell({
         size="icon-xs"
         aria-label={t("common.edit")}
         onClick={() => onEdit(node)}
+        className="hidden sm:inline-flex"
       >
         <Pencil className="size-3.5" />
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="icon-xs" aria-label={t("common.actions")}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t("common.actions")}
+            className="size-7 sm:size-6"
+          >
             <MoreHorizontal className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>

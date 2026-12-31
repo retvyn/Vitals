@@ -72,55 +72,106 @@ export function normalizeBasePath(value: string): string {
 
 export function validatePublicImageURL(
   raw: string,
-  fieldLabel: "站点 Icon" | "首页背景图" = "站点 Icon"
+  fieldLabel: "站点 Icon" | "首页背景图" = "站点 Icon",
+  locale: "zh-CN" | "en-US" = "zh-CN"
 ): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  const prefix = fieldLabel === "站点 Icon" ? "站点 Icon " : "首页背景图";
-  if (trimmed.startsWith("//")) return `${prefix}不能使用协议相对 URL。`;
-  if (trimmed.includes("\\") || hasControlChar(trimmed)) return `${prefix}地址格式无效。`;
+  const isEn = locale === "en-US";
+  const prefix = isEn
+    ? fieldLabel === "站点 Icon"
+      ? "Site icon URL"
+      : "Background image URL"
+    : fieldLabel === "站点 Icon"
+      ? "站点 Icon "
+      : "首页背景图";
+  if (trimmed.startsWith("//")) {
+    return isEn ? `${prefix} cannot be protocol-relative.` : `${prefix}不能使用协议相对 URL。`;
+  }
+  if (trimmed.includes("\\") || hasControlChar(trimmed)) {
+    return isEn ? `${prefix} format is invalid.` : `${prefix}地址格式无效。`;
+  }
 
   const schemeMatch = URL_SCHEME_RE.exec(trimmed);
   if (schemeMatch) {
     const scheme = schemeMatch[1].toLowerCase();
-    if (scheme !== "http" && scheme !== "https") return `${prefix}需为 http/https 或相对路径。`;
+    if (scheme !== "http" && scheme !== "https") {
+      return isEn
+        ? `${prefix} must use http(s):// or a relative path.`
+        : `${prefix}需为 http/https 或相对路径。`;
+    }
     const parts = parseValidHTTPURL(trimmed, { disallowFragment: true });
-    if (!parts) return `${prefix}地址格式无效。`;
-    return hasPathTraversalSegment(parts.rawPath) ? `${prefix}不能包含路径穿越。` : null;
+    if (!parts) return isEn ? `${prefix} format is invalid.` : `${prefix}地址格式无效。`;
+    return hasPathTraversalSegment(parts.rawPath)
+      ? isEn
+        ? `${prefix} cannot contain path traversal.`
+        : `${prefix}不能包含路径穿越。`
+      : null;
   }
 
   const hashIdx = trimmed.indexOf("#");
-  if (hashIdx >= 0 && trimmed.slice(hashIdx + 1) !== "") return `${prefix}地址格式无效。`;
+  if (hashIdx >= 0 && trimmed.slice(hashIdx + 1) !== "") {
+    return isEn ? `${prefix} format is invalid.` : `${prefix}地址格式无效。`;
+  }
   const beforeHash = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
   const rawPath = beforeHash.split("?", 1)[0];
   if (
     pathUnescapeOnce(rawPath) === null ||
     (!rawPath.startsWith("/") && rawPath.split("/")[0].includes(":"))
   ) {
-    return `${prefix}地址格式无效。`;
+    return isEn ? `${prefix} format is invalid.` : `${prefix}地址格式无效。`;
   }
-  return hasPathTraversalSegment(rawPath) ? `${prefix}不能包含路径穿越。` : null;
+  return hasPathTraversalSegment(rawPath)
+    ? isEn
+      ? `${prefix} cannot contain path traversal.`
+      : `${prefix}不能包含路径穿越。`
+    : null;
 }
 
-function validateHTTPBaseURLInput(raw: string, label: string): string | null {
+function validateHTTPBaseURLInput(
+  raw: string,
+  label: string,
+  locale: "zh-CN" | "en-US" = "zh-CN"
+): string | null {
+  const isEn = locale === "en-US";
   const trimmed = normalizeHTTPURLInput(raw);
   if (!trimmed) return null;
-  if (hasControlChar(trimmed)) return `${label}格式无效。`;
+  if (hasControlChar(trimmed)) return isEn ? `${label} is invalid.` : `${label}格式无效。`;
   const schemeMatch = URL_SCHEME_RE.exec(trimmed);
-  if (!schemeMatch) return `${label}格式无效。`;
+  if (!schemeMatch) return isEn ? `${label} is invalid.` : `${label}格式无效。`;
   const scheme = schemeMatch[1].toLowerCase();
-  if (scheme !== "http" && scheme !== "https") return `${label}需为 http:// 或 https:// 地址。`;
+  if (scheme !== "http" && scheme !== "https") {
+    return isEn
+      ? `${label} must start with http:// or https://.`
+      : `${label}需为 http:// 或 https:// 地址。`;
+  }
   return parseValidHTTPURL(trimmed, { disallowQuery: true, disallowFragment: true })
     ? null
-    : `${label}格式无效。`;
+    : isEn
+      ? `${label} is invalid.`
+      : `${label}格式无效。`;
 }
 
-export function validateAgentEndpointInput(raw: string): string | null {
-  return validateHTTPBaseURLInput(raw, "Agent 对接地址");
+export function validateAgentEndpointInput(
+  raw: string,
+  locale: "zh-CN" | "en-US" = "zh-CN"
+): string | null {
+  return validateHTTPBaseURLInput(
+    raw,
+    locale === "en-US" ? "Agent endpoint URL" : "Agent 对接地址",
+    locale
+  );
 }
 
-export function validatePublicSiteURLInput(raw: string): string | null {
-  return validateHTTPBaseURLInput(raw, "站点公开页地址");
+export function validatePublicSiteURLInput(
+  raw: string,
+  locale: "zh-CN" | "en-US" = "zh-CN"
+): string | null {
+  return validateHTTPBaseURLInput(
+    raw,
+    locale === "en-US" ? "Public status page URL" : "站点公开页地址",
+    locale
+  );
 }
 
 export function isValidOIDCIssuerURL(raw: string): boolean {
@@ -142,9 +193,13 @@ export function isValidOIDCIssuerURL(raw: string): boolean {
   return Boolean(parts && !isPrivateOrReservedHostLiteral(parts.rawHostname));
 }
 
-export function validateAdminPathInput(raw: string): string | null {
+export function validateAdminPathInput(
+  raw: string,
+  locale: "zh-CN" | "en-US" = "zh-CN"
+): string | null {
+  const isEn = locale === "en-US";
   const trimmed = raw.trim();
-  if (!trimmed) return "后台路径不能为空。";
+  if (!trimmed) return isEn ? "Admin path is required." : "后台路径不能为空。";
   if (
     /\s/.test(trimmed) ||
     hasControlChar(trimmed) ||
@@ -152,7 +207,9 @@ export function validateAdminPathInput(raw: string): string | null {
     /[?#]/.test(trimmed) ||
     URL_SCHEME_RE.test(trimmed)
   ) {
-    return "后台路径不能包含空格、:、\\、?、#、// 或路径穿越。";
+    return isEn
+      ? "Admin path cannot contain spaces, :, \\, ?, #, //, or path traversal."
+      : "后台路径不能包含空格、:、\\、?、#、// 或路径穿越。";
   }
   const decoded = unescapePath(trimmed, 3);
   const rawSegments = decoded.value.split("/");
@@ -165,13 +222,19 @@ export function validateAdminPathInput(raw: string): string | null {
       (s) => s === "." || s === ".." || s.includes(":") || s.includes("\\") || hasControlChar(s)
     )
   ) {
-    return "后台路径不能包含空格、:、\\、?、#、// 或路径穿越。";
+    return isEn
+      ? "Admin path cannot contain spaces, :, \\, ?, #, //, or path traversal."
+      : "后台路径不能包含空格、:、\\、?、#、// 或路径穿越。";
   }
   const segments = rawSegments.filter(Boolean);
-  if (segments.length === 0) return "后台路径不能为根路径 /。";
+  if (segments.length === 0) {
+    return isEn ? "Admin path cannot be root /." : "后台路径不能为根路径 /。";
+  }
   const normalized = `/${segments.join("/")}`;
   if (RESERVED_ADMIN_PATHS.some((p) => normalized === p || normalized.startsWith(`${p}/`))) {
-    return "后台路径不能与 /api、/assets、/ws 或 /dashboard 冲突。";
+    return isEn
+      ? "Admin path cannot conflict with /api, /assets, /ws, or /dashboard."
+      : "后台路径不能与 /api、/assets、/ws 或 /dashboard 冲突。";
   }
   return null;
 }
@@ -265,10 +328,14 @@ export function hasImportedSecretsRecovery(summary: ImportedSecretsRecoverySumma
 }
 
 export function missingSecretChannelsNotice(
-  settings: { notify_channels?: ChannelCompletenessView[] | null } | null | undefined
+  settings: { notify_channels?: ChannelCompletenessView[] | null } | null | undefined,
+  locale: "zh-CN" | "en-US" = "zh-CN"
 ): string {
   const missing = countChannelsMissingRequired(settings);
-  return missing > 0 ? `${missing} 个通知渠道需要重新填写密钥` : "";
+  if (missing <= 0) return "";
+  return locale === "en-US"
+    ? `${missing} notification ${missing === 1 ? "channel needs" : "channels need"} secret re-entry`
+    : `${missing} 个通知渠道需要重新填写密钥`;
 }
 
 const SECRET_FIELD_KEYS = new Set([

@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Compass, LayoutGrid, Search, Table2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n";
@@ -53,6 +53,33 @@ export function FleetToolbar({
   const { locale, t } = useI18n();
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState("");
+  const tabsScrollRef = useRef<HTMLDivElement | null>(null);
+  const [tabsFade, setTabsFade] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const syncFade = () => {
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+      const nextLeft = el.scrollLeft > 2;
+      const nextRight = maxScroll - el.scrollLeft > 2;
+      setTabsFade((prev) =>
+        prev.left === nextLeft && prev.right === nextRight
+          ? prev
+          : { left: nextLeft, right: nextRight }
+      );
+    };
+    syncFade();
+    el.addEventListener("scroll", syncFade, { passive: true });
+    window.addEventListener("resize", syncFade);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncFade) : null;
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", syncFade);
+      window.removeEventListener("resize", syncFade);
+      ro?.disconnect();
+    };
+  }, [groupTabs.length]);
 
   const { parentGroup, childValue } = splitGroupSelection(selectedGroup);
   const activeTab =
@@ -95,50 +122,62 @@ export function FleetToolbar({
   return (
     <section
       aria-label={t("common.filter")}
-      className="sticky top-14 z-20 -mx-4 border-b border-border bg-background/90 px-4 backdrop-blur-[18px] sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+      className="sticky top-14 z-20 -mx-4 border-b border-border bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
     >
-      {/* Single-Row 44px Fleet Bar */}
-      <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {/* Left: Clean Group Tabs + Optional Inline Status Switch */}
-        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-4 overflow-x-auto">
-          <div
-            role="group"
-            aria-label={locale === "en-US" ? "Server groups" : "节点分组"}
-            className="flex shrink-0 items-center gap-5"
-          >
-            {groupTabs.map((tab) => {
-              const isSelected = parentGroup === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => onSelectGroup(tab.id)}
-                  className={cn(
-                    "relative inline-flex h-[44px] shrink-0 items-center gap-1.5 text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
-                    isSelected
-                      ? "font-medium text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <span>{tab.label}</span>
-                  <span className="font-mono text-[11px] font-normal text-muted-foreground tabular-nums">
-                    {tab.count}
-                  </span>
-                  {isSelected ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 bottom-0 h-[1.5px] bg-foreground"
-                    />
-                  ) : null}
-                </button>
-              );
-            })}
+      {/* Single-Row 44px Fleet Bar on >=sm; Clean 2-Row Stack on Mobile */}
+      <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-0 sm:flex-nowrap sm:gap-y-2">
+        {/* Left: Scrollable Group Tabs (with dynamic edge fades) + Pinned Non-Clipping Status Switch */}
+        <div className="flex w-full min-w-0 items-center gap-3 border-b border-border/60 sm:w-auto sm:flex-1 sm:border-b-0">
+          <div className="relative min-w-0 flex-1">
+            <div
+              ref={tabsScrollRef}
+              role="group"
+              aria-label={locale === "en-US" ? "Node groups" : "节点分组"}
+              className="no-scrollbar flex items-center gap-5 overflow-x-auto"
+            >
+              {groupTabs.map((tab) => {
+                const isSelected = parentGroup === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectGroup(tab.id)}
+                    className={cn(
+                      "relative inline-flex h-[44px] shrink-0 cursor-pointer items-center gap-1.5 text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+                      isSelected ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <span>{tab.label}</span>
+                    <span className="font-mono text-[11px] font-normal text-muted-foreground tabular-nums">
+                      {tab.count}
+                    </span>
+                    {isSelected ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-x-0 bottom-0 h-[1.5px] bg-foreground"
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+            {tabsFade.left ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-linear-to-r from-background via-background/85 to-transparent"
+              />
+            ) : null}
+            {tabsFade.right ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-linear-to-l from-background via-background/85 to-transparent"
+              />
+            ) : null}
           </div>
 
           {showStatusSwitch ? (
-            <>
-              <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border" />
+            <div className="hidden shrink-0 items-center md:flex">
               <div
                 role="group"
                 aria-label={locale === "en-US" ? "Filter by status" : "按状态筛选"}
@@ -153,9 +192,9 @@ export function FleetToolbar({
                       aria-pressed={active}
                       onClick={() => onStatusFilterChange(opt.key)}
                       className={cn(
-                        "rounded-full px-2.5 py-0.5 text-[11px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+                        "cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                         active
-                          ? "bg-foreground font-medium text-background"
+                          ? "bg-foreground text-background"
                           : "text-muted-foreground hover:text-foreground"
                       )}
                     >
@@ -164,23 +203,50 @@ export function FleetToolbar({
                   );
                 })}
               </div>
-            </>
+            </div>
           ) : null}
         </div>
 
         {/* Right: Compact Search + 3-Mode View Switcher */}
-        <div className="flex shrink-0 items-center gap-2 py-1.5">
+        <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 py-2 sm:w-auto sm:flex-nowrap sm:justify-end sm:py-1.5">
+          {showStatusSwitch ? (
+            <div
+              role="group"
+              aria-label={locale === "en-US" ? "Filter by status" : "按状态筛选"}
+              className="order-3 inline-flex shrink-0 items-center gap-0.5 rounded-full bg-muted/60 p-0.5 sm:order-none md:hidden"
+            >
+              {statusOptions.map((opt) => {
+                const active = statusFilter === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onStatusFilterChange(opt.key)}
+                    className={cn(
+                      "cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+                      active
+                        ? "bg-foreground text-background"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           {hasActiveFilters ? (
             <button
               type="button"
               onClick={onResetFilters}
-              className="px-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+              className="order-4 px-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground sm:order-none"
             >
               {locale === "en-US" ? "Reset" : "重置"}
             </button>
           ) : null}
 
-          <div className="relative w-[184px] sm:w-[204px]">
+          <div className="relative order-1 min-w-[150px] flex-1 sm:order-none sm:w-[204px] sm:flex-none">
             <Search
               aria-hidden="true"
               className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -218,7 +284,7 @@ export function FleetToolbar({
                   searchInputRef.current?.blur();
                 }
               }}
-              placeholder={locale === "en-US" ? "Filter hosts…" : "搜索节点…"}
+              placeholder={locale === "en-US" ? "Search nodes…" : "搜索节点…"}
               aria-label={t("common.search")}
               className="h-7 rounded-[6px] border-0 bg-card pr-7 pl-7.5 text-xs shadow-[var(--geist-shadow-subtle-2)] placeholder:text-muted-foreground/80 [&::-webkit-search-cancel-button]:hidden"
             />
@@ -249,7 +315,7 @@ export function FleetToolbar({
           <div
             role="group"
             aria-label={locale === "en-US" ? "Fleet view mode" : "视图切换"}
-            className="inline-flex items-center rounded-[6px] bg-card p-0.5 shadow-[var(--geist-shadow-subtle-2)]"
+            className="order-2 inline-flex shrink-0 items-center rounded-[6px] bg-card p-0.5 shadow-[var(--geist-shadow-subtle-2)] sm:order-none"
           >
             {viewOptions.map((opt) => {
               const Icon = opt.icon;
@@ -261,9 +327,9 @@ export function FleetToolbar({
                   aria-pressed={active}
                   onClick={() => onViewModeChange(opt.key)}
                   className={cn(
-                    "relative inline-flex h-6 items-center gap-1 rounded-[4px] px-2 text-[11px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+                    "relative inline-flex h-6 cursor-pointer items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                     active
-                      ? "bg-primary font-medium text-primary-foreground"
+                      ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -296,9 +362,9 @@ export function FleetToolbar({
             aria-pressed={!childValue}
             onClick={() => onSelectGroup(activeTab.id)}
             className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+              "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
               !childValue
-                ? "bg-foreground font-medium text-background"
+                ? "bg-foreground text-background"
                 : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
             )}
           >
@@ -314,9 +380,9 @@ export function FleetToolbar({
                 aria-pressed={isChildSelected}
                 onClick={() => onSelectGroup(child.id)}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                   isChildSelected
-                    ? "bg-foreground font-medium text-background"
+                    ? "bg-foreground text-background"
                     : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                 )}
               >

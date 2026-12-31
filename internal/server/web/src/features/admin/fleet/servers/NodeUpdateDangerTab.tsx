@@ -1,17 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, Check, Copy, Loader2, RefreshCw, Rocket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   buildAgentDockerCommand,
@@ -47,6 +36,42 @@ export interface NodeUpdateDangerTabProps {
   onDelete: () => Promise<void>;
 }
 
+const AGENT_UPDATE_REASON_EN: Record<string, string> = {
+  当前Agent未上报远程更新能力: "This agent has not reported remote update capability.",
+  "当前 Agent 未上报远程更新能力": "This agent has not reported remote update capability.",
+  "Agent 已禁用远程更新": "Remote updates are disabled on this agent.",
+  当前平台暂不支持远程更新: "Remote updates are not supported on this platform.",
+};
+
+function localizeAgentUpdateMessage(message: string | undefined, isEn: boolean): string {
+  const trimmed = (message || "").trim();
+  if (!trimmed) {
+    return isEn
+      ? "Remote updates are disabled or unsupported on this agent."
+      : "当前 Agent 已禁用远程更新或平台暂不支持。";
+  }
+  if (!isEn) return trimmed;
+  if (AGENT_UPDATE_REASON_EN[trimmed]) return AGENT_UPDATE_REASON_EN[trimmed];
+  if (/[\u4e00-\u9fff]/.test(trimmed)) {
+    return "Remote updates are currently unavailable for this agent.";
+  }
+  return trimmed;
+}
+
+function formatAgentUpdateMode(mode: string | undefined, isEn: boolean): string {
+  switch ((mode || "").trim().toLowerCase()) {
+    case "binary":
+      return isEn ? "Direct install" : "直接安装";
+    case "docker_managed":
+      return isEn ? "Managed container" : "受管容器";
+    case "docker_unmanaged":
+    case "docker":
+      return isEn ? "Container" : "容器";
+    default:
+      return (mode || "").trim();
+  }
+}
+
 export function NodeUpdateDangerTab({
   node,
   settings,
@@ -61,7 +86,7 @@ export function NodeUpdateDangerTab({
 }: NodeUpdateDangerTabProps) {
   const { t, locale } = useI18n();
   const isEn = locale === "en-US";
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [copiedPlat, setCopiedPlat] = useState<string | null>(null);
 
   const nodeId = resolveNodeId(node);
@@ -110,21 +135,21 @@ export function NodeUpdateDangerTab({
       <div className="geist-card space-y-4 p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-1">
-            <div className="geist-eyebrow text-muted-foreground">
-              {isEn ? "REMOTE AGENT UPDATE" : "AGENT 远程更新"}
+            <div className="text-sm font-medium text-foreground">
+              {isEn ? "Remote Agent Update" : "Agent 远程更新"}
             </div>
-            <p className="text-xs text-[var(--ink-secondary)]">
+            <p className="text-xs text-muted-foreground">
               {node.agent_update_mode
-                ? `${isEn ? "Runtime mode" : "部署模式"}: ${node.agent_update_mode}`
+                ? `${isEn ? "Mode" : "部署模式"}: ${formatAgentUpdateMode(node.agent_update_mode, isEn)}`
                 : isEn
-                  ? "Inspect GitHub release metadata or dispatch an atomic self-update."
-                  : "检查最新发行版并下发原子化远程升级指令。"}
+                  ? "Check for new releases or update this agent remotely."
+                  : "检查最新发行版并下发远程升级指令。"}
             </p>
           </div>
           {updateStateMeta ? (
             <span
               className={cn(
-                "inline-flex h-5 items-center rounded-[2px] px-1.5 font-mono text-[10px] tracking-[0.071em] uppercase",
+                "inline-flex h-5 items-center rounded-[4px] px-1.5 text-[11px] font-medium",
                 updateStateMeta.tone === "critical"
                   ? "text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_35%,transparent)]"
                   : updateStateMeta.tone === "online"
@@ -137,18 +162,18 @@ export function NodeUpdateDangerTab({
           ) : null}
         </div>
 
-        <div className="grid grid-cols-2 gap-3 rounded-[6px] bg-background p-3 shadow-[var(--geist-shadow-subtle-2)]">
+        <div className="grid grid-cols-2 gap-4 border-y border-border py-3">
           <div className="space-y-0.5">
-            <div className="geist-eyebrow text-muted-foreground">
-              {isEn ? "CURRENT" : "当前版本"}
+            <div className="text-xs text-muted-foreground">
+              {isEn ? "Current Version" : "当前版本"}
             </div>
             <div className="font-mono text-sm text-foreground tabular-nums">
               {formatVersionLabel(currentVersion)}
             </div>
           </div>
           <div className="space-y-0.5">
-            <div className="geist-eyebrow text-muted-foreground">
-              {isEn ? "TARGET / LATEST" : "目标 / 最新版本"}
+            <div className="text-xs text-muted-foreground">
+              {isEn ? "Latest Version" : "目标 / 最新版本"}
             </div>
             <div className="font-mono text-sm text-foreground tabular-nums">
               {checkingUpdate
@@ -172,10 +197,7 @@ export function NodeUpdateDangerTab({
 
         {!node.agent_update_supported ? (
           <p className="text-xs text-muted-foreground">
-            {node.agent_update_message?.trim() ||
-              (isEn
-                ? "Remote updates are disabled or unsupported on this agent."
-                : "当前 Agent 已禁用远程更新或平台暂不支持。")}
+            {localizeAgentUpdateMessage(node.agent_update_message, isEn)}
           </p>
         ) : (
           <>
@@ -227,12 +249,12 @@ export function NodeUpdateDangerTab({
       {endpoint && nodeId && node.status !== "online" ? (
         <div className="geist-card space-y-3 p-4">
           <div className="space-y-1">
-            <div className="geist-eyebrow text-muted-foreground">
-              {isEn ? "RECONNECT · REUSE NODE ID" : "重装恢复命令 · 复用 NODE ID"}
+            <div className="text-sm font-medium text-foreground">
+              {isEn ? "Reconnect Existing Node" : "重装恢复命令"}
             </div>
-            <p className="text-xs text-[var(--ink-secondary)]">
+            <p className="text-xs text-muted-foreground">
               {isEn
-                ? "Execute on a reinstalled host to reconnect under this Node ID and preserve TSDB history."
+                ? "Run on a reinstalled host to reconnect under this Node ID and preserve history."
                 : "服务器重装系统后执行可复用当前 Node ID、档案配置与历史监控数据。"}
             </p>
           </div>
@@ -264,56 +286,66 @@ export function NodeUpdateDangerTab({
         <div className="flex items-start gap-2.5">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
           <div className="space-y-1">
-            <div className="geist-eyebrow text-destructive">
-              {isEn ? "DANGER ZONE" : "危险操作区"}
+            <div className="text-sm font-medium text-destructive">
+              {isEn ? "Delete Node" : "删除节点"}
             </div>
-            <p className="text-xs text-[var(--ink-secondary)]">
+            <p className="text-xs text-muted-foreground">
               {isEn
-                ? "Deleting this node permanently removes its profile and historical telemetry."
+                ? "Permanently removes this node's settings and historical metrics."
                 : "删除节点将永久移除其配置档案与历史监控数据，操作不可撤销。"}
             </p>
           </div>
         </div>
 
-        <AlertDialog open={deleteOpen} onOpenChange={(o) => !deleting && setDeleteOpen(o)}>
-          <AlertDialogTrigger asChild>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              disabled={disabled || deleting}
-              className="gap-1.5"
-            >
-              {deleting ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="size-3.5" />
-              )}
-              <span>{t("admin.servers.deleteNode")}</span>
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t("admin.servers.deleteNode")}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t("admin.servers.deleteConfirm", { name: nodeName })}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={deleting}>{t("common.cancel")}</AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
+        {confirmingDelete ? (
+          <div className="space-y-3 border-t border-destructive/20 pt-3">
+            <p className="text-xs text-foreground">
+              {t("admin.servers.deleteConfirm", { name: nodeName })}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
                 disabled={deleting}
-                onClick={(e) => {
-                  e.preventDefault();
-                  void onDelete().finally(() => setDeleteOpen(false));
-                }}
+                onClick={() => setConfirmingDelete(false)}
               >
-                {deleting ? t("common.saving") : t("common.delete")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={disabled || deleting}
+                onClick={() => void onDelete().finally(() => setConfirmingDelete(false))}
+                className="gap-1.5"
+              >
+                {deleting ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="size-3.5" />
+                )}
+                <span>{deleting ? t("common.saving") : t("admin.servers.deleteNode")}</span>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={disabled || deleting}
+            onClick={() => setConfirmingDelete(true)}
+            className="gap-1.5"
+          >
+            {deleting ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="size-3.5" />
+            )}
+            <span>{t("admin.servers.deleteNode")}</span>
+          </Button>
+        )}
       </div>
     </div>
   );

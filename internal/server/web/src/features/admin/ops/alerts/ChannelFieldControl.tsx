@@ -8,6 +8,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useI18n } from "@/lib/i18n";
 import type { ChannelDraft, ChannelFieldSpec } from "@/lib/notify-channels";
 import { FieldError, SheetFieldLabel } from "../ops-shared";
 
@@ -28,6 +29,10 @@ export function ChannelFieldControl({
   onChange,
   onToggleClear,
 }: ChannelFieldControlProps) {
+  const { locale } = useI18n();
+  const isEn = locale === "en-US";
+  const fieldLabel = isEn ? field.labelEn || field.label : field.label;
+  const fieldHint = isEn ? field.hintEn || field.hint : field.hint;
   const fieldId = `notify-channel-${field.key}`;
   const value = (field.secret ? form.secrets[field.key] : form.config[field.key]) || "";
   const isSet = field.secret ? Boolean(form.secretsSet[field.key]) : false;
@@ -37,8 +42,8 @@ export function ChannelFieldControl({
     return (
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-0.5">
-          <SheetFieldLabel htmlFor={fieldId}>{field.label}</SheetFieldLabel>
-          {field.hint ? <p className="text-[12px] text-muted-foreground">{field.hint}</p> : null}
+          <SheetFieldLabel htmlFor={fieldId}>{fieldLabel}</SheetFieldLabel>
+          {fieldHint ? <p className="text-[12px] text-muted-foreground">{fieldHint}</p> : null}
         </div>
         <Switch
           id={fieldId}
@@ -54,24 +59,24 @@ export function ChannelFieldControl({
     const selectVal = value || field.defaultOption || field.options[0].value;
     return (
       <div className="space-y-1.5">
-        <SheetFieldLabel htmlFor={fieldId}>{field.label}</SheetFieldLabel>
+        <SheetFieldLabel htmlFor={fieldId}>{fieldLabel}</SheetFieldLabel>
         <Select
           value={selectVal}
           disabled={disabled}
           onValueChange={(next) => onChange(field, next)}
         >
-          <SelectTrigger id={fieldId} className="w-full font-mono text-xs">
+          <SelectTrigger id={fieldId} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {field.options.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value} className="font-mono text-xs">
-                {opt.label}
+              <SelectItem key={opt.value} value={opt.value}>
+                {isEn ? opt.labelEn || opt.label : opt.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {field.hint ? <p className="text-[12px] text-muted-foreground">{field.hint}</p> : null}
+        {fieldHint ? <p className="text-[12px] text-muted-foreground">{fieldHint}</p> : null}
         <FieldError message={error} />
       </div>
     );
@@ -80,7 +85,7 @@ export function ChannelFieldControl({
   return (
     <div className="space-y-1.5">
       <SheetFieldLabel htmlFor={fieldId} required={field.required}>
-        {field.label}
+        {fieldLabel}
       </SheetFieldLabel>
       {field.secret ? (
         <SensitiveInput
@@ -109,7 +114,7 @@ export function ChannelFieldControl({
           onChange={(e) => onChange(field, e.target.value)}
         />
       )}
-      {field.hint ? <p className="text-[12px] text-muted-foreground">{field.hint}</p> : null}
+      {fieldHint ? <p className="text-[12px] text-muted-foreground">{fieldHint}</p> : null}
       <FieldError message={error} />
     </div>
   );

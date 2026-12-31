@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Plus } from "lucide-react";
 import { PageHeader } from "@/components/shared";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -95,26 +95,23 @@ export default function DashboardPage({
   );
 
   const throughputSeries = useMemo(() => {
-    if (throughputSamples.length >= 2) return throughputSamples;
-    const perNode = nodes
-      .filter((n) => n.status === "online")
-      .map(
-        (n) =>
-          Math.max(0, Number(n.stats?.network?.tx_bytes_per_sec) || 0) +
-          Math.max(0, Number(n.stats?.network?.rx_bytes_per_sec) || 0)
-      );
-    if (perNode.length >= 2) return perNode;
-    return [trafficKpis.totalBytesPerSec, trafficKpis.totalBytesPerSec];
-  }, [nodes, throughputSamples, trafficKpis.totalBytesPerSec]);
+    if (throughputSamples.length > 0) return throughputSamples;
+    return [trafficKpis.totalBytesPerSec];
+  }, [throughputSamples, trafficKpis.totalBytesPerSec]);
 
   return (
     <div className="mx-auto w-full max-w-[1280px] space-y-6">
       <PageHeader
         title={t("admin.dashboard.title")}
-        description={t("admin.dashboard.subtitle")}
         actions={
-          <Button type="button" size="sm" onClick={() => onNavigate("servers", null)}>
-            {t("admin.servers.installAgent")}
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => onNavigate("servers", null)}
+            className="gap-1.5"
+          >
+            <Plus className="size-3.5" />
+            <span>{t("admin.servers.installAgent")}</span>
           </Button>
         }
       />

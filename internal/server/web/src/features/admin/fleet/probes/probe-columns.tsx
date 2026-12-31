@@ -1,5 +1,9 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { Pencil, Trash2 } from "lucide-react";
+import {
+  TABLE_RESPONSIVE_BREAKPOINTS,
+  type DataTableColumnMeta,
+} from "@/components/shared/data-table-responsive";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { I18nKey } from "@/lib/i18n";
@@ -43,8 +47,13 @@ export function buildProbeColumns({
       id: "name",
       header: t("admin.probes.name"),
       accessorFn: (row) => row.item.name || "",
+      enableHiding: false,
+      meta: {
+        sticky: "left",
+        cellClassName: "max-w-[160px] sm:max-w-[220px]",
+      } satisfies DataTableColumnMeta,
       cell: ({ row }) => (
-        <span className="text-[13px] font-[450] tracking-[-0.01em] text-foreground">
+        <span className="block truncate text-[13px] font-[450] tracking-[-0.01em] text-foreground">
           {row.original.item.name || (isEn ? "Untitled Probe" : "未命名探测目标")}
         </span>
       ),
@@ -53,20 +62,11 @@ export function buildProbeColumns({
       id: "type",
       header: t("admin.probes.type"),
       accessorFn: (row) => resolveProbeType(row.item),
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.tablet } satisfies DataTableColumnMeta,
       cell: ({ row }) => {
         const proto = resolveProbeType(row.original.item);
-        const isTcp = proto === "tcp";
         return (
-          <span
-            className={cn(
-              "inline-flex h-5 items-center rounded-[2px] px-1.5 font-mono text-[10px] font-normal tracking-[0.071em] uppercase",
-              isTcp
-                ? "bg-primary text-primary-foreground"
-                : "bg-card text-foreground shadow-[var(--geist-shadow-subtle-2)]"
-            )}
-          >
-            {proto}
-          </span>
+          <span className="font-mono text-xs text-muted-foreground">{proto.toUpperCase()}</span>
         );
       },
     },
@@ -75,7 +75,7 @@ export function buildProbeColumns({
       header: t("admin.probes.host"),
       accessorFn: (row) => formatProbeEndpoint(row.item),
       cell: ({ row }) => (
-        <span className="font-mono text-xs text-foreground">
+        <span className="block max-w-[140px] truncate font-mono text-xs text-foreground sm:max-w-none">
           {formatProbeEndpoint(row.original.item)}
         </span>
       ),
@@ -84,6 +84,7 @@ export function buildProbeColumns({
       id: "interval",
       header: t("admin.probes.interval"),
       accessorFn: (row) => Number(row.item.interval_sec || 0),
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.tablet } satisfies DataTableColumnMeta,
       cell: ({ row }) => (
         <span className="font-mono text-xs text-muted-foreground tabular-nums">
           {formatProbeInterval(row.original.item, locale)}
@@ -94,6 +95,7 @@ export function buildProbeColumns({
       id: "scope",
       header: t("admin.probes.scope"),
       accessorFn: (row) => row.item.scope?.mode || "none",
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.desktop } satisfies DataTableColumnMeta,
       cell: ({ row }) => {
         const item = row.original.item;
         const scope = normalizeProbeScope(item.scope);
@@ -103,13 +105,13 @@ export function buildProbeColumns({
           const { match } = row.original;
           if (match.manual > 0) {
             return (
-              <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.05em] text-[var(--ink-secondary)] uppercase shadow-[var(--geist-shadow-subtle-2)]">
-                {isEn ? `MANUAL · ${match.manual}` : `手动分配 · ${match.manual}`}
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {isEn ? `Manual (${match.manual})` : `手动分配 (${match.manual})`}
               </span>
             );
           }
           return (
-            <span className="inline-flex h-5 items-center rounded-[2px] border border-dashed border-border px-1.5 font-mono text-[10px] tracking-[0.05em] text-muted-foreground uppercase">
+            <span className="inline-flex h-5 items-center rounded-[4px] border border-dashed border-border px-1.5 text-[11px] text-muted-foreground">
               {t("shared.scope.none")}
             </span>
           );
@@ -117,32 +119,39 @@ export function buildProbeColumns({
 
         if (scope.mode === "all") {
           return (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="inline-flex h-5 items-center rounded-[2px] bg-secondary px-1.5 font-mono text-[10px] tracking-[0.05em] text-foreground uppercase">
-                {t("shared.scope.all")}
-              </span>
-              {excludedCount > 0 ? (
-                <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.05em] text-muted-foreground uppercase tabular-nums shadow-[var(--geist-shadow-subtle-2)]">
-                  {isEn ? `-${excludedCount} EXCL` : `排除 ${excludedCount}`}
-                </span>
-              ) : null}
-            </div>
+            <span className="text-xs text-foreground tabular-nums">
+              {t("shared.scope.all")}
+              {excludedCount > 0
+                ? isEn
+                  ? ` (-${excludedCount} excluded)`
+                  : `（排除 ${excludedCount}）`
+                : ""}
+            </span>
           );
         }
 
         const gCount = scope.groups?.length ?? 0;
         const nCount = scope.nodes?.length ?? 0;
+        const parts: string[] = [];
+        if (gCount > 0) {
+          parts.push(isEn ? `${gCount} ${gCount === 1 ? "group" : "groups"}` : `${gCount} 个分组`);
+        }
+        if (nCount > 0) {
+          parts.push(isEn ? `${nCount} ${nCount === 1 ? "node" : "nodes"}` : `${nCount} 台节点`);
+        }
+        const summary =
+          parts.length > 0
+            ? parts.join(", ")
+            : t("shared.scope.summaryInclude", { nodes: nCount, groups: gCount });
         return (
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.04em] text-foreground shadow-[var(--geist-shadow-subtle-2)]">
-              {t("shared.scope.summaryInclude", { nodes: nCount, groups: gCount })}
-            </span>
-            {excludedCount > 0 ? (
-              <span className="inline-flex h-5 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] tracking-[0.05em] text-muted-foreground uppercase tabular-nums shadow-[var(--geist-shadow-subtle-2)]">
-                {isEn ? `-${excludedCount}` : `排除 ${excludedCount}`}
-              </span>
-            ) : null}
-          </div>
+          <span className="text-xs text-foreground tabular-nums">
+            {summary}
+            {excludedCount > 0
+              ? isEn
+                ? ` (-${excludedCount} excluded)`
+                : `（排除 ${excludedCount}）`
+              : ""}
+          </span>
         );
       },
     },
@@ -150,6 +159,7 @@ export function buildProbeColumns({
       id: "matched",
       header: isEn ? "Active Nodes" : "覆盖节点",
       accessorFn: (row) => row.match.total,
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.tablet } satisfies DataTableColumnMeta,
       cell: ({ row, table }) => {
         const { match } = row.original;
         const totalNodes =
@@ -177,10 +187,10 @@ export function buildProbeColumns({
                 </span>
               </span>
             </TooltipTrigger>
-            <TooltipContent className="font-mono text-xs">
+            <TooltipContent className="text-xs tabular-nums">
               {isEn
-                ? `Auto-scoped: ${match.scoped} · Manual: ${match.manual}`
-                : `范围自动下发：${match.scoped} 台 · 手动选择：${match.manual} 台`}
+                ? `Auto-scoped: ${match.scoped}, Manual: ${match.manual}`
+                : `范围自动下发：${match.scoped} 台，手动选择：${match.manual} 台`}
             </TooltipContent>
           </Tooltip>
         );
@@ -188,9 +198,10 @@ export function buildProbeColumns({
     },
     {
       id: "actions",
-      header: t("common.actions"),
+      header: () => <span className="sr-only">{t("common.actions")}</span>,
       enableSorting: false,
       enableHiding: false,
+      meta: { sticky: "right", cellClassName: "w-[76px]" } satisfies DataTableColumnMeta,
       cell: ({ row }) => {
         const draft = row.original;
         return (

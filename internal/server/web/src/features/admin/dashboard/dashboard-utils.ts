@@ -26,7 +26,8 @@ export interface TrafficKpis {
   totalBytesPerSec: number;
 }
 
-export type AttentionReason = "offline" | "cpu" | "memory" | "disk" | "quota" | "expiry";
+export type AttentionReason =
+  "offline" | "pending" | "cpu" | "memory" | "disk" | "quota" | "expiry";
 export type AttentionSeverity = "critical" | "warning" | "healthy";
 
 export interface AttentionNodeRow {
@@ -46,6 +47,7 @@ export interface AttentionNodeRow {
   rxBytesPerSec: number;
   uptimeSec: number;
   reasons: AttentionReason[];
+  criticalReasons: AttentionReason[];
   severity: AttentionSeverity;
 }
 
@@ -111,41 +113,66 @@ export function deriveAttentionRows(
     const rxRaw = Number(stats?.network?.rx_bytes_per_sec);
 
     const reasons: AttentionReason[] = [];
+    const criticalReasons: AttentionReason[] = [];
     let severity: AttentionSeverity = "healthy";
 
-    if (!online) {
+    if (node.status === "waiting_registration") {
+      reasons.push("pending");
+      severity = "warning";
+    } else if (!online) {
       reasons.push("offline");
+      criticalReasons.push("offline");
       severity = "critical";
     } else {
       if (cpuPct !== null && cpuPct >= 75) {
         reasons.push("cpu");
-        if (cpuPct >= 90) severity = "critical";
-        else if (severity === "healthy") severity = "warning";
+        if (cpuPct >= 90) {
+          criticalReasons.push("cpu");
+          severity = "critical";
+        } else if (severity === "healthy") {
+          severity = "warning";
+        }
       }
       if (memPct !== null && memPct >= 75) {
         reasons.push("memory");
-        if (memPct >= 90) severity = "critical";
-        else if (severity === "healthy") severity = "warning";
+        if (memPct >= 90) {
+          criticalReasons.push("memory");
+          severity = "critical";
+        } else if (severity === "healthy") {
+          severity = "warning";
+        }
       }
       if (diskPct !== null && diskPct >= 75) {
         reasons.push("disk");
-        if (diskPct >= 90) severity = "critical";
-        else if (severity === "healthy") severity = "warning";
+        if (diskPct >= 90) {
+          criticalReasons.push("disk");
+          severity = "critical";
+        } else if (severity === "healthy") {
+          severity = "warning";
+        }
       }
     }
 
     const quota = formatTrafficQuota(node);
     if (quota.percent !== null && quota.percent >= 85) {
       reasons.push("quota");
-      if (quota.percent >= 95) severity = "critical";
-      else if (severity === "healthy") severity = "warning";
+      if (quota.percent >= 95) {
+        criticalReasons.push("quota");
+        severity = "critical";
+      } else if (severity === "healthy") {
+        severity = "warning";
+      }
     }
 
     const expiry = formatExpiry(node.expire_at, locale);
     if (expiry.state === "expired" || expiry.state === "soon") {
       reasons.push("expiry");
-      if (expiry.state === "expired") severity = "critical";
-      else if (severity === "healthy") severity = "warning";
+      if (expiry.state === "expired") {
+        criticalReasons.push("expiry");
+        severity = "critical";
+      } else if (severity === "healthy") {
+        severity = "warning";
+      }
     }
 
     const peakPct = Math.max(cpuPct ?? 0, memPct ?? 0, diskPct ?? 0);
@@ -167,6 +194,7 @@ export function deriveAttentionRows(
       rxBytesPerSec: online && Number.isFinite(rxRaw) && rxRaw > 0 ? rxRaw : 0,
       uptimeSec: Number(stats?.uptime_sec || 0),
       reasons,
+      criticalReasons,
       severity,
     });
   }

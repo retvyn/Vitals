@@ -20,8 +20,7 @@ export function LoginAlerts({ errorType, errorMessage, lockTimeLeft }: LoginAler
     return (
       <Alert>
         <AlertTriangle aria-hidden="true" className="size-4 text-foreground" />
-        <AlertTitle>{t("admin.login.errorExpired")}</AlertTitle>
-        {errorMessage ? <AlertDescription>{errorMessage}</AlertDescription> : null}
+        <AlertTitle>{errorMessage || t("admin.login.errorExpired")}</AlertTitle>
       </Alert>
     );
   }
@@ -38,15 +37,13 @@ export function LoginAlerts({ errorType, errorMessage, lockTimeLeft }: LoginAler
     return (
       <Alert variant="destructive">
         <Lock aria-hidden="true" className="size-4" />
-        <AlertTitle className="font-mono text-[12px] tracking-[0.04em] tabular-nums">
+        <AlertTitle className="tabular-nums">
           {lockTimeLeft > 0
             ? t("admin.login.errorLocked", { sec: lockTimeLeft })
             : t("admin.login.errorInvalid")}
         </AlertTitle>
         {errorMessage ? (
-          <AlertDescription className="font-mono text-xs tabular-nums">
-            {errorMessage}
-          </AlertDescription>
+          <AlertDescription className="tabular-nums">{errorMessage}</AlertDescription>
         ) : null}
       </Alert>
     );
@@ -112,7 +109,7 @@ export function LoginOAuthSection({
               <Separator className="flex-1" />
             </div>
           ) : (
-            <p className="text-center font-mono text-[11px] text-muted-foreground">
+            <p className="text-center text-xs text-muted-foreground">
               {t("admin.login.passwordDisabled")}
             </p>
           )}

@@ -110,7 +110,7 @@ export const PublicTopbar = memo(function PublicTopbar({
   const isDark = resolvedTheme === "dark";
 
   return (
-    <header className="sticky top-0 z-30 h-14 w-full border-b border-border/75 bg-background/85 backdrop-blur-[20px]">
+    <header className="sticky top-0 z-30 h-14 w-full border-b border-border bg-background">
       <div className="mx-auto flex h-full max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         {/* Left: Monochrome Vitals Pulse Mark + Home Title & Subtitle */}
         <div className="flex min-w-0 items-center">
@@ -125,8 +125,11 @@ export const PublicTopbar = memo(function PublicTopbar({
             </span>
             {homeSubtitle ? (
               <>
-                <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border" />
-                <span className="min-w-0 truncate text-[12px] font-normal text-muted-foreground">
+                <span
+                  aria-hidden="true"
+                  className="hidden h-3.5 w-px shrink-0 bg-border sm:inline"
+                />
+                <span className="hidden min-w-0 truncate text-[12px] font-normal text-muted-foreground sm:inline">
                   {homeSubtitle}
                 </span>
               </>
@@ -182,7 +185,15 @@ export const PublicTopbar = memo(function PublicTopbar({
               </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom">
-              <span className="text-[11px]">Paper / Carbon</span>
+              <span className="text-[11px]">
+                {locale === "zh-CN"
+                  ? isDark
+                    ? "切换浅色模式"
+                    : "切换深色模式"
+                  : isDark
+                    ? "Switch to light mode"
+                    : "Switch to dark mode"}
+              </span>
             </TooltipContent>
           </Tooltip>
 

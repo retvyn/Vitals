@@ -96,7 +96,7 @@ export function AlertRuleSheet({
 
   const handlePreview = async () => {
     if (previewing) return;
-    const nextErrors = validateRuleDraft(form);
+    const nextErrors = validateRuleDraft(form, locale);
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       focusFieldElement(`alert-rule-${Object.keys(nextErrors)[0]}`);
@@ -121,7 +121,7 @@ export function AlertRuleSheet({
 
   const handleDone = () => {
     if (previewing) return;
-    const nextErrors = validateRuleDraft(form);
+    const nextErrors = validateRuleDraft(form, locale);
     if (missingChannelIds.length > 0) {
       nextErrors.channels = bi(
         locale,
@@ -255,7 +255,7 @@ export function AlertRuleSheet({
               <span>{t("admin.alerts.preview")}</span>
             </Button>
             <Button type="button" size="sm" disabled={previewing} onClick={handleDone}>
-              {t("common.confirm")}
+              {isNew ? bi(locale, "添加规则", "Add Rule") : bi(locale, "保存规则", "Save Rule")}
             </Button>
           </div>
         </SheetFooter>

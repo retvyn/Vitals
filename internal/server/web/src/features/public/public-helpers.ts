@@ -225,12 +225,12 @@ export function formatNodeQuotaTooltip(node: NodeView, locale: Locale): string {
     ? formatShortDate(node.traffic_cycle_start, locale)
     : "";
   if (locale === "en-US") {
-    return `${quota.label} (${quota.percent.toFixed(1)}%) · ${mode} · Resets day ${resetDay}${
-      cycleStart ? ` · From ${cycleStart}` : ""
+    return `${quota.label} (${quota.percent.toFixed(1)}%), ${mode}, resets day ${resetDay}${
+      cycleStart ? `, from ${cycleStart}` : ""
     }`;
   }
-  return `${quota.label} (${quota.percent.toFixed(1)}%) · ${mode} · 每月 ${resetDay} 日重置${
-    cycleStart ? ` · 始于 ${cycleStart}` : ""
+  return `${quota.label} (${quota.percent.toFixed(1)}%)，${mode}，每月 ${resetDay} 日重置${
+    cycleStart ? `，始于 ${cycleStart}` : ""
   }`;
 }
 
@@ -263,7 +263,7 @@ export function formatNodeExpiryBadge(
   }
   const renewing = Boolean(node.auto_renew);
   const dateText = formatShortDate(node.expire_at, locale);
-  const renewSuffix = renewing ? (locale === "en-US" ? " · Auto-renew" : " · 自动续费") : "";
+  const renewSuffix = renewing ? (locale === "en-US" ? " (Auto-renew)" : "（自动续费）") : "";
   const isException =
     exp.state === "expired" || (exp.remainingDays !== null && exp.remainingDays <= 14);
   const shortLabel =
@@ -272,7 +272,9 @@ export function formatNodeExpiryBadge(
         ? "EXP"
         : "已到期"
       : exp.remainingDays !== null
-        ? `${exp.remainingDays}d`
+        ? locale === "en-US"
+          ? `${exp.remainingDays}d`
+          : `${exp.remainingDays}天`
         : "";
   return {
     label: exp.label,

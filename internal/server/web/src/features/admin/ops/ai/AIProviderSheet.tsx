@@ -105,7 +105,7 @@ export function AIProviderSheet({
         bi(
           locale,
           "修改 Base URL 或内网开关后需先保存，或填写新 API Key 后再拉取模型。",
-          "Save endpoint changes first, or provide an API key to fetch models with the draft URL."
+          "Save endpoint changes first, or provide an API key to fetch models with the new URL."
         )
       );
       return;
@@ -127,7 +127,11 @@ export function AIProviderSheet({
         model: cur.model.trim() || models[0] || "",
       }));
       toast.success(
-        bi(locale, `已获取 ${models.length} 个模型`, `Fetched ${models.length} model(s)`)
+        bi(
+          locale,
+          `已获取 ${models.length} 个模型`,
+          `Fetched ${models.length} ${models.length === 1 ? "model" : "models"}`
+        )
       );
     } catch (error) {
       if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError"))
@@ -150,7 +154,7 @@ export function AIProviderSheet({
         bi(
           locale,
           "端点或模型有未保存修改，请先保存，或填写新 API Key 后再测试。",
-          "Save endpoint/model edits first, or enter an API key to test the draft directly."
+          "Save endpoint/model edits first, or enter an API key to test unsaved changes directly."
         )
       );
       return;
@@ -205,7 +209,9 @@ export function AIProviderSheet({
             <span>
               {isNew ? t("admin.ai.addProvider") : form.name || t("admin.ai.compatSection")}
             </span>
-            <AIProviderStatusBadge status={form.status} locale={locale} />
+            {form.status === "verified" ? (
+              <AIProviderStatusBadge status={form.status} locale={locale} />
+            ) : null}
           </SheetTitle>
           <SheetDescription className="text-[13px] leading-[1.54]">
             {bi(
@@ -278,8 +284,8 @@ export function AIProviderSheet({
                 <p className="text-[12px] text-muted-foreground">
                   {bi(
                     locale,
-                    "默认阻止私网与环回地址（SSRF 防护）。",
-                    "Private and loopback addresses are blocked by default."
+                    "默认阻止私有网络与本机地址。",
+                    "Private and local network addresses are blocked by default."
                   )}
                 </p>
               </div>
@@ -294,7 +300,7 @@ export function AIProviderSheet({
             </div>
 
             {form.allowPrivateBaseURL ? (
-              <OpsNotice title={bi(locale, "SSRF 内网放行已开启", "Private / LAN egress enabled")}>
+              <OpsNotice title={bi(locale, "已允许内网地址访问", "Private / LAN egress enabled")}>
                 {bi(
                   locale,
                   "请确保 Base URL 仅指向受信任的内部模型服务。",
@@ -365,7 +371,9 @@ export function AIProviderSheet({
               <span>{testing ? t("common.testing") : t("admin.ai.testConnection")}</span>
             </Button>
             <Button type="button" size="sm" disabled={busy} onClick={handleDone}>
-              {t("common.confirm")}
+              {isNew
+                ? bi(locale, "添加服务商", "Add Provider")
+                : bi(locale, "保存服务商", "Save Provider")}
             </Button>
           </div>
         </SheetFooter>

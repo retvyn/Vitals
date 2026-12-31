@@ -16,7 +16,7 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        "flex size-full flex-col overflow-hidden rounded-[6px]! bg-popover p-1 text-popover-foreground",
+        "flex size-full flex-col overflow-hidden rounded-[6px]! bg-popover text-popover-foreground",
         className
       )}
       {...props}
@@ -44,7 +44,10 @@ function CommandDialog({
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <DialogContent
-        className={cn("top-1/3 translate-y-0 overflow-hidden rounded-[6px]! p-0", className)}
+        className={cn(
+          "top-[16vh] translate-y-0 overflow-hidden rounded-[6px]! p-0 shadow-[var(--geist-shadow-subtle),0_20px_56px_-16px_rgba(0,0,0,0.24)] duration-0 sm:max-w-lg dark:shadow-[var(--geist-shadow-subtle),0_24px_64px_-16px_rgba(0,0,0,0.72)] data-open:animate-none data-closed:animate-none",
+          className
+        )}
         showCloseButton={showCloseButton}
       >
         {children}
@@ -58,21 +61,19 @@ function CommandInput({
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
-    <div data-slot="command-input-wrapper" className="p-1 pb-0">
-      <div className="flex h-8 w-full items-center gap-2 rounded-[6px] border border-border bg-background px-2">
-        <SearchIcon
-          aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground opacity-50"
-        />
-        <CommandPrimitive.Input
-          data-slot="command-input"
-          className={cn(
-            "w-full bg-transparent text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-            className
-          )}
-          {...props}
-        />
-      </div>
+    <div
+      data-slot="command-input-wrapper"
+      className="flex h-11 w-full items-center gap-2.5 border-b border-border px-3.5"
+    >
+      <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground opacity-60" />
+      <CommandPrimitive.Input
+        data-slot="command-input"
+        className={cn(
+          "w-full bg-transparent text-sm text-foreground outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
+          className
+        )}
+        {...props}
+      />
     </div>
   );
 }
@@ -82,7 +83,7 @@ function CommandList({ className, ...props }: React.ComponentProps<typeof Comman
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
+        "no-scrollbar max-h-72 scroll-py-1.5 overflow-x-hidden overflow-y-auto p-1 outline-none",
         className
       )}
       {...props}
@@ -111,7 +112,7 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "overflow-hidden p-1 text-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:font-mono **:[[cmdk-group-heading]]:text-[11px] **:[[cmdk-group-heading]]:font-normal **:[[cmdk-group-heading]]:tracking-[0.071em] **:[[cmdk-group-heading]]:text-muted-foreground **:[[cmdk-group-heading]]:uppercase",
+        "overflow-hidden p-1 text-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
         className
       )}
       {...props}
@@ -157,7 +158,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<"span">) 
     <span
       data-slot="command-shortcut"
       className={cn(
-        "ml-auto font-mono text-[11px] tracking-[0.071em] text-muted-foreground uppercase group-data-selected/command-item:text-foreground",
+        "ml-auto font-mono text-[11px] text-muted-foreground group-data-selected/command-item:text-foreground",
         className
       )}
       {...props}

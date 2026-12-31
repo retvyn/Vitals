@@ -74,17 +74,18 @@
   color-scheme: light;
 
   /* Paper Light Surfaces, Elevation & Ink Ladder */
-  --surface-inverted-surface: #171717;
-  --surface-inverted-foreground: #ffffff;
+  --surface-inverted-surface: #141414;
+  --surface-inverted-foreground: #fafafa;
+  --surface-inverted-shadow: 0 0 0 1px rgba(0, 0, 0, 0.14);
   --triangle-ink: #000000;
   --geist-shadow-subtle: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 0 0 2px #fafafa;
   --geist-shadow-subtle-2: 0 0 0 1px #ebebeb;
-  --paper-grid-line: rgba(23, 23, 23, 0.045);
-  --paper-grid-dot: rgba(23, 23, 23, 0.14);
   --ink-secondary: #4d4d4d;
   --ink-subtle: #8f8f8f;
   --ink-faint: #c9c9c9;
   --ink-terminal: #297a3a;
+  --ease-out-expo: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   /* Semantic Tokens (Paper Light) */
   --background: #fafafa;
@@ -109,14 +110,14 @@
 .dark {
   color-scheme: dark;
 
-  /* Carbon Dark Tonal Inversion */
-  --surface-inverted-surface: #ededed;
-  --surface-inverted-foreground: #0a0a0a;
+  /* Carbon Dark Tonal Elevation (Featured instrument chassis stays dark, never glares white) */
+  --surface-inverted-surface: #161616;
+  --surface-inverted-foreground: #f2f2f2;
+  --surface-inverted-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --triangle-ink: #ffffff;
   --geist-shadow-subtle: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 0 0 2px #0a0a0a;
   --geist-shadow-subtle-2: 0 0 0 1px #222222;
-  --paper-grid-line: rgba(237, 237, 237, 0.045);
-  --paper-grid-dot: rgba(237, 237, 237, 0.16);
   --ink-secondary: #a1a1a1;
   --ink-subtle: #666666;
   --ink-faint: #2a2a2a;
@@ -146,6 +147,7 @@
   html {
     font-family: var(--font-geist-sans);
     scrollbar-gutter: stable;
+    scrollbar-color: var(--ink-faint) transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -155,8 +157,14 @@
     @apply border-border outline-ring/40;
   }
 
+  ::selection {
+    background-color: var(--foreground);
+    color: var(--background);
+  }
+
   body {
     @apply bg-background text-foreground;
+    caret-color: var(--foreground);
     font-feature-settings:
       "calt" 0,
       "rlig" 1,
@@ -176,31 +184,7 @@
   background-color: var(--surface-inverted-surface);
   color: var(--surface-inverted-foreground);
   border-radius: 6px;
-}
-
-.geist-eyebrow {
-  font-family: var(--font-geist-mono);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.5;
-  letter-spacing: 0.071em;
-  text-transform: uppercase;
-  font-feature-settings:
-    "calt" 0,
-    "rlig" 1,
-    "ss11" 1;
-}
-
-.bg-paper-grid {
-  background-image:
-    radial-gradient(circle at 0 0, var(--paper-grid-dot) 0.75px, transparent 0.75px),
-    linear-gradient(to right, var(--paper-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--paper-grid-line) 1px, transparent 1px);
-  background-size:
-    24px 24px,
-    24px 24px,
-    24px 24px;
-  background-position: -0.5px -0.5px;
+  box-shadow: var(--surface-inverted-shadow);
 }
 
 @media (prefers-reduced-motion: reduce) {

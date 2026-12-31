@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import { useReducedMotion, useTheme } from "@/lib/theme";
 import type { NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -8,6 +9,7 @@ import {
   computeFocusGlobeOrientation,
   computeInitialGlobeOrientation,
   renderGlobalSignalFrame,
+  resolve2DBounds,
   type GlobeProjectionMode,
   type ProjectedBeacon,
 } from "./globe-renderer";
@@ -56,6 +58,7 @@ export function GlobalSignalCanvas({
   interactive = true,
   className,
 }: GlobalSignalCanvasProps) {
+  const { locale } = useI18n();
   const { resolvedTheme } = useTheme();
   const prefersReducedMotion = useReducedMotion();
   const isDark = resolvedTheme === "dark";
@@ -103,6 +106,7 @@ export function GlobalSignalCanvas({
     size,
     mode,
     isDark,
+    locale,
     beacons,
     arcs,
     selectedNodeId,
@@ -148,6 +152,7 @@ export function GlobalSignalCanvas({
       size,
       mode,
       isDark,
+      locale,
       beacons,
       arcs,
       selectedNodeId,
@@ -157,7 +162,17 @@ export function GlobalSignalCanvas({
     if (prefersReducedMotion) {
       drawOnceRef.current?.();
     }
-  }, [size, mode, isDark, beacons, arcs, selectedNodeId, selectedRegion, prefersReducedMotion]);
+  }, [
+    size,
+    mode,
+    isDark,
+    locale,
+    beacons,
+    arcs,
+    selectedNodeId,
+    selectedRegion,
+    prefersReducedMotion,
+  ]);
 
   useEffect(() => {
     hoveredIdRef.current = hoveredId;
@@ -215,6 +230,7 @@ export function GlobalSignalCanvas({
         rotLat: rotRef.current.lat,
         timeSec: elapsed,
         isDark: state.isDark,
+        locale: state.locale,
         beacons: state.beacons,
         arcs: state.arcs,
         hoveredId: hoveredIdRef.current,
@@ -423,6 +439,15 @@ export function GlobalSignalCanvas({
     }
   };
 
+  const modeToggleStyle = useMemo(() => {
+    if (mode !== "2d") return undefined;
+    const bounds = resolve2DBounds(size.width, size.height);
+    const rightInset = Math.max(8, Math.round(size.width - (bounds.left + bounds.mapW)));
+    const gutterBelow = Math.max(0, size.height - (bounds.top + bounds.mapH));
+    const bottomInset = Math.max(2, Math.round((gutterBelow - 24) * 0.5));
+    return { right: rightInset, bottom: bottomInset };
+  }, [mode, size.height, size.width]);
+
   return (
     <div
       ref={wrapRef}
@@ -432,33 +457,31 @@ export function GlobalSignalCanvas({
       {showModeToggle ? (
         <div
           role="group"
-          aria-label="Map projection"
-          className="absolute right-1 bottom-1 z-10 inline-flex items-center gap-1 font-mono text-[11px] opacity-60 transition-opacity hover:opacity-100"
+          aria-label={locale === "zh-CN" ? "地图投影模式" : "Map projection"}
+          style={modeToggleStyle}
+          className="absolute right-2 bottom-2 z-10 inline-flex items-center rounded-[6px] bg-card/90 p-0.5 font-mono text-[10px] shadow-[var(--geist-shadow-subtle-2)]"
         >
           <button
             type="button"
             aria-pressed={mode === "3d"}
             onClick={() => setMode("3d")}
             className={cn(
-              "px-1 py-0.5 transition-colors focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:outline-none",
+              "h-5 cursor-pointer rounded-[4px] px-2 transition-colors focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:outline-none",
               mode === "3d"
-                ? "font-medium text-foreground"
+                ? "bg-primary font-medium text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
             3D
           </button>
-          <span aria-hidden="true" className="text-[var(--ink-faint)]">
-            /
-          </span>
           <button
             type="button"
             aria-pressed={mode === "2d"}
             onClick={() => setMode("2d")}
             className={cn(
-              "px-1 py-0.5 transition-colors focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:outline-none",
+              "h-5 cursor-pointer rounded-[4px] px-2 transition-colors focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:outline-none",
               mode === "2d"
-                ? "font-medium text-foreground"
+                ? "bg-primary font-medium text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >

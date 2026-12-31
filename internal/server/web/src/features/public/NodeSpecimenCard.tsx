@@ -32,15 +32,12 @@ export const NodeSpecimenCard = memo(function NodeSpecimenCard({
   const isOnline = resolvePublicNodeStatus(node, nowSec) === "online";
   const regionStamp = resolveNodeRegionStamp(node);
   const shortOs = formatShortOS(node.stats.os);
-  const headerMeta = [regionStamp.shortLoc, shortOs !== "—" ? shortOs : ""]
-    .filter(Boolean)
-    .join(" · ");
   const headerTooltip = [
     regionStamp.hasLocation ? formatRegionName(node.region || regionStamp.iso, locale) : "Local",
     node.stats.os,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" — ");
 
   const disk = formatDiskMetricSummary(node);
   const quota = formatTrafficQuota(node);
@@ -55,23 +52,30 @@ export const NodeSpecimenCard = memo(function NodeSpecimenCard({
   const showExpiryException = expiry.isException && Boolean(expiry.shortLabel);
 
   const metrics: Array<{ key: string; label: string; value: number | null }> = [
-    { key: "cpu", label: "CPU", value: cpuUsage },
-    { key: "mem", label: "MEM", value: memUsage },
-    { key: "disk", label: "DISK", value: diskUsage },
+    { key: "cpu", label: t("public.card.cpu"), value: cpuUsage },
+    { key: "mem", label: t("public.card.memory"), value: memUsage },
+    { key: "disk", label: t("public.card.disk"), value: diskUsage },
   ];
 
+  const offlineDur = isOnline ? "" : formatOfflineDuration(node, locale, nowSec);
+  const offlineLabel =
+    offlineDur && offlineDur !== "—"
+      ? `${locale === "en-US" ? "Offline" : "离线"} ${offlineDur}`
+      : locale === "en-US"
+        ? "Offline"
+        : "离线";
   const throughputText = isOnline
     ? formatThroughputPair(
         node.stats.network?.tx_bytes_per_sec,
         node.stats.network?.rx_bytes_per_sec,
         "  "
       )
-    : `${locale === "en-US" ? "Offline" : "离线"} ${formatOfflineDuration(node, locale, nowSec)}`;
+    : "";
 
   return (
     <article
       className={cn(
-        "geist-card group relative flex flex-col justify-between p-5 text-left transition-[box-shadow,opacity] duration-150",
+        "geist-card group relative flex flex-col justify-between p-5 text-left transition-[box-shadow,opacity,transform] duration-150 ease-[var(--ease-out-expo)] active:scale-[0.995]",
         "hover:shadow-[0_0_0_1px_rgba(23,23,23,0.22),0_0_0_2px_var(--background)] dark:hover:shadow-[0_0_0_1px_rgba(237,237,237,0.24),0_0_0_2px_var(--background)]",
         !isOnline && "opacity-75 focus-within:opacity-100 hover:opacity-100"
       )}
@@ -101,41 +105,43 @@ export const NodeSpecimenCard = memo(function NodeSpecimenCard({
           <TooltipTrigger asChild>
             <span
               onClick={() => onSelect(node)}
-              className="relative z-10 shrink-0 cursor-pointer font-mono text-[11px] text-muted-foreground"
+              className="relative z-10 inline-flex shrink-0 cursor-pointer items-center gap-2 text-[11px] text-muted-foreground"
             >
-              {headerMeta || "—"}
+              {regionStamp.shortLoc ? (
+                <span className="font-mono">{regionStamp.shortLoc}</span>
+              ) : null}
+              {shortOs !== "—" ? <span>{shortOs}</span> : null}
+              {!regionStamp.shortLoc && shortOs === "—" ? "—" : null}
             </span>
           </TooltipTrigger>
           <TooltipContent side="top">
-            <span className="font-mono text-[11px]">{headerTooltip || "—"}</span>
+            <span className="text-[11px]">{headerTooltip || "—"}</span>
           </TooltipContent>
         </Tooltip>
       </div>
 
-      {/* Zone 2: 3-Column Core Metric Triad (CPU · MEM · DISK) */}
-      <div className="my-3 grid grid-cols-3 gap-4 border-y border-border/70 py-3.5">
+      {/* Zone 2: 3-Column Core Metric Triad (CPU, Memory, Disk) */}
+      <div className="my-3 grid grid-cols-3 gap-4 border-y border-border/70 py-3">
         {metrics.map((metric) => {
           const isValid = metric.value !== null && Number.isFinite(metric.value);
           const pct = isValid ? Math.min(100, Math.max(0, metric.value as number)) : null;
           const isHigh = pct !== null && pct >= 90;
           return (
             <div key={metric.key} className="flex min-w-0 flex-col gap-1.5">
-              <span className="font-mono text-[10px] tracking-[0.071em] text-muted-foreground uppercase">
-                {metric.label}
-              </span>
+              <span className="text-[11px] text-muted-foreground">{metric.label}</span>
               <span
                 className={cn(
                   "text-[18px] leading-none font-[450] tracking-[-0.03em] tabular-nums",
                   !isValid
                     ? "text-muted-foreground"
                     : isHigh
-                      ? "text-[#ff1744] dark:text-[#ff4d6a]"
+                      ? "text-destructive"
                       : "text-foreground"
                 )}
               >
                 {pct !== null ? `${Math.round(pct)}%` : "—"}
               </span>
-              <BraunTickMeter value={pct} ticks={16} compact label={metric.label} />
+              <BraunTickMeter value={pct} ticks={17} compact label={metric.label} />
             </div>
           );
         })}
@@ -152,10 +158,10 @@ export const NodeSpecimenCard = memo(function NodeSpecimenCard({
                 <span
                   onClick={() => onSelect(node)}
                   className={cn(
-                    "relative z-10 cursor-pointer rounded-[2px] px-1.5 py-0.5 text-[10px] leading-none",
+                    "relative z-10 cursor-pointer rounded-[4px] px-1.5 py-0.5 text-[10px] leading-none font-medium",
                     quota.percent >= 95
-                      ? "bg-primary text-primary-foreground"
-                      : "border border-foreground/35 text-foreground"
+                      ? "bg-destructive/10 text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_25%,transparent)]"
+                      : "bg-secondary text-foreground shadow-[var(--geist-shadow-subtle-2)]"
                   )}
                 >
                   {Math.round(quota.percent)}%
@@ -173,13 +179,14 @@ export const NodeSpecimenCard = memo(function NodeSpecimenCard({
                 <span
                   onClick={() => onSelect(node)}
                   className={cn(
-                    "relative z-10 cursor-pointer rounded-[2px] px-1.5 py-0.5 text-[10px] leading-none",
+                    "relative z-10 cursor-pointer rounded-[4px] px-1.5 py-0.5 text-[10px] leading-none font-medium",
                     expiry.state === "expired"
-                      ? "bg-primary text-primary-foreground"
-                      : "border border-foreground/35 text-foreground"
+                      ? "bg-destructive/10 text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_25%,transparent)]"
+                      : "bg-secondary text-foreground shadow-[var(--geist-shadow-subtle-2)]"
                   )}
                 >
                   {expiry.shortLabel}
+                  {expiry.renewing ? " ↻" : ""}
                 </span>
               </TooltipTrigger>
               <TooltipContent side="top">
@@ -189,8 +196,8 @@ export const NodeSpecimenCard = memo(function NodeSpecimenCard({
           ) : null}
 
           {!isOnline ? (
-            <span className="rounded-[2px] bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
-              {locale === "en-US" ? "Offline" : "离线"}
+            <span className="rounded-[4px] bg-destructive/10 px-1.5 py-0.5 text-[10px] leading-none font-medium text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_25%,transparent)]">
+              {offlineLabel}
             </span>
           ) : (
             <span className="text-muted-foreground">

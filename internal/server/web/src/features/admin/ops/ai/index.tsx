@@ -31,7 +31,7 @@ export const AIPage = memo(function AIPage({
   onFetchModels,
   onDirtyChange,
 }: AIPageProps) {
-  const { locale, t } = useI18n();
+  const { locale } = useI18n();
   const [draft, setDraft] = useState<AIDraftBundle>(() => makeAIDraft(settings));
   const [editingProvider, setEditingProvider] = useState<AIProviderDraft | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -136,7 +136,7 @@ export const AIPage = memo(function AIPage({
         bi(
           locale,
           `已获取 ${models.length} 个 OpenAI 模型`,
-          `Fetched ${models.length} OpenAI model(s)`
+          `Fetched ${models.length} OpenAI ${models.length === 1 ? "model" : "models"}`
         )
       );
     } catch (error) {
@@ -266,8 +266,7 @@ export const AIPage = memo(function AIPage({
     <div className="w-full space-y-10 pb-8">
       <PageHeader
         title={bi(locale, "运维 AI", "AI Assistant")}
-        description={t("admin.ai.subtitle")}
-        className="border-b border-border pb-5"
+        className="border-b border-border pb-4"
       />
 
       <EditorialBandStack>

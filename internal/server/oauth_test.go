@@ -909,6 +909,8 @@ func FuzzSanitizeAdminReturnTo(f *testing.F) {
 		{"javascript:alert(1)", "/admin"},
 		{"/admin/%2f/ok", "/admin"},
 		{"/admin", "/dashboard"},
+		{" ? #", " "},
+		{"/admin?a=1 #", "/admin"},
 	}
 	for _, s := range seeds {
 		f.Add(s[0], s[1])

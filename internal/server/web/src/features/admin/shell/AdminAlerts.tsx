@@ -71,7 +71,7 @@ export function AdminImportRecoveryBanner({
             variant="outline"
             size="xs"
             onClick={() => onNavigate("alerts", "channels")}
-            className="font-mono text-[11px]"
+            className="text-xs tabular-nums"
           >
             {t("admin.alerts.section.channels")} ({notice.summary.missingChannelCount})
           </Button>
@@ -82,7 +82,7 @@ export function AdminImportRecoveryBanner({
             variant="outline"
             size="xs"
             onClick={() => onNavigate("settings", "security")}
-            className="font-mono text-[11px]"
+            className="text-xs"
           >
             {notice.summary.disabledOAuthProviders.join(" / ")}
           </Button>
@@ -93,7 +93,7 @@ export function AdminImportRecoveryBanner({
             variant="outline"
             size="xs"
             onClick={() => onNavigate("ai", null)}
-            className="font-mono text-[11px]"
+            className="text-xs tabular-nums"
           >
             {t("admin.nav.ai")} ({notice.summary.missingAIProviderCount})
           </Button>

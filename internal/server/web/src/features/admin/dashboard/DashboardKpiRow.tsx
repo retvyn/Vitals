@@ -23,17 +23,17 @@ export function DashboardOnboardingCard({
   const endpointDisplay = effectiveEndpoint || "https://monitor.example.com:25012";
 
   return (
-    <div className="geist-card flex h-full flex-col justify-between gap-5 p-5">
+    <div className="geist-card flex h-full flex-col justify-start gap-6 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1.5">
           <h2 className="font-heading text-[20px] leading-[1.2] font-[450] tracking-[-0.03em] text-foreground">
-            {isEn ? "Connect your first node" : "接入第一台监控主机"}
+            {isEn ? "Connect your first node" : "接入第一台节点"}
           </h2>
           <p className="max-w-xl text-[13px] leading-[1.55] text-muted-foreground">
             {endpointReady
               ? isEn
-                ? "Copy a zero-state one-click command from Nodes to deploy on Linux, macOS, Windows, or Docker."
-                : "前往「节点管理」复制零落地文件的一键命令，支持 Linux、macOS、Windows 与 Docker。"
+                ? "Copy an install command from Nodes to deploy on Linux, macOS, Windows, or Docker."
+                : "前往「节点管理」复制一键安装命令，支持 Linux、macOS、Windows 与 Docker。"
               : isEn
                 ? "Configure a reachable Agent Endpoint URL in Settings before deploying remote agents."
                 : "请先在「设置 → 接入配置」填写远端可达的 Agent 对接地址，再生成部署命令。"}
@@ -42,6 +42,7 @@ export function DashboardOnboardingCard({
 
         <Button
           type="button"
+          variant="outline"
           size="sm"
           className="shrink-0"
           onClick={() =>
@@ -62,11 +63,11 @@ export function DashboardOnboardingCard({
             kind: endpointReady ? "ok" : "meta",
             text: endpointReady
               ? isEn
-                ? "Endpoint ready · h2c gRPC with automatic HTTP fallback"
-                : "对接地址已就绪 · 支持 h2c gRPC 与自动 HTTP 回退"
+                ? "Endpoint ready for remote agents"
+                : "对接地址已就绪，可用于远端节点接入"
               : isEn
-                ? "Configure a non-loopback Agent endpoint before remote deployment"
-                : "请先配置非回环的公网或内网 Agent 对接地址",
+                ? "Configure a reachable Agent endpoint before remote deployment"
+                : "请先配置远端可达的 Agent 对接地址",
           },
         ]}
       />
@@ -130,20 +131,20 @@ export function DashboardKpiRow({
           <BraunTickMeter
             compact
             value={availabilityPct}
-            ticks={24}
+            ticks={25}
             tone={availabilityTone}
             highLoadAt={101}
             label={isEn ? "Online availability" : "节点在线率"}
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-muted-foreground tabular-nums">
-          <span className="inline-flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
             <span
               aria-hidden="true"
               className={cn(
                 "size-1.5 rounded-full",
-                fleetKpis.offline > 0 ? "bg-[#ff1744]" : "bg-[var(--ink-terminal)]"
+                fleetKpis.offline > 0 ? "bg-destructive" : "bg-[var(--ink-terminal)]"
               )}
             />
             {availabilityPct === null ? "--" : `${availabilityPct.toFixed(1)}%`}
@@ -166,30 +167,61 @@ export function DashboardKpiRow({
           <span className="text-[12px] text-muted-foreground">
             {isEn ? "Live Throughput" : "实时吞吐"}
           </span>
-          <span
-            aria-hidden="true"
-            className="size-1.5 rounded-full bg-[#297a3a] dark:bg-[#3dd68c]"
-          />
         </div>
 
-        <div className="space-y-2.5">
-          <div className="truncate font-heading text-[28px] leading-none font-[450] tracking-[-0.04em] text-foreground tabular-nums">
+        <div className="space-y-3">
+          <div className="truncate font-heading text-[32px] leading-none font-[450] tracking-[-0.04em] text-foreground tabular-nums">
             {nodesLoaded ? formatByteRate(trafficKpis.totalBytesPerSec) : "--"}
           </div>
 
-          <MicroSparkline
-            data={throughputSeries}
-            width={180}
-            height={24}
-            variant="light"
-            className="w-full"
-            ariaLabel={t("admin.dashboard.kpi.throughput")}
-          />
+          {throughputSeries.length >= 3 ? (
+            <MicroSparkline
+              data={throughputSeries}
+              width={180}
+              height={26}
+              variant="light"
+              className="w-full"
+              ariaLabel={t("admin.dashboard.kpi.throughput")}
+            />
+          ) : (
+            <div className="flex h-[26px] flex-col justify-end gap-1.5">
+              <div className="flex h-1.5 w-full overflow-hidden rounded-[2px] bg-secondary">
+                {trafficKpis.totalBytesPerSec > 0 ? (
+                  <>
+                    <span
+                      style={{
+                        width: `${Math.round((trafficKpis.txBytesPerSec / trafficKpis.totalBytesPerSec) * 100)}%`,
+                      }}
+                      className="h-full bg-foreground transition-[width] duration-200"
+                    />
+                    <span
+                      style={{
+                        width: `${Math.round((trafficKpis.rxBytesPerSec / trafficKpis.totalBytesPerSec) * 100)}%`,
+                      }}
+                      className="h-full bg-foreground/35 transition-[width] duration-200"
+                    />
+                  </>
+                ) : null}
+              </div>
+              <div className="flex items-center justify-between font-mono text-[10px] text-muted-foreground tabular-nums">
+                <span>
+                  {trafficKpis.totalBytesPerSec > 0
+                    ? `TX ${Math.round((trafficKpis.txBytesPerSec / trafficKpis.totalBytesPerSec) * 100)}%`
+                    : "TX 0%"}
+                </span>
+                <span>
+                  {trafficKpis.totalBytesPerSec > 0
+                    ? `RX ${Math.round((trafficKpis.rxBytesPerSec / trafficKpis.totalBytesPerSec) * 100)}%`
+                    : "RX 0%"}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="truncate font-mono text-[11px] text-muted-foreground tabular-nums">
-          ↑ {formatByteRate(trafficKpis.txBytesPerSec)} · ↓{" "}
-          {formatByteRate(trafficKpis.rxBytesPerSec)}
+        <div className="flex items-center gap-3 truncate font-mono text-[11px] text-muted-foreground tabular-nums">
+          <span>↑ {formatByteRate(trafficKpis.txBytesPerSec)}</span>
+          <span>↓ {formatByteRate(trafficKpis.rxBytesPerSec)}</span>
         </div>
       </div>
 
@@ -215,12 +247,12 @@ export function DashboardKpiRow({
             {systemStatus ? Math.round(firingAlerts) : "--"}
           </div>
 
-          <div className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+          <div className="inline-flex items-center gap-1.5 text-xs">
             {!systemStatus ? (
               <span className="text-muted-foreground">{t("common.loading")}</span>
             ) : firingAlerts > 0 ? (
               <>
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
                 <span className="text-destructive">{isEn ? "Firing" : "告警触发"}</span>
               </>
             ) : (
@@ -230,24 +262,26 @@ export function DashboardKpiRow({
                   className="size-1.5 rounded-full bg-[#297a3a] dark:bg-[#3dd68c]"
                 />
                 <span className="text-[var(--ink-terminal)]">
-                  {isEn ? "All nominal" : "全部正常"}
+                  {isEn ? "No active alerts" : "暂无活跃告警"}
                 </span>
               </>
             )}
           </div>
         </div>
 
-        <div className="truncate font-mono text-[11px] text-muted-foreground tabular-nums">
+        <div className="truncate text-xs text-muted-foreground tabular-nums">
           {!systemStatus
-            ? t("common.loading")
+            ? ""
             : firingAlerts > 0
-              ? t("admin.dashboard.alertsFiring", {
-                  firing: firingAlerts,
-                  nodes: alertNodes,
-                })
+              ? isEn && alertNodes === 1
+                ? `${firingAlerts} firing on 1 node`
+                : t("admin.dashboard.alertsFiring", {
+                    firing: firingAlerts,
+                    nodes: alertNodes,
+                  })
               : isEn
-                ? "All rules nominal"
-                : "全部规则评估正常"}
+                ? "View alert rules"
+                : "查看告警规则"}
         </div>
       </button>
     </section>

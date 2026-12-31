@@ -1,4 +1,4 @@
-import type { ChannelTestResult, NotifyChannel, NotifyChannelType } from "./types.ts";
+import type { ChannelTestResult, Locale, NotifyChannel, NotifyChannelType } from "./types.ts";
 import { generatePrefixedID } from "./utils.ts";
 import {
   CHANNEL_TYPES,
@@ -179,18 +179,23 @@ function checkHTTPS(value: string): boolean {
   }
 }
 
-export function validateChannelDraft(channel: {
-  type: NotifyChannelType;
-  config: Record<string, string>;
-  secrets: Record<string, string>;
-  secretsSet: Record<string, boolean>;
-  secretsClear?: readonly string[];
-}): Record<string, string> {
+export function validateChannelDraft(
+  channel: {
+    type: NotifyChannelType;
+    config: Record<string, string>;
+    secrets: Record<string, string>;
+    secretsSet: Record<string, boolean>;
+    secretsClear?: readonly string[];
+  },
+  locale: Locale = "zh-CN"
+): Record<string, string> {
+  const isEn = locale === "en-US";
   const errors: Record<string, string> = {};
   const cleared = new Set(channel.secretsClear || []);
   const spec = CHANNEL_TYPE_SPECS[channel.type];
   for (const group of spec.groups) {
     for (const field of group.fields) {
+      const fieldLabel = isEn ? field.labelEn || field.label : field.label;
       const value = (
         (field.secret ? channel.secrets[field.key] : channel.config[field.key]) || ""
       ).trim();
@@ -204,16 +209,20 @@ export function validateChannelDraft(channel: {
             cleared.has(field.key)
           )
         ) {
-          errors[field.key] = field.requiredError || `请输入${field.label}。`;
+          errors[field.key] = isEn
+            ? field.requiredErrorEn || `${fieldLabel} is required.`
+            : field.requiredError || `请输入${field.label}。`;
         }
         continue;
       }
       if (field.url === "https" && !checkHTTPS(value)) {
-        errors[field.key] = INVALID_HTTPS_URL_ERROR;
+        errors[field.key] = isEn ? "Enter a valid https:// URL." : INVALID_HTTPS_URL_ERROR;
         continue;
       }
       if (field.url === "http" && !checkHTTP(value)) {
-        errors[field.key] = INVALID_HTTP_URL_ERROR;
+        errors[field.key] = isEn
+          ? "Enter a valid http:// or https:// URL."
+          : INVALID_HTTP_URL_ERROR;
         continue;
       }
       if (field.numericRange) {
@@ -223,7 +232,9 @@ export function validateChannelDraft(channel: {
           port < field.numericRange.min ||
           port > field.numericRange.max
         ) {
-          errors[field.key] = EMAIL_PORT_RANGE_ERROR;
+          errors[field.key] = isEn
+            ? `Port must be between ${field.numericRange.min} and ${field.numericRange.max}.`
+            : EMAIL_PORT_RANGE_ERROR;
         }
       }
     }

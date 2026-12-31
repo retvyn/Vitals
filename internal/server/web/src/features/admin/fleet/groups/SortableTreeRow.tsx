@@ -1,7 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, Check, GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
-import { CrosshairMark } from "@/components/canvas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n";
@@ -73,14 +72,6 @@ export function SortableTreeRow({
           className="pointer-events-none absolute top-0 bottom-0 left-[23px] w-px bg-border"
         />
       ) : null}
-      {!isGroup ? (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-[19px] -translate-y-1/2 bg-background/80"
-        >
-          <CrosshairMark size={9} className="text-[#8f8f8f] dark:text-[#555555]" />
-        </span>
-      ) : null}
 
       {dropEdge === "top" ? (
         <div
@@ -105,22 +96,6 @@ export function SortableTreeRow({
       >
         <GripVertical className="size-3.5" />
       </button>
-
-      {isGroup ? (
-        <span
-          aria-hidden="true"
-          className="inline-flex size-5 shrink-0 items-center justify-center rounded-[2px] bg-background shadow-[var(--geist-shadow-subtle-2)]"
-        >
-          <CrosshairMark size={9} className="text-foreground/75" />
-        </span>
-      ) : (
-        <span
-          aria-hidden="true"
-          className="font-mono text-[10px] tracking-[0.071em] text-muted-foreground"
-        >
-          TAG
-        </span>
-      )}
 
       <div className="min-w-0 flex-1">
         {isEditing ? (
@@ -163,7 +138,7 @@ export function SortableTreeRow({
                 </Button>
               ) : null}
             </div>
-            {error ? <p className="font-mono text-[11px] text-destructive">{error}</p> : null}
+            {error ? <p className="text-xs text-destructive">{error}</p> : null}
           </div>
         ) : (
           <button
@@ -176,8 +151,8 @@ export function SortableTreeRow({
               className={cn(
                 "truncate",
                 isGroup
-                  ? "font-heading text-sm font-[450] tracking-[-0.015em] text-foreground"
-                  : "font-mono text-xs text-[var(--ink-secondary)] group-hover:text-foreground"
+                  ? "text-sm font-medium tracking-[-0.015em] text-foreground"
+                  : "text-[13px] text-[var(--ink-secondary)] group-hover:text-foreground"
               )}
             >
               {currentName || (isEn ? "Untitled" : "未命名")}
@@ -187,14 +162,11 @@ export function SortableTreeRow({
         )}
       </div>
 
-      <div className="ml-auto flex items-center gap-1.5">
-        {isGroup ? (
-          <span className="hidden h-5 items-center rounded-[2px] bg-background px-1.5 font-mono text-[10px] tracking-[0.05em] text-muted-foreground uppercase tabular-nums shadow-[var(--geist-shadow-subtle-2)] sm:inline-flex">
-            {isEn ? `${row.tagCount} TAGS` : `${row.tagCount} 标签`}
-          </span>
-        ) : null}
-        <span className="inline-flex h-5 items-center rounded-[2px] bg-secondary px-1.5 font-mono text-[10px] tracking-[0.05em] text-foreground uppercase tabular-nums">
-          {t("admin.groups.nodeCount", { count: row.nodeCount })}
+      <div className="ml-auto flex items-center gap-2">
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {isEn && row.nodeCount === 1
+            ? "1 node"
+            : t("admin.groups.nodeCount", { count: row.nodeCount })}
         </span>
 
         {isGroup && onAddTag ? (
@@ -204,7 +176,7 @@ export function SortableTreeRow({
             size="xs"
             disabled={disabled}
             onClick={onAddTag}
-            className="gap-1 font-mono text-[10px] tracking-[0.05em] uppercase"
+            className="gap-1 text-xs"
           >
             <Plus className="size-3" />
             <span className="hidden sm:inline">{t("admin.groups.addTag")}</span>

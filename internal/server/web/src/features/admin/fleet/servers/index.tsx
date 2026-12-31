@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { DataTable, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import type { ServersPageProps } from "@/features/admin/page-contracts";
+import { syncAdminQueryParams } from "@/features/admin/shell/admin-nav";
 import { AdminApiError } from "@/lib/api";
 import { getErrorMessage, resolveNodeId, resolveNodeName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -26,12 +27,33 @@ export type ServersPageComponentProps = ServersPageProps & {
   onConsumeInitialNodeId?: () => void;
 };
 
-function readInitialQueryNodeId(): string {
-  if (typeof window === "undefined") return "";
+function readInitialServersQuery(): {
+  node: string;
+  status: NodeStatusFilter;
+  group: string;
+  q: string;
+} {
+  if (typeof window === "undefined") {
+    return { node: "", status: "all", group: "__all__", q: "" };
+  }
   try {
-    return new URLSearchParams(window.location.search).get("node")?.trim() || "";
+    const params = new URLSearchParams(window.location.search);
+    const rawStatus = (params.get("status") || "").trim();
+    const status: NodeStatusFilter =
+      rawStatus === "online" ||
+      rawStatus === "offline" ||
+      rawStatus === "waiting_registration" ||
+      rawStatus === "update_available"
+        ? rawStatus
+        : "all";
+    return {
+      node: params.get("node")?.trim() || "",
+      status,
+      group: params.get("group")?.trim() || "__all__",
+      q: params.get("q")?.trim() || "",
+    };
   } catch {
-    return "";
+    return { node: "", status: "all", group: "__all__", q: "" };
   }
 }
 
@@ -52,13 +74,14 @@ export function ServersPage({
   const { t, locale } = useI18n();
   const isEn = locale === "en-US";
 
-  const [statusFilter, setStatusFilter] = useState<NodeStatusFilter>("all");
-  const [groupFilter, setGroupFilter] = useState<string>("__all__");
-  const [search, setSearch] = useState("");
+  const [initialQuery] = useState(readInitialServersQuery);
+  const [statusFilter, setStatusFilter] = useState<NodeStatusFilter>(initialQuery.status);
+  const [groupFilter, setGroupFilter] = useState<string>(initialQuery.group);
+  const [search, setSearch] = useState(initialQuery.q);
   const deferredSearch = useDeferredValue(search);
   const [installOpen, setInstallOpen] = useState(false);
   const [editingNodeId, setEditingNodeId] = useState<string>(
-    () => initialNodeId?.trim() || readInitialQueryNodeId()
+    () => initialNodeId?.trim() || initialQuery.node
   );
   const [pendingDeleteNode, setPendingDeleteNode] = useState<NodeView | null>(null);
   const [deletingRow, setDeletingRow] = useState(false);
@@ -81,6 +104,15 @@ export function ServersPage({
       onConsumeInitialNodeId?.();
     }
   }, [initialNodeId, onConsumeInitialNodeId]);
+
+  useEffect(() => {
+    syncAdminQueryParams({
+      status: statusFilter === "all" ? null : statusFilter,
+      group: groupFilter === "__all__" ? null : groupFilter,
+      q: search.trim() || null,
+      node: editingNodeId || null,
+    });
+  }, [editingNodeId, groupFilter, search, statusFilter]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -280,7 +312,7 @@ export function ServersPage({
     [selectedNodes]
   );
   const batchTargets = selectedNodes.length > 0 ? selectedUpdatableNodes : updatableNodes;
-  const connectLabel = isEn ? "Connect Agent" : "接入 Agent";
+  const connectLabel = t("admin.servers.installAgent");
   const showBatchAction = selectedNodes.length > 0 || counts.updatable > 0;
   const batchLabel =
     selectedNodes.length > 0
@@ -294,9 +326,8 @@ export function ServersPage({
   return (
     <div className="mx-auto w-full max-w-[1280px] space-y-4">
       <PageHeader
-        className="pb-2"
+        className="pb-1"
         title={t("admin.servers.title")}
-        description={t("admin.servers.subtitle")}
         actions={
           <>
             <Button
@@ -374,6 +405,7 @@ export function ServersPage({
           nodes.length === 0 ? (
             <Button
               type="button"
+              variant="outline"
               size="sm"
               onClick={() => setInstallOpen(true)}
               className="gap-1.5"

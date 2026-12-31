@@ -49,6 +49,8 @@ export function AttentionNodesCard({
       switch (reason) {
         case "offline":
           return t("common.offline");
+        case "pending":
+          return isEn ? "Pending" : "待注册";
         case "cpu":
           return isEn ? "High CPU" : "高 CPU";
         case "memory":
@@ -73,14 +75,18 @@ export function AttentionNodesCard({
           const item = row.original;
           const iso = normalizeIsoRegion(item.region);
           const hostLabel = item.hostname && item.hostname !== item.nodeName ? item.hostname : "";
-          const subtitle = [hostLabel, item.ipv4, item.osLabel].filter(Boolean).join(" · ");
+          const subtitle = hostLabel || item.ipv4 || item.osLabel || "";
           return (
-            <div className="mx-auto flex w-fit max-w-[220px] min-w-0 items-center gap-2.5 text-left">
+            <div className="mx-auto flex w-[210px] max-w-[210px] min-w-0 items-center gap-2.5 text-left">
               <span
                 aria-hidden="true"
                 className={cn(
                   "size-1.5 shrink-0 rounded-full",
-                  item.online ? "bg-[var(--ink-terminal)]" : "bg-[#ff1744]"
+                  item.online
+                    ? "bg-[var(--ink-terminal)]"
+                    : item.status === "waiting_registration"
+                      ? "border border-muted-foreground bg-transparent"
+                      : "bg-destructive"
                 )}
               />
               <div className="min-w-0">
@@ -112,7 +118,7 @@ export function AttentionNodesCard({
           const item = row.original;
           if (item.reasons.length === 0) {
             return (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--ink-terminal)]">
+              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-terminal)]">
                 <span
                   aria-hidden="true"
                   className="size-1.5 rounded-full bg-[var(--ink-terminal)]"
@@ -124,15 +130,25 @@ export function AttentionNodesCard({
           return (
             <div className="flex flex-wrap items-center justify-center gap-1">
               {item.reasons.map((reason) => {
-                const isCritical = reason === "offline" || item.severity === "critical";
+                const isCritical = item.criticalReasons.includes(reason);
+                if (reason === "pending") {
+                  return (
+                    <span
+                      key={reason}
+                      className="inline-flex h-5 items-center rounded-[4px] border border-dashed border-border bg-card px-1.5 text-[11px] font-medium text-muted-foreground"
+                    >
+                      {reasonLabel(reason)}
+                    </span>
+                  );
+                }
                 return (
                   <Badge
                     key={reason}
-                    variant={isCritical ? "default" : "outline"}
-                    className="gap-1 font-mono text-[10px]"
+                    variant={isCritical ? "destructive" : "outline"}
+                    className="gap-1.5 text-[11px]"
                   >
                     {isCritical ? (
-                      <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
                     ) : null}
                     {reasonLabel(reason)}
                   </Badge>
@@ -149,7 +165,7 @@ export function AttentionNodesCard({
           <div className="mx-auto w-[96px]">
             <BraunTickMeter
               value={row.original.cpuPct}
-              ticks={16}
+              ticks={17}
               showPip={false}
               valueText={formatDashboardPercent(row.original.cpuPct)}
             />
@@ -163,7 +179,7 @@ export function AttentionNodesCard({
           <div className="mx-auto w-[96px]">
             <BraunTickMeter
               value={row.original.memPct}
-              ticks={16}
+              ticks={17}
               showPip={false}
               valueText={formatDashboardPercent(row.original.memPct)}
             />
@@ -177,7 +193,7 @@ export function AttentionNodesCard({
           <div className="mx-auto w-[96px]">
             <BraunTickMeter
               value={row.original.diskPct}
-              ticks={16}
+              ticks={17}
               showPip={false}
               valueText={formatDashboardPercent(row.original.diskPct)}
             />
@@ -190,9 +206,9 @@ export function AttentionNodesCard({
         accessorFn: (row) => row.txBytesPerSec + row.rxBytesPerSec,
         cell: ({ row }) =>
           row.original.online ? (
-            <div className="font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
-              ↑ {formatByteRate(row.original.txBytesPerSec)} · ↓{" "}
-              {formatByteRate(row.original.rxBytesPerSec)}
+            <div className="inline-flex items-center gap-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+              <span>↑ {formatByteRate(row.original.txBytesPerSec)}</span>
+              <span>↓ {formatByteRate(row.original.rxBytesPerSec)}</span>
             </div>
           ) : (
             <span className="font-mono text-xs text-muted-foreground">--</span>
@@ -237,14 +253,14 @@ export function AttentionNodesCard({
             {t("admin.dashboard.topNodes")}
           </h2>
           {attentionRows.length > 0 ? (
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-destructive tabular-nums">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
+            <span className="inline-flex items-center gap-1.5 text-xs text-destructive tabular-nums">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
               {attentionRows.length} {isEn ? "flagged" : "需关注"}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--ink-terminal)]">
+            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-terminal)]">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--ink-terminal)]" />
-              {isEn ? "All nominal" : "全部正常"}
+              {isEn ? "All healthy" : "全部正常"}
             </span>
           )}
         </div>
@@ -263,9 +279,9 @@ export function AttentionNodesCard({
                   aria-pressed={scopeTab === tab}
                   onClick={() => setScopeTab(tab)}
                   className={cn(
-                    "h-6 cursor-pointer rounded-[4px] px-2.5 text-[12px] tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+                    "h-6 cursor-pointer rounded-[4px] px-2.5 text-[12px] font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                     scopeTab === tab
-                      ? "bg-primary font-medium text-primary-foreground"
+                      ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >

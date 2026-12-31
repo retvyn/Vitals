@@ -418,7 +418,7 @@ export function AdminApp() {
 
       <footer className="mt-12 border-t border-border/70">
         <div className="mx-auto flex w-full max-w-[1280px] items-center px-4 py-4 sm:px-6">
-          <div className="inline-flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
+          <div className="inline-flex items-center gap-3 font-mono text-[11px] text-muted-foreground">
             <a
               href={VITALS_GITHUB_URL}
               target="_blank"
@@ -428,12 +428,7 @@ export function AdminApp() {
               <TriangleMark size={14} className="opacity-85" />
               <span>Vitals</span>
             </a>
-            {versionLabel !== "--" ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{versionLabel}</span>
-              </>
-            ) : null}
+            {versionLabel !== "--" ? <span className="tabular-nums">{versionLabel}</span> : null}
           </div>
         </div>
       </footer>

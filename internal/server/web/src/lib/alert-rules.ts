@@ -350,30 +350,36 @@ export function buildRulePayload(draft: AlertRuleDraft): AlertRule {
   };
 }
 
-export function validateRuleDraft(rule: AlertRuleDraft): Record<string, string> {
+export function validateRuleDraft(
+  rule: AlertRuleDraft,
+  locale: "zh-CN" | "en-US" = "zh-CN"
+): Record<string, string> {
+  const isEn = locale === "en-US";
   const errors: Record<string, string> = {};
   if (!rule.name.trim()) {
-    errors.name = "请输入规则名称。";
+    errors.name = isEn ? "Enter a rule name." : "请输入规则名称。";
   }
   const spec = alertMetricSpec(rule.metric);
   if (spec?.kind === "threshold" && parseAlertThresholdInput(rule.threshold) === null) {
-    errors.threshold = "请输入有效的阈值。";
+    errors.threshold = isEn ? "Enter a valid threshold." : "请输入有效的阈值。";
   }
   if (rule.metric === "traffic_quota") {
     const parsedThreshold = parseAlertThresholdInput(rule.threshold);
     if (parsedThreshold === null || parsedThreshold <= 0) {
-      errors.threshold = "请输入大于 0 的阈值。";
+      errors.threshold = isEn ? "Enter a threshold greater than 0." : "请输入大于 0 的阈值。";
     }
   }
   if (spec?.needsProbe && !rule.probeName.trim()) {
-    errors.probe = "请选择探测目标。";
+    errors.probe = isEn ? "Select a probe target." : "请选择探测目标。";
   }
   if (
     rule.scopeMode === "include" &&
     rule.scopeNodes.length === 0 &&
     rule.scopeGroups.length === 0
   ) {
-    errors.scope = "指定范围时至少选择一个节点或分组。";
+    errors.scope = isEn
+      ? "Select at least one node or group."
+      : "指定范围时至少选择一个节点或分组。";
   }
   return errors;
 }
@@ -389,7 +395,9 @@ export function ruleScopeText(rule: AlertRuleDraft, locale: "zh-CN" | "en-US" = 
     const parts: string[] = [];
     if (rule.scopeNodes.length > 0) {
       parts.push(
-        locale === "en-US" ? `${rule.scopeNodes.length} nodes` : `${rule.scopeNodes.length} 个节点`
+        locale === "en-US"
+          ? `${rule.scopeNodes.length} ${rule.scopeNodes.length === 1 ? "node" : "nodes"}`
+          : `${rule.scopeNodes.length} 个节点`
       );
     }
     if (rule.scopeGroups.length > 0) {
@@ -408,12 +416,12 @@ export function ruleScopeText(rule: AlertRuleDraft, locale: "zh-CN" | "en-US" = 
         );
       }
     }
-    return parts.join(" · ");
+    return parts.join(locale === "en-US" ? ", " : "，");
   }
   if (rule.scopeExclude.length > 0) {
     return locale === "en-US"
-      ? `All nodes · excl. ${rule.scopeExclude.length}`
-      : `全部节点 · 排除 ${rule.scopeExclude.length} 台`;
+      ? `All nodes (excl. ${rule.scopeExclude.length})`
+      : `全部节点（排除 ${rule.scopeExclude.length} 台）`;
   }
   return locale === "en-US" ? "All nodes" : "全部节点";
 }
@@ -433,7 +441,7 @@ export function ruleConditionText(
       const days = rule.leadDays.length > 0 ? rule.leadDays : DEFAULT_EXPIRY_LEAD_DAYS;
       return locale === "en-US"
         ? `Notify ${days.join(" / ")}d before`
-        : `提前 ${days.join(" · ")} 天提醒`;
+        : `提前 ${days.join(" / ")} 天提醒`;
     }
     const startPct = parseAlertThresholdInput(rule.threshold) ?? 80;
     return locale === "en-US"
@@ -452,7 +460,7 @@ export function ruleConditionText(
     const mins = Math.max(1, Math.round(rule.durationSec / 60));
     const pct = ruleAlertRatioPct(rule);
     condition +=
-      locale === "en-US" ? ` · ${pct}% over ${mins}m` : ` · 近 ${mins} 分钟内 ${pct}% 时间越限`;
+      locale === "en-US" ? ` (${pct}% over ${mins}m)` : `（近 ${mins} 分钟内 ${pct}% 越限）`;
   }
   return condition;
 }

@@ -52,11 +52,7 @@ export function OAuthProvidersCards({
         badge={
           auth.githubEnabled ? (
             <Badge variant="terminal">{bi(locale, "已启用", "Active")}</Badge>
-          ) : (
-            <Badge variant="outline" className="text-muted-foreground">
-              {t("common.disabled")}
-            </Badge>
-          )
+          ) : undefined
         }
         description={bi(
           locale,
@@ -195,11 +191,7 @@ export function OAuthProvidersCards({
         badge={
           auth.oidcEnabled ? (
             <Badge variant="terminal">{bi(locale, "已启用", "Active")}</Badge>
-          ) : (
-            <Badge variant="outline" className="text-muted-foreground">
-              {t("common.disabled")}
-            </Badge>
-          )
+          ) : undefined
         }
         description={bi(
           locale,
@@ -328,7 +320,7 @@ export function OAuthProvidersCards({
           />
         </OpsFieldRow>
         <OpsSwitchRow
-          label={bi(locale, "要求 email_verified", "Require email_verified")}
+          label={bi(locale, "要求已验证邮箱", "Require Verified Email")}
           htmlFor="settings-oidc-verified"
         >
           <Switch

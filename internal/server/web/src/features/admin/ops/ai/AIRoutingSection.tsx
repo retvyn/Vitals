@@ -1,5 +1,4 @@
 import { RotateCcw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -37,8 +36,6 @@ export function AIRoutingSection({
   onPromptChange,
 }: AIRoutingSectionProps) {
   const { locale, t } = useI18n();
-  const activeOption =
-    commandOptions.find((opt) => opt.value === commandProvider) || commandOptions[0];
   const promptLen = Array.from(prompt).length;
 
   return (
@@ -55,34 +52,23 @@ export function AIRoutingSection({
         htmlFor="ai-command-provider"
         hint={bi(
           locale,
-          "未配置 API Key 时命令保持待激活。",
-          "Remains inactive until an API key is configured."
+          "需为所选服务商配置 API Key 后生效。",
+          "Requires an API key for the selected provider."
         )}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={commandProvider}
-            disabled={disabled}
-            onValueChange={onCommandProviderChange}
-          >
-            <SelectTrigger id="ai-command-provider" className="w-64">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {commandOptions.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                  {opt.configured ? "" : bi(locale, "（未配置）", " (Unconfigured)")}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {activeOption && !activeOption.configured ? (
-            <Badge variant="outline" className="text-muted-foreground">
-              {bi(locale, "未激活 · 缺少 API Key", "Inactive · No Key")}
-            </Badge>
-          ) : null}
-        </div>
+        <Select value={commandProvider} disabled={disabled} onValueChange={onCommandProviderChange}>
+          <SelectTrigger id="ai-command-provider" className="w-64">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {commandOptions.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>
+                {opt.label}
+                {opt.configured ? "" : bi(locale, "（未配置）", " (Unconfigured)")}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </OpsFieldRow>
 
       <OpsFieldRow
@@ -107,7 +93,7 @@ export function AIRoutingSection({
             )}
             onChange={(e) => onPromptChange(e.target.value)}
           />
-          <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
             <span
               className={
                 promptLen > MAX_AI_PROMPT_LENGTH ? "text-destructive tabular-nums" : "tabular-nums"

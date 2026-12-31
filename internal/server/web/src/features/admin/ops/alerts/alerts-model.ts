@@ -42,8 +42,14 @@ export function channelDisplayName(
 }
 
 export function ruleDisplayName(rule: AlertRuleDraft, locale: Locale): string {
-  if (rule.name.trim()) return rule.name.trim();
-  if (rule.metric === OFFLINE_ALERT_RULE_ID) return bi(locale, "节点离线", "Node Offline");
+  const trimmed = rule.name.trim();
+  if (rule.metric === OFFLINE_ALERT_RULE_ID) {
+    if (!trimmed || trimmed === "节点离线" || trimmed === "Node Offline") {
+      return bi(locale, "节点离线", "Node Offline");
+    }
+    return trimmed;
+  }
+  if (trimmed) return trimmed;
   return bi(locale, "未命名规则", "Untitled Rule");
 }
 
@@ -104,18 +110,24 @@ export function channelSummary(channel: ChannelDraft, locale: Locale): string {
   switch (channel.type) {
     case "telegram": {
       const count = splitCommaList(channel.config.chat_ids).length;
-      return count > 0 ? bi(locale, `${count} 个会话`, `${count} chat(s)`) : "";
+      return count > 0
+        ? bi(locale, `${count} 个会话`, count === 1 ? "1 chat" : `${count} chats`)
+        : "";
     }
     case "email":
       return splitCommaList(channel.config.to)[0] || channel.config.host || "";
     case "dingtalk": {
       if (channel.config.at_all === "true") return bi(locale, "@所有人", "@all");
       const count = splitCommaList(channel.config.at_mobiles).length;
-      return count > 0 ? bi(locale, `@ ${count} 个手机号`, `@ ${count} mobile(s)`) : "";
+      return count > 0
+        ? bi(locale, `@ ${count} 个手机号`, count === 1 ? "@ 1 mobile" : `@ ${count} mobiles`)
+        : "";
     }
     case "wecom": {
       const count = splitCommaList(channel.config.mentioned_mobiles).length;
-      return count > 0 ? bi(locale, `@ ${count} 个手机号`, `@ ${count} mobile(s)`) : "";
+      return count > 0
+        ? bi(locale, `@ ${count} 个手机号`, count === 1 ? "@ 1 mobile" : `@ ${count} mobiles`)
+        : "";
     }
     case "bark":
       return channel.config.group || channel.config.level || "";
@@ -205,13 +217,13 @@ export function validateAlertsBundle(
     );
   }
   for (const ch of draft.channels) {
-    for (const [k, msg] of Object.entries(validateChannelDraft(ch))) {
+    for (const [k, msg] of Object.entries(validateChannelDraft(ch, locale))) {
       errors[`${ch.id}:${k}`] = msg;
     }
   }
   const chIds = new Set(draft.channels.map((c) => c.id));
   for (const r of draft.rules) {
-    for (const [k, msg] of Object.entries(validateRuleDraft(r))) {
+    for (const [k, msg] of Object.entries(validateRuleDraft(r, locale))) {
       errors[`rule:${r.id}:${k}`] = msg;
     }
     if (r.channelIds.some((id) => !chIds.has(id))) {

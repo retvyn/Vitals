@@ -13,23 +13,12 @@ export interface FleetThroughputRing {
 }
 
 export function formatNodeRegionText(node: NodeView, locale: Locale): string {
-  const { stamp, iso, hasLocation } = resolveNodeRegionStamp(node);
+  const { iso, iata, hasLocation } = resolveNodeRegionStamp(node);
   if (!hasLocation) return "Local";
+  const code = iata && iata !== iso ? `${iso} ${iata}` : iso;
   const localized = formatRegionName(node.region || iso, locale);
-  if (!localized || localized.toUpperCase() === iso) return stamp;
-  return `${stamp} · ${localized}`;
-}
-
-function seedBaselineWaveform(base: number, seed: number, count: number): number[] {
-  const pts: number[] = [];
-  const amp = Math.max(base * 0.08, 0);
-  for (let i = 0; i < count; i += 1) {
-    const phase = (i / Math.max(1, count - 1)) * Math.PI * 2 + seed * 0.13;
-    const drift = Math.sin(phase) * amp * 0.65 + Math.cos(phase * 1.9 + seed) * amp * 0.35;
-    pts.push(Math.max(0, base + drift));
-  }
-  pts.push(base);
-  return pts;
+  if (!localized || localized.toUpperCase() === iso) return code;
+  return `${code} (${localized})`;
 }
 
 function computeOnlineThroughputRate(nodes: NodeView[], nowSec: number): number {
@@ -47,9 +36,7 @@ function computeOnlineThroughputRate(nodes: NodeView[], nowSec: number): number 
 export function seedFleetThroughputSamplesFromRate(totalRate: number, nodeCount: number): number[] {
   if (nodeCount <= 0) return [];
   const safeRate = Number.isFinite(totalRate) && totalRate > 0 ? totalRate : 0;
-  return safeRate > 0
-    ? seedBaselineWaveform(safeRate, Math.max(1, nodeCount) * 17, 14)
-    : [0, 0, 0, 0];
+  return [safeRate];
 }
 
 export function seedFleetThroughputSamples(nodes: NodeView[], nowSec: number): number[] {

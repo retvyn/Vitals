@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import {
   AlertDialog,
@@ -63,6 +64,43 @@ export function ServersToolbar({
 }) {
   const { t, locale } = useI18n();
   const isEn = locale === "en-US";
+  const statusGroupRef = useRef<HTMLDivElement | null>(null);
+  const [statusFade, setStatusFade] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const group = statusGroupRef.current;
+    if (!group) return;
+    const syncFade = () => {
+      const maxScroll = Math.max(0, group.scrollWidth - group.clientWidth);
+      const nextLeft = group.scrollLeft > 2;
+      const nextRight = maxScroll - group.scrollLeft > 2;
+      setStatusFade((prev) =>
+        prev.left === nextLeft && prev.right === nextRight
+          ? prev
+          : { left: nextLeft, right: nextRight }
+      );
+    };
+    syncFade();
+    group.addEventListener("scroll", syncFade, { passive: true });
+    window.addEventListener("resize", syncFade);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncFade) : null;
+    ro?.observe(group);
+    return () => {
+      group.removeEventListener("scroll", syncFade);
+      window.removeEventListener("resize", syncFade);
+      ro?.disconnect();
+    };
+  }, [counts.waiting, counts.updatable, statusFilter]);
+
+  useEffect(() => {
+    const group = statusGroupRef.current;
+    if (!group) return;
+    const activeBtn = group.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!activeBtn || typeof activeBtn.scrollIntoView !== "function") return;
+    if (group.scrollWidth > group.clientWidth + 1) {
+      activeBtn.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
+  }, [statusFilter, counts.waiting, counts.updatable]);
 
   const allStatusItems: StatusTabItem[] = [
     { key: "all", label: isEn ? "All" : "全部", count: counts.all, dot: "none" },
@@ -88,77 +126,92 @@ export function ServersToolbar({
   );
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div
-        role="group"
-        aria-label={isEn ? "Filter nodes by status" : "按状态筛选节点"}
-        className="inline-flex h-8 items-center gap-0.5 rounded-[6px] bg-secondary p-[2px] shadow-[var(--geist-shadow-subtle-2)]"
-      >
-        {statusItems.map((item) => {
-          const active = statusFilter === item.key;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onStatusSelect(active && item.key !== "all" ? "all" : item.key)}
-              className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2.5 text-xs font-normal transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
-                active
-                  ? "bg-primary text-primary-foreground"
-                  : "text-[var(--ink-secondary)] hover:text-foreground"
-              )}
-            >
-              {item.dot === "online" ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    active ? "bg-[#3dd68c] dark:bg-[#297a3a]" : "bg-[#297a3a] dark:bg-[#3dd68c]"
-                  )}
-                />
-              ) : item.dot === "offline" ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    active ? "bg-primary-foreground" : "bg-primary"
-                  )}
-                />
-              ) : item.dot === "pending" ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full border",
-                    active ? "border-primary-foreground/75" : "border-muted-foreground"
-                  )}
-                />
-              ) : item.dot === "updates" ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    active ? "bg-white/80 dark:bg-[#0a0a0a]/80" : "bg-muted-foreground"
-                  )}
-                />
-              ) : null}
-              <span>{item.label}</span>
-              <span
+    <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+      <div className="relative max-w-full overflow-hidden rounded-[6px] bg-secondary shadow-[var(--geist-shadow-subtle-2)]">
+        <div
+          ref={statusGroupRef}
+          role="group"
+          aria-label={isEn ? "Filter nodes by status" : "按状态筛选节点"}
+          className="no-scrollbar flex h-8 max-w-full items-center gap-0.5 overflow-x-auto p-[2px]"
+        >
+          {statusItems.map((item) => {
+            const active = statusFilter === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onStatusSelect(active && item.key !== "all" ? "all" : item.key)}
                 className={cn(
-                  "font-mono text-[11px] tabular-nums",
-                  active ? "text-primary-foreground/75" : "text-muted-foreground"
+                  "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-[4px] px-2 text-xs font-normal whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none xl:gap-1.5 xl:px-2.5",
+                  active
+                    ? "bg-primary text-primary-foreground"
+                    : "text-[var(--ink-secondary)] hover:text-foreground"
                 )}
               >
-                {item.count.toLocaleString()}
-              </span>
-            </button>
-          );
-        })}
+                {item.dot === "online" ? (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      active ? "bg-[#3dd68c] dark:bg-[#297a3a]" : "bg-[#297a3a] dark:bg-[#3dd68c]"
+                    )}
+                  />
+                ) : item.dot === "offline" ? (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      active ? "bg-[#ff4d6a] dark:bg-[#d91b38]" : "bg-destructive"
+                    )}
+                  />
+                ) : item.dot === "pending" ? (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full border",
+                      active ? "border-primary-foreground/75" : "border-muted-foreground"
+                    )}
+                  />
+                ) : item.dot === "updates" ? (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      active ? "bg-white/80 dark:bg-[#0a0a0a]/80" : "bg-muted-foreground"
+                    )}
+                  />
+                ) : null}
+                <span>{item.label}</span>
+                <span
+                  className={cn(
+                    "font-mono text-[11px] tabular-nums",
+                    active ? "text-primary-foreground/75" : "text-muted-foreground"
+                  )}
+                >
+                  {item.count.toLocaleString()}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {statusFade.left ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-linear-to-r from-secondary via-secondary/80 to-transparent"
+          />
+        ) : null}
+        {statusFade.right ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-linear-to-l from-secondary via-secondary/85 to-transparent"
+          />
+        ) : null}
       </div>
 
       <Select value={groupFilter} onValueChange={onGroupFilterChange}>
         <SelectTrigger
-          className="h-8 w-40 text-xs"
+          className="h-8 w-[118px] shrink-0 text-xs xl:w-40"
           aria-label={isEn ? "Filter by group" : "按分组筛选"}
         >
           <SelectValue placeholder={t("public.filter.allGroups")} />
@@ -179,7 +232,7 @@ export function ServersToolbar({
         </SelectContent>
       </Select>
 
-      <div className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-none">
+      <div className="relative min-w-[140px] flex-1 sm:w-[152px] sm:flex-none xl:w-60">
         <Search
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -187,9 +240,7 @@ export function ServersToolbar({
         <Input
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder={
-            isEn ? "Search alias, hostname, ID, IP, OS…" : "搜索别名、主机名、ID、IP、系统…"
-          }
+          placeholder={isEn ? "Search nodes..." : "搜索节点..."}
           className="h-8 pl-8 text-[13px]"
         />
       </div>
@@ -266,7 +317,7 @@ export function ServersConfirmDialogs({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {isEn
-                ? `${eligible} eligible node(s) will receive an update command.${skipped > 0 ? ` ${skipped} unsupported or pending node(s) will be skipped.` : ""}`
+                ? `${eligible} eligible ${eligible === 1 ? "node" : "nodes"} will receive an update command.${skipped > 0 ? ` ${skipped} unsupported or pending ${skipped === 1 ? "node" : "nodes"} will be skipped.` : ""}`
                 : `将向 ${eligible} 台支持远程更新的节点下发升级指令。${skipped > 0 ? `另有 ${skipped} 台节点不支持或待注册，将被跳过。` : ""}`}
             </AlertDialogDescription>
           </AlertDialogHeader>

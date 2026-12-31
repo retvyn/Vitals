@@ -57,7 +57,10 @@ export function TelemetryOscilloscope({
 
   const hiddenSet = useMemo(() => new Set(hiddenSeries || []), [hiddenSeries]);
   const visibleSeries = useMemo(
-    () => series.filter((s) => !hiddenSet.has(s.key)),
+    () =>
+      series
+        .map((s, idx) => (s.styleIndex === undefined ? { ...s, styleIndex: idx } : s))
+        .filter((s) => !hiddenSet.has(s.key)),
     [series, hiddenSet]
   );
   const styles = useMemo(() => resolveTraceStyles(isDark), [isDark]);
@@ -121,8 +124,20 @@ export function TelemetryOscilloscope({
       spanSec: bounds.spanSec,
       hoverIdx,
       isDark,
+      unit,
     });
-  }, [size, points, visibleSeries, styles, rawBySeries, lossBySeries, bounds, hoverIdx, isDark]);
+  }, [
+    size,
+    points,
+    visibleSeries,
+    styles,
+    rawBySeries,
+    lossBySeries,
+    bounds,
+    hoverIdx,
+    isDark,
+    unit,
+  ]);
 
   const plotW = Math.max(1, size.width - OSC_PAD.left - OSC_PAD.right);
 
@@ -172,7 +187,7 @@ export function TelemetryOscilloscope({
         {hoveredPoint && hoverIdx !== null && visibleSeries.length > 0 ? (
           <div
             className={cn(
-              "pointer-events-none absolute top-2.5 z-10 max-w-[232px] min-w-[168px] rounded-[6px] bg-card/95 px-2.5 py-2 font-mono text-[11px] shadow-[var(--geist-shadow-subtle)] backdrop-blur-md",
+              "pointer-events-none absolute top-2.5 z-10 max-w-[232px] min-w-[168px] rounded-[6px] bg-card px-2.5 py-2 font-mono text-[11px] shadow-[var(--geist-shadow-subtle)]",
               hudOnLeft ? "left-12" : "right-3"
             )}
           >
@@ -185,7 +200,8 @@ export function TelemetryOscilloscope({
                 const val = hoveredPoint[s.key];
                 const rawVal = rawBySeries?.[s.key]?.get(hoverIdx);
                 const lossVal = lossBySeries?.[s.key]?.[hoverIdx];
-                const style = styles[sIdx % styles.length];
+                const resolvedStyleIdx = s.styleIndex !== undefined ? s.styleIndex : sIdx;
+                const style = styles[resolvedStyleIdx % styles.length];
                 const dotColor = s.color || style.stroke;
                 return (
                   <div key={s.key} className="flex items-center justify-between gap-3">
@@ -228,7 +244,7 @@ export function TelemetryOscilloscope({
                 key={s.key}
                 className={cn(
                   "inline-flex items-center gap-2 text-muted-foreground",
-                  hidden && "line-through opacity-40"
+                  hidden && "opacity-40"
                 )}
               >
                 <span

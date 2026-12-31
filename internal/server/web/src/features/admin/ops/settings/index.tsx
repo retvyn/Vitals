@@ -178,7 +178,7 @@ export const SettingsPage = memo(function SettingsPage({
         notes.push(bi(locale, "管理员用户名已变更", "Admin username updated"));
       }
       if (payload.admin_pass) notes.push(bi(locale, "密码已更新", "Password updated"));
-      toast.success(notes.join(" · "));
+      toast.success(notes.join(locale === "en-US" ? ". " : "，"));
       redirectIfAdminPathChanged(next.admin_path, prevPath);
     } catch (error) {
       const msg = getErrorMessage(error, bi(locale, "保存基础设置失败", "Failed to save settings"));
@@ -226,11 +226,11 @@ export const SettingsPage = memo(function SettingsPage({
 
       const recovery = inspectImportedSecretsRecovery(nextSettings);
       const needsRecovery = hasImportedSecretsRecovery(recovery);
-      const missingNotice = missingSecretChannelsNotice(nextSettings);
+      const missingNotice = missingSecretChannelsNotice(nextSettings, locale);
       toast.success(
         [bi(locale, "配置已导入", "Configuration imported"), missingNotice]
           .filter(Boolean)
-          .join(" · ")
+          .join(locale === "en-US" ? ". " : "，")
       );
       if (nextSettings?.admin_path && nextSettings.admin_path !== prevPath) {
         if (needsRecovery) storeImportRecovery(recovery);

@@ -191,7 +191,7 @@ export function LoginAuthCard({
                 }}
               />
               {usernameError ? (
-                <p className="font-mono text-[11px] text-destructive" role="alert">
+                <p className="text-xs text-destructive" role="alert">
                   {usernameError}
                 </p>
               ) : null}
@@ -236,7 +236,7 @@ export function LoginAuthCard({
                 </Button>
               </div>
               {passwordError ? (
-                <p className="font-mono text-[11px] text-destructive" role="alert">
+                <p className="text-xs text-destructive" role="alert">
                   {passwordError}
                 </p>
               ) : null}

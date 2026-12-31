@@ -117,7 +117,7 @@ export function validateBasicSettings(
   settings: SettingsView | null,
   locale: Locale
 ): SettingsValidationFailure | null {
-  const pathErr = validateAdminPathInput(draft.adminPath);
+  const pathErr = validateAdminPathInput(draft.adminPath, locale);
   if (pathErr) {
     return {
       error: pathErr,
@@ -352,7 +352,7 @@ export function validateBasicSettings(
     };
   }
 
-  const endpointErr = validateAgentEndpointInput(draft.agentEndpoint);
+  const endpointErr = validateAgentEndpointInput(draft.agentEndpoint, locale);
   if (endpointErr) {
     return {
       error: endpointErr,
@@ -363,11 +363,11 @@ export function validateBasicSettings(
   }
 
   const siteErrors: BasicFieldErrors = {};
-  const publicUrlErr = validatePublicSiteURLInput(draft.publicUrl);
+  const publicUrlErr = validatePublicSiteURLInput(draft.publicUrl, locale);
   if (publicUrlErr) siteErrors.publicUrl = publicUrlErr;
-  const iconErr = validatePublicImageURL(draft.siteIcon, "站点 Icon");
+  const iconErr = validatePublicImageURL(draft.siteIcon, "站点 Icon", locale);
   if (iconErr) siteErrors.siteIcon = iconErr;
-  const bgErr = validatePublicImageURL(draft.siteBackgroundImage, "首页背景图");
+  const bgErr = validatePublicImageURL(draft.siteBackgroundImage, "首页背景图", locale);
   if (bgErr) siteErrors.siteBackgroundImage = bgErr;
   if (publicUrlErr || iconErr || bgErr) {
     return {

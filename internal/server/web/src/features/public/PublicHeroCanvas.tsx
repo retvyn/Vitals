@@ -82,13 +82,13 @@ export function PublicHeroCanvas({
       aria-label={isEn ? "Fleet telemetry overview" : "集群实时概览"}
       className="relative w-full border-b border-border bg-background"
     >
-      <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-center gap-6 px-4 py-6 sm:px-6 md:grid-cols-[minmax(240px,0.84fr)_minmax(0,1.16fr)] lg:gap-10 lg:px-8 lg:py-8">
-        {/* Left Column: Frameless Interactive 3D Dot-Matrix Globe */}
-        <div className="min-w-0">
+      <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-center gap-6 px-4 py-4 sm:px-6 md:grid-cols-[minmax(240px,0.84fr)_minmax(0,1.16fr)] lg:gap-10 lg:px-8 lg:py-6">
+        {/* Left Column: Frameless Interactive 3D Dot-Matrix Globe (desktop/tablet; mobile uses Globe tab) */}
+        <div className="hidden min-w-0 md:block">
           <GlobalSignalCanvas
             nodes={globeNodes}
             nowSec={nowSec}
-            height={isCompact ? 236 : 272}
+            height={isCompact ? 220 : 252}
             selectedNodeId={selectedNodeId}
             selectedRegion={selectedRegion}
             onSelectNode={onSelectNode}
@@ -116,51 +116,49 @@ export function PublicHeroCanvas({
           ) : (
             <>
               {/* Band 1: Node Count Summary & Cumulative Transferred Traffic */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
-                <div className="inline-flex flex-wrap items-center gap-2 font-mono text-[12px] text-muted-foreground tabular-nums">
-                  <span
-                    aria-hidden="true"
-                    className={cn("size-[6px] shrink-0 rounded-full", statusDotClass)}
-                  />
-                  {metrics.total === 0 ? (
-                    <span>{isEn ? "Awaiting nodes" : "等待节点接入"}</span>
-                  ) : (
-                    <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className={cn("size-[6px] shrink-0 rounded-full", statusDotClass)}
+                    />
+                    {metrics.total === 0 ? (
+                      <span>{isEn ? "Awaiting nodes" : "等待节点接入"}</span>
+                    ) : (
                       <span>
-                        <strong className="font-medium text-foreground">{metrics.online}</strong>{" "}
-                        {isEn ? "Online" : "在线"}
+                        <strong className="font-medium text-foreground">{metrics.online}</strong> /{" "}
+                        {metrics.total} {isEn ? "Online" : "在线"}
                       </span>
-                      {metrics.offline > 0 ? (
-                        <span>
-                          · {metrics.offline} {isEn ? "Offline" : "离线"}
-                        </span>
-                      ) : null}
-                      <span>
-                        / {metrics.total} {isEn ? (metrics.total === 1 ? "Node" : "Nodes") : "节点"}
-                      </span>
-                      {metrics.regionCount > 1 ? (
-                        <span>
-                          · {metrics.regionCount} {isEn ? "Regions" : "地区"}
-                        </span>
-                      ) : null}
-                    </>
-                  )}
+                    )}
+                  </span>
+                  {metrics.offline > 0 ? (
+                    <span>
+                      {metrics.offline} {isEn ? "Offline" : "离线"}
+                    </span>
+                  ) : null}
+                  {metrics.regionCount > 1 ? (
+                    <span>
+                      {metrics.regionCount} {isEn ? "Regions" : "地区"}
+                    </span>
+                  ) : null}
                 </div>
 
-                <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                  {isEn ? "Total" : "累计"} ↑ {formatBinaryBytes(metrics.totalSent)} · ↓{" "}
-                  {formatBinaryBytes(metrics.totalRecv)}
+                <div className="inline-flex items-center gap-2.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                  <span>{isEn ? "Total" : "累计"}</span>
+                  <span>↑ {formatBinaryBytes(metrics.totalSent)}</span>
+                  <span>↓ {formatBinaryBytes(metrics.totalRecv)}</span>
                 </div>
               </div>
 
               {/* Band 2: Real-Time Upstream / Downstream Bandwidth & Waveform */}
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border py-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border py-3.5">
                 <div className="flex flex-wrap items-center gap-6 sm:gap-8">
                   <div className="flex flex-col">
-                    <span className="font-mono text-[10px] tracking-[0.06em] text-muted-foreground uppercase">
+                    <span className="text-xs text-muted-foreground">
                       {isEn ? "Upstream" : "上行速率"}
                     </span>
-                    <span className="mt-1.5 font-mono text-[20px] leading-none font-[450] tracking-[-0.03em] text-foreground tabular-nums sm:text-[22px]">
+                    <span className="mt-1 font-mono text-[20px] leading-none font-[450] tracking-[-0.03em] text-foreground tabular-nums sm:text-[22px]">
                       ↑ {formatByteRate(metrics.txRate)}
                     </span>
                   </div>
@@ -168,53 +166,75 @@ export function PublicHeroCanvas({
                   <div aria-hidden="true" className="hidden h-8 w-px bg-border sm:block" />
 
                   <div className="flex flex-col">
-                    <span className="font-mono text-[10px] tracking-[0.06em] text-muted-foreground uppercase">
+                    <span className="text-xs text-muted-foreground">
                       {isEn ? "Downstream" : "下行速率"}
                     </span>
-                    <span className="mt-1.5 font-mono text-[20px] leading-none font-[450] tracking-[-0.03em] text-foreground tabular-nums sm:text-[22px]">
+                    <span className="mt-1 font-mono text-[20px] leading-none font-[450] tracking-[-0.03em] text-foreground tabular-nums sm:text-[22px]">
                       ↓ {formatByteRate(metrics.rxRate)}
                     </span>
                   </div>
                 </div>
 
-                <MicroSparkline
-                  data={fleetThroughputHistory}
-                  variant="terminal"
-                  width={104}
-                  height={28}
-                  showBaseline={false}
-                  ariaLabel={isEn ? "Live throughput trend" : "实时吞吐趋势"}
-                />
+                {fleetThroughputHistory.length >= 3 ? (
+                  <MicroSparkline
+                    data={fleetThroughputHistory}
+                    variant="terminal"
+                    width={104}
+                    height={28}
+                    showBaseline={false}
+                    ariaLabel={isEn ? "Live throughput trend" : "实时吞吐趋势"}
+                  />
+                ) : metrics.txRate + metrics.rxRate > 0 ? (
+                  <div className="hidden h-[28px] w-[104px] flex-col justify-center gap-1.5 sm:flex">
+                    <div className="flex h-1 w-full overflow-hidden rounded-[2px] bg-secondary">
+                      <span
+                        style={{
+                          width: `${Math.round((metrics.txRate / (metrics.txRate + metrics.rxRate)) * 100)}%`,
+                        }}
+                        className="h-full bg-[var(--ink-terminal)]"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between font-mono text-[10px] leading-none text-muted-foreground tabular-nums">
+                      <span>
+                        ↑{Math.round((metrics.txRate / (metrics.txRate + metrics.rxRate)) * 100)}%
+                      </span>
+                      <span>
+                        ↓{Math.round((metrics.rxRate / (metrics.txRate + metrics.rxRate)) * 100)}%
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
               {/* Band 3: Aggregate Fleet Compute, Memory & Storage Pool */}
-              <div className="grid grid-cols-1 gap-4 pt-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 pt-3.5 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-border/70">
                 {capacityItems.map((item) => {
                   const isValid = item.percent !== null && Number.isFinite(item.percent);
                   const pct = isValid ? Math.min(100, Math.max(0, item.percent as number)) : null;
                   const isHigh = pct !== null && pct >= 90;
                   return (
-                    <div key={item.key} className="flex min-w-0 flex-col gap-1.5">
+                    <div
+                      key={item.key}
+                      className="flex min-w-0 flex-col gap-1.5 sm:px-5 sm:first:pl-0 sm:last:pr-0"
+                    >
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-mono text-[10px] tracking-[0.06em] text-muted-foreground uppercase">
-                          {item.label}
-                        </span>
+                        <span className="text-xs text-muted-foreground">{item.label}</span>
                         <span
                           className={cn(
                             "font-mono text-[15px] leading-none font-[450] tracking-[-0.02em] tabular-nums",
                             !isValid
                               ? "text-muted-foreground"
                               : isHigh
-                                ? "text-[#ff1744] dark:text-[#ff4d6a]"
+                                ? "text-destructive"
                                 : "text-foreground"
                           )}
                         >
                           {pct !== null ? `${Math.round(pct)}%` : "—"}
                         </span>
                       </div>
-                      <BraunTickMeter value={pct} ticks={16} compact label={item.label} />
+                      <BraunTickMeter value={pct} ticks={21} compact label={item.label} />
                       <span
-                        className="truncate font-mono text-[10px] text-muted-foreground tabular-nums"
+                        className="truncate font-mono text-[11px] text-muted-foreground tabular-nums"
                         title={item.detail}
                       >
                         {item.detail}

@@ -82,8 +82,8 @@ export function CredentialsSection({
         title={bi(locale, "管理员账户", "Administrator Account")}
         description={bi(
           locale,
-          "修改用户名或密码将轮换签发盐值并吊销历史会话。",
-          "Updating username or password rotates the signing salt and revokes older sessions."
+          "修改用户名或密码后，其他已登录会话将自动失效。",
+          "Updating your username or password signs out other active sessions."
         )}
       >
         <OpsFieldRow
@@ -103,11 +103,7 @@ export function CredentialsSection({
           />
         </OpsFieldRow>
 
-        <OpsFieldRow
-          label={t("admin.settings.adminPass")}
-          htmlFor="settings-admin-pass"
-          hint={bi(locale, "留空保持当前密码。", "Leave blank to keep current password.")}
-        >
+        <OpsFieldRow label={t("admin.settings.adminPass")} htmlFor="settings-admin-pass">
           <SensitiveInput
             id="settings-admin-pass"
             value={draft.adminPass}

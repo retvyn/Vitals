@@ -42,11 +42,12 @@ export function GroupsBlueprintSidebar({
     text: `${move.from} -> ${move.to}`,
   }));
   if (pendingMoves.length > 5) {
+    const extra = pendingMoves.length - 5;
     migrationLines.push({
       kind: "meta",
       text: isEn
-        ? `+${pendingMoves.length - 5} more migration(s)`
-        : `+${pendingMoves.length - 5} 条更多迁移规则`,
+        ? `+${extra} more ${extra === 1 ? "migration" : "migrations"}`
+        : `+${extra} 条更多迁移规则`,
     });
   }
 

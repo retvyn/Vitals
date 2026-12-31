@@ -1,5 +1,4 @@
 import { HardDrive } from "lucide-react";
-import siliconDieSrc from "@/assets/art/silicon-die.svg";
 import { BraunTickMeter } from "@/components/shared/metric-bar";
 import {
   formatBinaryBytes,
@@ -16,9 +15,9 @@ function formatPowerOnHours(hours: number | undefined, locale: Locale): string {
   const roundedHours = Math.round(hours);
   const days = Math.floor(roundedHours / 24);
   if (locale === "en-US") {
-    return `${roundedHours.toLocaleString("en-US")}h · ${days.toLocaleString("en-US")}d`;
+    return `${roundedHours.toLocaleString("en-US")}h (${days.toLocaleString("en-US")}d)`;
   }
-  return `${roundedHours.toLocaleString("zh-CN")} 小时 · ${days.toLocaleString("zh-CN")} 天`;
+  return `${roundedHours.toLocaleString("zh-CN")} 小时（${days.toLocaleString("zh-CN")} 天）`;
 }
 
 function DiskDeviceCard({
@@ -77,7 +76,7 @@ function DiskDeviceCard({
         {hasCapacity ? (
           <BraunTickMeter
             size="md"
-            ticks={28}
+            ticks={41}
             warnAt={80}
             criticalAt={92}
             value={usedPct}
@@ -197,7 +196,7 @@ export function NodeStorageTab({ node }: { node: NodeView }) {
         <div className="geist-card p-4">
           <BraunTickMeter
             size="md"
-            ticks={28}
+            ticks={41}
             warnAt={80}
             criticalAt={92}
             value={Math.min(100, Math.max(0, (diskTotals.used / diskTotals.total) * 100))}
@@ -236,14 +235,8 @@ function GpuDeviceCard({ gpu, locale }: { gpu: GPUInfo; locale: Locale }) {
 
   return (
     <div className="geist-card overflow-hidden">
-      <div className="relative overflow-hidden border-b border-border/70 px-4 py-3.5">
-        <img
-          src={siliconDieSrc}
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 h-full w-1/2 [mask-image:linear-gradient(to_left,black_15%,transparent_85%)] object-cover object-right opacity-[0.06] select-none dark:opacity-[0.09] dark:invert"
-        />
-        <div className="relative z-10 flex flex-wrap items-start justify-between gap-3">
+      <div className="border-b border-border/70 px-4 py-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-0.5">
             <h4 className="truncate text-[15px] font-medium tracking-[-0.02em] text-foreground">
               {gpu.name || `GPU ${gpu.index}`}
@@ -265,7 +258,7 @@ function GpuDeviceCard({ gpu, locale }: { gpu: GPUInfo; locale: Locale }) {
                 className={cn(
                   "rounded-[4px] px-2 py-0.5",
                   isHot
-                    ? "bg-[#ff1744] text-white"
+                    ? "bg-destructive/12 text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_30%,transparent)]"
                     : "border border-border bg-background/80 text-foreground"
                 )}
               >
@@ -284,14 +277,14 @@ function GpuDeviceCard({ gpu, locale }: { gpu: GPUInfo; locale: Locale }) {
       <div className="space-y-3.5 p-4">
         <BraunTickMeter
           size="md"
-          ticks={28}
+          ticks={41}
           value={gpu.utilization_percent}
           label={t("public.drawer.gpuUtil")}
         />
 
         <BraunTickMeter
           size="md"
-          ticks={28}
+          ticks={41}
           warnAt={80}
           criticalAt={92}
           value={gpu.memory_used_percent}
@@ -302,7 +295,7 @@ function GpuDeviceCard({ gpu, locale }: { gpu: GPUInfo; locale: Locale }) {
         {hasShared ? (
           <BraunTickMeter
             size="sm"
-            ticks={28}
+            ticks={41}
             warnAt={80}
             criticalAt={92}
             value={sharedPct}
@@ -319,7 +312,7 @@ function GpuDeviceCard({ gpu, locale }: { gpu: GPUInfo; locale: Locale }) {
               <BraunTickMeter
                 key={engine.key}
                 size="md"
-                ticks={28}
+                ticks={41}
                 value={engine.value}
                 label={engine.key}
               />

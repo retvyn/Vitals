@@ -150,7 +150,7 @@ export function ProbeTargetCards({
           const live = liveProbeMap.get(item.label);
           const isFocused = focusedProbe === item.key;
           const isDimmed = Boolean(focusedProbe) && !isFocused;
-          const swatch = isFocused ? swatches[0] : swatches[idx % swatches.length];
+          const swatch = swatches[idx % swatches.length];
           const dashArray = swatch.dash.length > 0 ? swatch.dash.join(" ") : undefined;
           const liveMs =
             live && live.status === "ok" && typeof live.latency_ms === "number"
@@ -211,16 +211,14 @@ export function ProbeTargetCards({
                 </div>
               </div>
 
-              {/* Line 2: Compact Avg · P95 · Loss */}
-              <div className="flex items-center gap-2 pl-6 font-mono text-[11px] text-muted-foreground tabular-nums">
+              {/* Line 2: Compact Avg, P95, Loss */}
+              <div className="flex items-center gap-3 pl-6 font-mono text-[11px] text-muted-foreground tabular-nums">
                 <span>
                   {t("public.drawer.avg")} {formatLatency(item.avgMs)}
                 </span>
-                <span aria-hidden="true">·</span>
                 <span>
                   {t("public.drawer.p95")} {formatLatency(item.p95Ms)}
                 </span>
-                <span aria-hidden="true">·</span>
                 <span className={cn(hasLoss && "text-destructive")}>
                   {t("public.drawer.loss")} {liveLoss !== null ? `${liveLoss.toFixed(1)}%` : "—"}
                 </span>

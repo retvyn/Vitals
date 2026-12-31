@@ -41,12 +41,12 @@ export function ChannelDeleteDialog({
               ? bi(
                   locale,
                   `删除「${channelDisplayName(channel, locale)}」后，将自动从以下 ${referencingRules.length} 条规则中移除该渠道（若某规则仅选此渠道，将回落为投递到全部已启用渠道）：`,
-                  `Deleting "${channelDisplayName(channel, locale)}" will remove it from ${referencingRules.length} rule(s). Rules targeting only this channel will fall back to all enabled channels:`
+                  `Deleting "${channelDisplayName(channel, locale)}" will remove it from ${referencingRules.length} ${referencingRules.length === 1 ? "rule" : "rules"}. Rules targeting only this channel will fall back to all enabled channels:`
                 )
               : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <ul className="max-h-40 divide-y divide-border overflow-y-auto rounded-[6px] bg-background px-3 py-1 font-mono text-xs shadow-[var(--geist-shadow-subtle-2)]">
+        <ul className="max-h-40 divide-y divide-border overflow-y-auto rounded-[6px] bg-background px-3 py-1 text-xs shadow-[var(--geist-shadow-subtle-2)]">
           {referencingRules.map((r) => (
             <li key={r.id} className="truncate py-1.5 text-foreground">
               {ruleDisplayName(r, locale)}

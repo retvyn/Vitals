@@ -11,7 +11,40 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
+
+type assetOverlayFS struct {
+	base  fs.FS
+	extra fstest.MapFS
+}
+
+func (o assetOverlayFS) Open(name string) (fs.File, error) {
+	if f, err := o.extra.Open(name); err == nil {
+		return f, nil
+	}
+	return o.base.Open(name)
+}
+
+func (o assetOverlayFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	baseEntries, baseErr := fs.ReadDir(o.base, name)
+	extraEntries, extraErr := fs.ReadDir(o.extra, name)
+	if baseErr != nil && extraErr != nil {
+		return nil, baseErr
+	}
+	seen := make(map[string]struct{}, len(baseEntries)+len(extraEntries))
+	merged := make([]fs.DirEntry, 0, len(baseEntries)+len(extraEntries))
+	for _, e := range baseEntries {
+		seen[e.Name()] = struct{}{}
+		merged = append(merged, e)
+	}
+	for _, e := range extraEntries {
+		if _, ok := seen[e.Name()]; !ok {
+			merged = append(merged, e)
+		}
+	}
+	return merged, nil
+}
 
 func gunzipBytes(t *testing.T, compressed []byte) []byte {
 	t.Helper()
@@ -183,12 +216,27 @@ func TestWebAssetDeliverySinglePortAndSplitPortModes(t *testing.T) {
 			hashedAdminJS = e.Name()
 		case strings.HasSuffix(e.Name(), ".css"):
 			hashedCSS = e.Name()
-		case strings.HasPrefix(e.Name(), "silicon-die-") && strings.HasSuffix(e.Name(), ".svg"):
+		case strings.HasSuffix(e.Name(), ".svg") && scHashedAdminAsset.MatchString("assets/"+e.Name()):
 			hashedSVG = e.Name()
 		}
 	}
-	if hashedPublicJS == "" || hashedAdminJS == "" || hashedCSS == "" || hashedSVG == "" {
-		t.Fatalf("expected hashed public/admin JS, CSS, and art SVG, got pub=%q adm=%q css=%q svg=%q", hashedPublicJS, hashedAdminJS, hashedCSS, hashedSVG)
+	if hashedPublicJS == "" || hashedAdminJS == "" || hashedCSS == "" {
+		t.Fatalf("expected hashed public/admin JS and CSS, got pub=%q adm=%q css=%q", hashedPublicJS, hashedAdminJS, hashedCSS)
+	}
+	if hashedSVG == "" {
+		// Decorative UI SVGs are no longer bundled; overlay a synthetic compressible
+		// content-hashed SVG fixture so hashed image/svg+xml immutable+gzip delivery
+		// remains fully exercised across all routing modes.
+		hashedSVG = "fixture-svg-a1b2c3d4.svg"
+		svgFixture := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+			strings.Repeat(`<rect x="4" y="4" width="56" height="56" fill="none" stroke="#111"/>`, 32) +
+			`</svg>`)
+		webRoot = assetOverlayFS{
+			base: webRoot,
+			extra: fstest.MapFS{
+				"dist/assets/" + hashedSVG: &fstest.MapFile{Data: svgFixture},
+			},
+		}
 	}
 
 	modes := []struct {

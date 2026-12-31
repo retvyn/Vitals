@@ -173,15 +173,15 @@ export function resolveAgentUpdateBadgeMeta(
       .toLowerCase()
   ) {
     case "pending":
-      return { label: isEn ? "QUEUED" : "等待更新", tone: "warning", active: true };
+      return { label: isEn ? "Queued" : "等待更新", tone: "warning", active: true };
     case "updating":
-      return { label: isEn ? "UPDATING" : "更新中", tone: "warning", active: true };
+      return { label: isEn ? "Updating" : "更新中", tone: "warning", active: true };
     case "restarting":
-      return { label: isEn ? "RESTARTING" : "重启中", tone: "warning", active: true };
+      return { label: isEn ? "Restarting" : "重启中", tone: "warning", active: true };
     case "succeeded":
-      return { label: isEn ? "UPDATED" : "已更新", tone: "online", active: false };
+      return { label: isEn ? "Updated" : "已更新", tone: "online", active: false };
     case "failed":
-      return { label: isEn ? "FAILED" : "更新失败", tone: "critical", active: true };
+      return { label: isEn ? "Failed" : "更新失败", tone: "critical", active: true };
     default:
       return null;
   }

@@ -57,22 +57,20 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
     <div className="space-y-5">
       <div className="geist-card grid grid-cols-2 gap-x-4 gap-y-3 p-4">
         <div className="min-w-0 space-y-0.5">
-          <div className="geist-eyebrow text-muted-foreground">
-            {isEn ? "OS / ARCH" : "系统 / 架构"}
-          </div>
-          <div className="truncate font-mono text-xs text-foreground">
-            {[node.stats.os, node.stats.arch].filter(Boolean).join(" · ") || "--"}
+          <div className="text-xs text-muted-foreground">{isEn ? "OS / Arch" : "系统 / 架构"}</div>
+          <div className="truncate text-xs text-foreground">
+            {[node.stats.os, node.stats.arch].filter(Boolean).join(" / ") || "--"}
           </div>
         </div>
         <div className="min-w-0 space-y-0.5">
-          <div className="geist-eyebrow text-muted-foreground">CPU</div>
-          <div className="truncate font-mono text-xs text-foreground tabular-nums">
+          <div className="text-xs text-muted-foreground">CPU</div>
+          <div className="truncate text-xs text-foreground tabular-nums">
             {node.stats.cpu?.cores ? `${node.stats.cpu.cores}C` : "--"}
-            {node.stats.cpu?.model ? ` · ${node.stats.cpu.model}` : ""}
+            {node.stats.cpu?.model ? ` ${node.stats.cpu.model}` : ""}
           </div>
         </div>
         <div className="min-w-0 space-y-0.5">
-          <div className="geist-eyebrow text-muted-foreground">{isEn ? "MEMORY" : "内存"}</div>
+          <div className="text-xs text-muted-foreground">{isEn ? "Memory" : "内存"}</div>
           <div className="font-mono text-xs text-foreground tabular-nums">
             {node.stats.memory?.total
               ? `${formatBinaryBytes(node.stats.memory.used)} / ${formatBinaryBytes(node.stats.memory.total)}`
@@ -80,25 +78,25 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
           </div>
         </div>
         <div className="min-w-0 space-y-0.5">
-          <div className="geist-eyebrow text-muted-foreground">{isEn ? "STORAGE" : "磁盘"}</div>
+          <div className="text-xs text-muted-foreground">{isEn ? "Storage" : "磁盘"}</div>
           <div className="font-mono text-xs text-foreground tabular-nums">
             {diskTotals.total > 0
               ? `${formatBinaryBytes(diskTotals.used)} / ${formatBinaryBytes(diskTotals.total)}`
               : "--"}
           </div>
           {diskDetails.length > 0 ? (
-            <div className="truncate font-mono text-[11px] text-muted-foreground tabular-nums">
+            <div className="truncate text-[11px] text-muted-foreground tabular-nums">
               {isEn
                 ? `${diskDetails.length} ${diskDetails.length === 1 ? "disk" : "disks"}`
                 : `${diskDetails.length} 块硬盘`}
               {hiddenVisibleCount > 0
                 ? isEn
-                  ? ` · ${hiddenVisibleCount} hidden`
-                  : ` · 已隐藏 ${hiddenVisibleCount} 块`
+                  ? ` (${hiddenVisibleCount} hidden)`
+                  : `（已隐藏 ${hiddenVisibleCount} 块）`
                 : ""}
             </div>
           ) : isHideAll ? (
-            <div className="truncate font-mono text-[11px] text-muted-foreground">
+            <div className="truncate text-[11px] text-muted-foreground">
               {isEn ? "Hidden on public page" : "前台已隐藏"}
             </div>
           ) : null}
@@ -107,8 +105,8 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="node-edit-virt" className="geist-eyebrow text-muted-foreground">
-            {isEn ? "VIRTUALIZATION OVERRIDE" : "虚拟化类型覆盖"}
+          <Label htmlFor="node-edit-virt" className="text-[13px] font-medium text-foreground">
+            {isEn ? "Virtualization Override" : "虚拟化类型覆盖"}
           </Label>
           <Input
             id="node-edit-virt"
@@ -125,8 +123,8 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="node-edit-disk-type" className="geist-eyebrow text-muted-foreground">
-            {isEn ? "DISK TYPE OVERRIDE" : "磁盘类型覆盖"}
+          <Label htmlFor="node-edit-disk-type" className="text-[13px] font-medium text-foreground">
+            {isEn ? "Disk Type Override" : "磁盘类型覆盖"}
           </Label>
           <Input
             id="node-edit-disk-type"
@@ -143,8 +141,11 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="node-edit-smart-interval" className="geist-eyebrow text-muted-foreground">
-            {isEn ? "DISK SMART INTERVAL" : "硬盘 SMART 检测周期"}
+          <Label
+            htmlFor="node-edit-smart-interval"
+            className="text-[13px] font-medium text-foreground"
+          >
+            {isEn ? "Disk Health Check Interval" : "硬盘健康检测周期"}
           </Label>
           <Select
             disabled={disabled}
@@ -166,8 +167,8 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="node-edit-bandwidth" className="geist-eyebrow text-muted-foreground">
-            {isEn ? "BANDWIDTH CAP" : "标称带宽"} <span className="normal-case">(Mbps)</span>
+          <Label htmlFor="node-edit-bandwidth" className="text-[13px] font-medium text-foreground">
+            {isEn ? "Port Speed (Mbps)" : "标称带宽 (Mbps)"}
           </Label>
           <Input
             id="node-edit-bandwidth"
@@ -186,8 +187,8 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="geist-eyebrow text-muted-foreground">
-            {isEn ? "HIDE DISKS ON PUBLIC PAGE" : "前台隐藏硬盘"}
+          <div className="text-xs font-medium text-muted-foreground">
+            {isEn ? "Hide Disks on Public Page" : "前台隐藏硬盘"}
           </div>
           {diskDetails.length > 0 ? (
             <div className="flex items-center gap-2">
@@ -249,17 +250,17 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
                         {title}
                       </Label>
                       {disk.type ? (
-                        <span className="rounded-[2px] border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        <span className="rounded-[4px] border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
                           {disk.type}
                         </span>
                       ) : null}
                       {disk.system ? (
-                        <span className="rounded-[2px] bg-primary px-1.5 py-0.5 font-mono text-[10px] text-primary-foreground">
+                        <span className="rounded-[4px] bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-foreground">
                           {isEn ? "System" : "系统盘"}
                         </span>
                       ) : null}
                       {isHidden ? (
-                        <span className="rounded-[2px] border border-foreground/30 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                        <span className="rounded-[4px] border border-foreground/30 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
                           {isEn ? "Hidden" : "已隐藏"}
                         </span>
                       ) : null}
@@ -350,10 +351,10 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
       <Separator />
 
       <div className="space-y-3">
-        <div className="geist-eyebrow text-muted-foreground">{t("admin.servers.expiry")}</div>
+        <div className="text-xs font-medium text-muted-foreground">{t("admin.servers.expiry")}</div>
         <div className="space-y-1.5">
-          <Label htmlFor="node-edit-expire" className="geist-eyebrow text-muted-foreground">
-            {isEn ? "EXPIRATION DATE & TIME" : "到期时间"}
+          <Label htmlFor="node-edit-expire" className="text-[13px] font-medium text-foreground">
+            {isEn ? "Expiration Date & Time" : "到期时间"}
           </Label>
           <div className="flex items-center gap-2">
             <Input
@@ -396,8 +397,11 @@ export function NodeHardwareTab({ node, form, disabled, onPatch }: NodeHardwareT
 
         {form.autoRenew && hasExpireAt ? (
           <div className="space-y-1.5">
-            <Label htmlFor="node-renew-interval" className="geist-eyebrow text-muted-foreground">
-              {isEn ? "RENEWAL CYCLE" : "续费周期"}
+            <Label
+              htmlFor="node-renew-interval"
+              className="text-[13px] font-medium text-foreground"
+            >
+              {isEn ? "Renewal Cycle" : "续费周期"}
             </Label>
             <Select
               disabled={disabled}

@@ -5,6 +5,7 @@ import { DataTable, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { LogsPageProps } from "@/features/admin/page-contracts";
+import { syncAdminQueryParams } from "@/features/admin/shell/admin-nav";
 import { AdminApiError, clearAdminLogs, fetchAdminLogs } from "@/lib/api";
 import { copyTextToClipboard, getErrorMessage } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -26,12 +27,30 @@ type LevelCounts = Record<Exclude<AdminLogLevel, "all" | "silent">, number>;
 
 const EMPTY_COUNTS: LevelCounts = { info: 0, warning: 0, error: 0, debug: 0 };
 
+function readInitialLogsQuery(fallbackLevel: AdminLogLevel): {
+  level: AdminLogLevel;
+  q: string;
+} {
+  if (typeof window === "undefined") return { level: fallbackLevel, q: "" };
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawLevel = (params.get("level") || "").trim().toLowerCase();
+    const level: AdminLogLevel = TAB_LEVELS.includes(rawLevel as AdminLogLevel)
+      ? (rawLevel as AdminLogLevel)
+      : fallbackLevel;
+    return { level, q: params.get("q")?.trim() || "" };
+  } catch {
+    return { level: fallbackLevel, q: "" };
+  }
+}
+
 const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps) {
   const { locale, t } = useI18n();
   const isEn = locale === "en-US";
 
-  const [level, setLevel] = useState<AdminLogLevel>(initialLevel);
-  const [search, setSearch] = useState("");
+  const [initialQuery] = useState(() => readInitialLogsQuery(initialLevel));
+  const [level, setLevel] = useState<AdminLogLevel>(initialQuery.level);
+  const [search, setSearch] = useState(initialQuery.q);
   const deferredSearch = useDeferredValue(search);
   const [paused, setPaused] = useState(false);
   const [entries, setEntries] = useState<AdminLogEntry[]>([]);
@@ -100,6 +119,13 @@ const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps)
     },
     [isEn]
   );
+
+  useEffect(() => {
+    syncAdminQueryParams({
+      level: level === "all" ? null : level,
+      q: search.trim() || null,
+    });
+  }, [level, search]);
 
   useEffect(() => {
     lastSignatureRef.current = "";
@@ -214,7 +240,7 @@ const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps)
 
   return (
     <div className="mx-auto w-full max-w-[1280px]">
-      <PageHeader title={t("admin.logs.title")} description={t("admin.logs.subtitle")} />
+      <PageHeader title={t("admin.logs.title")} />
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -236,9 +262,9 @@ const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps)
                   aria-pressed={active}
                   onClick={() => setLevel(lvl)}
                   className={cn(
-                    "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+                    "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                     active
-                      ? "bg-primary font-medium text-primary-foreground"
+                      ? "bg-primary text-primary-foreground"
                       : isMutedEmpty
                         ? "text-muted-foreground/50 hover:bg-muted/50 hover:text-muted-foreground"
                         : "text-[var(--ink-secondary)] hover:bg-muted/70 hover:text-foreground"
@@ -280,7 +306,7 @@ const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps)
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t("admin.logs.searchPlaceholder")}
                 aria-label={t("admin.logs.searchPlaceholder")}
-                className="h-8 bg-card pl-8 font-mono text-xs"
+                className="h-8 bg-card pl-8 text-xs"
               />
             </div>
 
@@ -304,7 +330,7 @@ const LogsPage = memo(function LogsPage({ initialLevel = "all" }: LogsPageProps)
                 className={cn(
                   "size-1.5 shrink-0 rounded-full",
                   syncFailed
-                    ? "bg-[#ff1744]"
+                    ? "bg-destructive"
                     : paused
                       ? "bg-muted-foreground"
                       : "bg-[#297a3a] dark:bg-[#3dd68c]"

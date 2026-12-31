@@ -143,9 +143,7 @@ export function SecuritySection({
               aria-invalid={Boolean(fieldErrors.loginFailWindow) || undefined}
               onChange={(e) => onChange("loginFailWindow", e.target.value)}
             />
-            <span className="font-mono text-xs text-muted-foreground">
-              {bi(locale, "分钟", "min")}
-            </span>
+            <span className="text-xs text-muted-foreground">{bi(locale, "分钟", "min")}</span>
           </div>
         </OpsFieldRow>
         <OpsFieldRow
@@ -165,9 +163,7 @@ export function SecuritySection({
               aria-invalid={Boolean(fieldErrors.loginLockMinutes) || undefined}
               onChange={(e) => onChange("loginLockMinutes", e.target.value)}
             />
-            <span className="font-mono text-xs text-muted-foreground">
-              {bi(locale, "分钟", "min")}
-            </span>
+            <span className="text-xs text-muted-foreground">{bi(locale, "分钟", "min")}</span>
           </div>
         </OpsFieldRow>
       </EditorialSectionGrid>

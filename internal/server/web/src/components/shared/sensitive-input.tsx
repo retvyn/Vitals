@@ -95,17 +95,11 @@ export function SensitiveInput({
         ) : null}
       </div>
 
-      {isSet || cleared ? (
+      {cleared ? (
         <div className="flex items-center gap-1.5">
-          {cleared ? (
-            <Badge variant="destructive" className="text-[11px] font-normal">
-              {t("shared.secret.pendingClear")}
-            </Badge>
-          ) : isSet ? (
-            <Badge variant="secondary" className="text-[11px] font-normal">
-              {t("shared.secret.configured")}
-            </Badge>
-          ) : null}
+          <Badge variant="destructive" className="text-[11px] font-normal">
+            {t("shared.secret.pendingClear")}
+          </Badge>
         </div>
       ) : null}
     </div>

@@ -11,8 +11,8 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, description, badge, actions, className }: PageHeaderProps) {
   return (
-    <div className={cn("mb-5 flex flex-col gap-2", className)}>
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className={cn("mb-4 flex flex-col gap-1.5", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="font-heading text-[22px] leading-[1.2] font-[450] tracking-[-0.03em] text-foreground sm:text-[24px]">
@@ -21,7 +21,7 @@ export function PageHeader({ title, description, badge, actions, className }: Pa
             {badge}
           </div>
           {description ? (
-            <p className="mt-1 max-w-2xl truncate text-[13px] leading-[1.5] text-muted-foreground sm:whitespace-normal">
+            <p className="mt-1 max-w-2xl text-[13px] leading-[1.5] text-muted-foreground">
               {description}
             </p>
           ) : null}

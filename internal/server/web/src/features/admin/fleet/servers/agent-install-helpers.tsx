@@ -83,7 +83,7 @@ export function AgentInstallNotices({
       {usingSuggested && !isLoopback && endpoint ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-card px-3.5 py-2 text-xs text-muted-foreground shadow-[var(--geist-shadow-subtle-2)]">
           <span className="truncate">
-            {isEn ? "Endpoint · " : "对接地址 · "}
+            {isEn ? "Endpoint: " : "对接地址："}
             <span className="font-mono text-foreground">{endpoint}</span>
           </span>
           <button

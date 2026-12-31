@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -48,6 +48,39 @@ import {
   normalizePageSize,
   resolveDataTablePaginationOptions,
 } from "./data-table-pagination.ts";
+import { shouldIgnoreRowActivation } from "./data-table-interaction.ts";
+import {
+  computeTableScrollEdges,
+  reconcileColumnVisibilityOverrides,
+  resolveResponsiveColumnVisibility,
+  resolveTierMinWidth,
+  useTableViewportTier,
+  type DataTableColumnMeta,
+  type HorizontalScrollEdges,
+  type ResponsiveColumnSpec,
+  type TableResponsiveTier,
+  type TableStickySide,
+} from "./data-table-responsive.ts";
+
+const SELECT_COLUMN_WIDTH_PX = 36;
+
+function getColumnMeta<TData, TValue>(
+  columnDef: ColumnDef<TData, TValue>
+): DataTableColumnMeta | undefined {
+  return columnDef.meta as DataTableColumnMeta | undefined;
+}
+
+function extractColumnId<TData, TValue>(columnDef: ColumnDef<TData, TValue>): string | undefined {
+  if (typeof columnDef.id === "string" && columnDef.id.length > 0) return columnDef.id;
+  if (
+    "accessorKey" in columnDef &&
+    typeof columnDef.accessorKey === "string" &&
+    columnDef.accessorKey.length > 0
+  ) {
+    return columnDef.accessorKey.replace(/\./g, "_");
+  }
+  return undefined;
+}
 
 interface DataTableProps<TData, TValue = unknown> {
   columns: ColumnDef<TData, TValue>[];
@@ -108,8 +141,13 @@ export function DataTable<TData, TValue = unknown>({
   const safePageSize = normalizePageSize(pageSize);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [internalFilter, setInternalFilter] = useState("");
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [visibilityOverrides, setVisibilityOverrides] = useState<VisibilityState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollEdges, setScrollEdges] = useState<HorizontalScrollEdges>({
+    left: false,
+    right: false,
+  });
 
   const isControlledSearch = searchValue !== undefined;
   const globalFilter = isControlledSearch ? searchValue : internalFilter;
@@ -143,33 +181,93 @@ export function DataTable<TData, TValue = unknown>({
       ? clampPaginationState(rawPagination, data.length, safePageSize)
       : rawPagination;
 
+  const hasStickyLeftColumn = useMemo(
+    () => columns.some((col) => getColumnMeta(col)?.sticky === "left"),
+    [columns]
+  );
+  const hasStickyColumns = useMemo(
+    () => columns.some((col) => Boolean(getColumnMeta(col)?.sticky)),
+    [columns]
+  );
+  const hasResponsiveColumns = useMemo(
+    () => columns.some((col) => (getColumnMeta(col)?.minWidth ?? 0) > 0),
+    [columns]
+  );
+
   const effectiveColumns = useMemo<ColumnDef<TData, TValue>[]>(() => {
     if (!enableRowSelection) return columns;
+    const selectMeta: DataTableColumnMeta | undefined = hasStickyLeftColumn
+      ? {
+          sticky: "left",
+          stickyOffset: "0px",
+          cellClassName: "w-9 min-w-9 max-w-9 text-center [&:has([role=checkbox])]:px-0",
+        }
+      : undefined;
     const selectCol: ColumnDef<TData, TValue> = {
       id: "__select",
       enableSorting: false,
       enableHiding: false,
-      header: ({ table }) => (
-        <Checkbox
-          aria-label="Select all"
-          checked={
-            table.getIsAllPageRowsSelected() ||
-            (table.getIsSomePageRowsSelected() && "indeterminate")
-          }
-          onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
-        />
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          aria-label="Select row"
-          checked={row.getIsSelected()}
-          onClick={(e) => e.stopPropagation()}
-          onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
-        />
-      ),
+      meta: selectMeta,
+      header: ({ table }) => {
+        const checkbox = (
+          <Checkbox
+            aria-label="Select all"
+            className={hasStickyLeftColumn ? "after:-inset-x-2.5" : undefined}
+            checked={
+              table.getIsAllPageRowsSelected() ||
+              (table.getIsSomePageRowsSelected() && "indeterminate")
+            }
+            onCheckedChange={(checked) => table.toggleAllPageRowsSelected(Boolean(checked))}
+          />
+        );
+        return hasStickyLeftColumn ? (
+          <div className="flex items-center justify-center">{checkbox}</div>
+        ) : (
+          checkbox
+        );
+      },
+      cell: ({ row }) => {
+        const checkbox = (
+          <Checkbox
+            aria-label="Select row"
+            className={hasStickyLeftColumn ? "after:-inset-x-2.5" : undefined}
+            checked={row.getIsSelected()}
+            onClick={(e) => e.stopPropagation()}
+            onCheckedChange={(checked) => row.toggleSelected(Boolean(checked))}
+          />
+        );
+        return hasStickyLeftColumn ? (
+          <div className="flex items-center justify-center">{checkbox}</div>
+        ) : (
+          checkbox
+        );
+      },
     };
     return [selectCol, ...columns];
-  }, [columns, enableRowSelection]);
+  }, [columns, enableRowSelection, hasStickyLeftColumn]);
+
+  const viewportTier: TableResponsiveTier = useTableViewportTier(hasResponsiveColumns);
+  const viewportWidth = resolveTierMinWidth(viewportTier);
+
+  const responsiveSpecs = useMemo<ResponsiveColumnSpec[]>(() => {
+    const specs: ResponsiveColumnSpec[] = [];
+    for (const col of effectiveColumns) {
+      const id = extractColumnId(col);
+      if (!id) continue;
+      const meta = getColumnMeta(col);
+      specs.push({
+        id,
+        minWidth: meta?.minWidth,
+        enableHiding: col.enableHiding,
+      });
+    }
+    return specs;
+  }, [effectiveColumns]);
+
+  const columnVisibility = useMemo(
+    () => resolveResponsiveColumnVisibility(responsiveSpecs, viewportWidth, visibilityOverrides),
+    [responsiveSpecs, viewportWidth, visibilityOverrides]
+  );
 
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
@@ -196,7 +294,13 @@ export function DataTable<TData, TValue = unknown>({
         setInternalFilter(value);
       }
     },
-    onColumnVisibilityChange: setColumnVisibility,
+    onColumnVisibilityChange: (updater) => {
+      setVisibilityOverrides((prev) => {
+        const current = resolveResponsiveColumnVisibility(responsiveSpecs, viewportWidth, prev);
+        const next = typeof updater === "function" ? updater(current) : updater;
+        return reconcileColumnVisibilityOverrides(responsiveSpecs, viewportWidth, next, prev);
+      });
+    },
     onRowSelectionChange: setRowSelection,
     onPaginationChange: (updater) => {
       setPaginationState((prev) => {
@@ -246,10 +350,100 @@ export function DataTable<TData, TValue = unknown>({
   }, [enableRowSelection, onSelectedRowsChange, rowSelection, selectedIdsSignature, table]);
 
   const rows = table.getRowModel().rows;
-  const visibleColumnsCount = Math.max(1, table.getVisibleLeafColumns().length);
+  const visibleLeafColumns = table.getVisibleLeafColumns();
+  const visibleColumnsCount = Math.max(1, visibleLeafColumns.length);
+  const visibleColumnsSignature = visibleLeafColumns.map((col) => col.id).join("\0");
   const hideableColumns = table.getAllColumns().filter((col) => col.getCanHide());
+  const visibleHideableCount = hideableColumns.filter((col) => col.getIsVisible()).length;
+  const hasHiddenHideableColumns = visibleHideableCount < hideableColumns.length;
   const hasToolbar =
     showSearch || Boolean(filterSlot) || enableColumnVisibility || Boolean(toolbarActions);
+
+  useEffect(() => {
+    if (!hasStickyColumns) return;
+    const el = tableContainerRef.current;
+    if (!el) return;
+    let disposed = false;
+
+    const updateEdges = () => {
+      if (disposed) return;
+      const next = computeTableScrollEdges(el.scrollLeft, el.clientWidth, el.scrollWidth);
+      setScrollEdges((prev) =>
+        prev.left === next.left && prev.right === next.right ? prev : next
+      );
+    };
+
+    const rafId = window.requestAnimationFrame(updateEdges);
+    el.addEventListener("scroll", updateEdges, { passive: true });
+    window.addEventListener("resize", updateEdges);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateEdges) : null;
+    ro?.observe(el);
+    const tableEl = el.querySelector("table");
+    if (tableEl) ro?.observe(tableEl);
+
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(rafId);
+      el.removeEventListener("scroll", updateEdges);
+      window.removeEventListener("resize", updateEdges);
+      ro?.disconnect();
+    };
+  }, [hasStickyColumns, visibleColumnsSignature, rows.length, loading]);
+
+  let lastStickyLeftId: string | null = null;
+  let firstStickyRightId: string | null = null;
+  if (hasStickyColumns) {
+    for (const col of visibleLeafColumns) {
+      const side = getColumnMeta(col.columnDef)?.sticky;
+      if (side === "left") lastStickyLeftId = col.id;
+      if (side === "right" && firstStickyRightId === null) firstStickyRightId = col.id;
+    }
+  }
+
+  const getCellPresentation = (
+    columnId: string,
+    columnDef: ColumnDef<TData, TValue>,
+    variant: "head" | "body" | "skeleton"
+  ): { className?: string; style?: CSSProperties } => {
+    const meta = getColumnMeta(columnDef);
+    const sticky: TableStickySide | undefined = meta?.sticky;
+    if (!sticky) {
+      return meta?.cellClassName ? { className: meta.cellClassName } : {};
+    }
+    const isLeftBoundary = sticky === "left" && columnId === lastStickyLeftId;
+    const isRightBoundary = sticky === "right" && columnId === firstStickyRightId;
+    const offset =
+      meta?.stickyOffset ??
+      (sticky === "left"
+        ? enableRowSelection && columnId !== "__select" && hasStickyLeftColumn
+          ? `${SELECT_COLUMN_WIDTH_PX}px`
+          : "0px"
+        : "0px");
+
+    const style: CSSProperties = sticky === "left" ? { left: offset } : { right: offset };
+    const bgClass =
+      variant === "head"
+        ? "bg-[color-mix(in_srgb,var(--background)_80%,var(--card))]"
+        : variant === "skeleton"
+          ? "bg-[color-mix(in_srgb,var(--background)_30%,var(--card))]"
+          : "bg-[color-mix(in_srgb,var(--background)_30%,var(--card))] transition-colors group-hover/row:bg-card group-focus-visible/row:bg-card group-has-aria-expanded/row:bg-card group-data-[state=selected]/row:bg-[color-mix(in_srgb,var(--muted)_70%,var(--card))]";
+
+    return {
+      style,
+      className: cn(
+        "sticky",
+        variant === "head" ? "z-20" : "z-10",
+        bgClass,
+        isLeftBoundary &&
+          scrollEdges.left &&
+          "shadow-[inset_-1px_0_0_var(--border)] after:pointer-events-none after:absolute after:inset-y-0 after:-right-2.5 after:w-2.5 after:bg-linear-to-r after:from-black/[0.045] after:to-transparent dark:after:from-black/35",
+        isRightBoundary &&
+          scrollEdges.right &&
+          "shadow-[inset_1px_0_0_var(--border)] before:pointer-events-none before:absolute before:inset-y-0 before:-left-2.5 before:w-2.5 before:bg-linear-to-l before:from-black/[0.045] before:to-transparent dark:before:from-black/35",
+        meta?.cellClassName
+      ),
+    };
+  };
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
@@ -285,6 +479,11 @@ export function DataTable<TData, TValue = unknown>({
                   <Button variant="outline" size="sm" className="gap-1.5">
                     <SlidersHorizontal className="size-3.5" />
                     <span>{t("common.columns")}</span>
+                    {hasHiddenHideableColumns ? (
+                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {visibleHideableCount}/{hideableColumns.length}
+                      </span>
+                    ) : null}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44">
@@ -306,8 +505,11 @@ export function DataTable<TData, TValue = unknown>({
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-[6px] bg-card shadow-[var(--geist-shadow-subtle)]">
-        <Table>
+      <div className="@container overflow-hidden rounded-[6px] bg-card shadow-[var(--geist-shadow-subtle)]">
+        <Table
+          containerRef={hasStickyColumns ? tableContainerRef : undefined}
+          className={hasStickyColumns ? "border-separate border-spacing-0" : undefined}
+        >
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow
@@ -317,9 +519,15 @@ export function DataTable<TData, TValue = unknown>({
                 {headerGroup.headers.map((header) => {
                   const canSort = enableSorting && header.column.getCanSort();
                   const sortState = header.column.getIsSorted();
+                  const presentation = getCellPresentation(
+                    header.column.id,
+                    header.column.columnDef,
+                    "head"
+                  );
                   return (
                     <TableHead
                       key={header.id}
+                      style={presentation.style}
                       aria-sort={
                         canSort
                           ? sortState === "asc"
@@ -330,8 +538,10 @@ export function DataTable<TData, TValue = unknown>({
                           : undefined
                       }
                       className={cn(
-                        "h-9 font-mono text-[11px] font-normal tracking-[0.071em] text-muted-foreground uppercase",
-                        centerColumns && "text-center"
+                        "h-9 text-xs font-medium text-muted-foreground",
+                        hasStickyColumns && "border-b border-border",
+                        centerColumns && "text-center",
+                        presentation.className
                       )}
                     >
                       {header.isPlaceholder ? null : canSort ? (
@@ -339,7 +549,7 @@ export function DataTable<TData, TValue = unknown>({
                           type="button"
                           onClick={header.column.getToggleSortingHandler()}
                           className={cn(
-                            "inline-flex items-center gap-1 rounded-[2px] py-0.5 font-mono text-[11px] font-normal tracking-[0.071em] text-muted-foreground uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+                            "inline-flex cursor-pointer items-center gap-1 rounded-[2px] py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                             centerColumns
                               ? "mx-auto justify-center px-1.5 text-center"
                               : "-ml-1 px-1 text-left"
@@ -368,18 +578,26 @@ export function DataTable<TData, TValue = unknown>({
               Array.from({ length: skeletonRows }).map((_, rIdx) => (
                 <TableRow
                   key={`skeleton-${rIdx}`}
-                  className="border-b border-border hover:bg-transparent"
+                  className={cn(
+                    "border-b border-border hover:bg-transparent",
+                    hasStickyColumns &&
+                      "[&>td]:border-b [&>td]:border-border last:[&>td]:border-b-0"
+                  )}
                 >
-                  {Array.from({ length: visibleColumnsCount }).map((__, cIdx) => (
-                    <TableCell
-                      key={`skeleton-${rIdx}-${cIdx}`}
-                      className={centerColumns ? "text-center" : undefined}
-                    >
-                      <Skeleton
-                        className={cn("h-4 w-full max-w-[160px]", centerColumns && "mx-auto")}
-                      />
-                    </TableCell>
-                  ))}
+                  {visibleLeafColumns.map((col, cIdx) => {
+                    const presentation = getCellPresentation(col.id, col.columnDef, "skeleton");
+                    return (
+                      <TableCell
+                        key={`skeleton-${rIdx}-${cIdx}`}
+                        style={presentation.style}
+                        className={cn(centerColumns && "text-center", presentation.className)}
+                      >
+                        <Skeleton
+                          className={cn("h-4 w-full max-w-[160px]", centerColumns && "mx-auto")}
+                        />
+                      </TableCell>
+                    );
+                  })}
                 </TableRow>
               ))
             ) : rows.length > 0 ? (
@@ -388,50 +606,72 @@ export function DataTable<TData, TValue = unknown>({
                   key={row.id}
                   data-state={row.getIsSelected() ? "selected" : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
-                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                  onClick={
+                    onRowClick
+                      ? (event) => {
+                          if (event.defaultPrevented) return;
+                          if (shouldIgnoreRowActivation(event.target, event.currentTarget)) return;
+                          if (typeof window !== "undefined") {
+                            const sel = window.getSelection()?.toString();
+                            if (sel && sel.trim().length > 0) return;
+                          }
+                          onRowClick(row.original);
+                        }
+                      : undefined
+                  }
                   onKeyDown={
                     onRowClick
                       ? (event) => {
+                          if (event.defaultPrevented || event.repeat) return;
                           if (event.key !== "Enter" && event.key !== " ") return;
-                          const target = event.target as HTMLElement | null;
-                          if (
-                            target &&
-                            target !== event.currentTarget &&
-                            target.closest(
-                              'a,button,input,select,textarea,[role="button"],[role="checkbox"]'
-                            )
-                          ) {
+                          if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
                             return;
                           }
+                          if (shouldIgnoreRowActivation(event.target, event.currentTarget)) return;
                           event.preventDefault();
                           onRowClick(row.original);
                         }
                       : undefined
                   }
                   className={cn(
-                    "border-b border-border bg-background/30 transition-colors hover:bg-card",
+                    "group/row border-b border-border bg-background/30 transition-colors hover:bg-card",
+                    hasStickyColumns &&
+                      "[&>td]:border-b [&>td]:border-border last:[&>td]:border-b-0",
                     onRowClick &&
                       "cursor-pointer focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none focus-visible:ring-inset"
                   )}
                 >
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className={centerColumns ? "text-center" : undefined}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                  ))}
+                  {row.getVisibleCells().map((cell) => {
+                    const presentation = getCellPresentation(
+                      cell.column.id,
+                      cell.column.columnDef,
+                      "body"
+                    );
+                    return (
+                      <TableCell
+                        key={cell.id}
+                        style={presentation.style}
+                        className={cn(centerColumns && "text-center", presentation.className)}
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    );
+                  })}
                 </TableRow>
               ))
             ) : (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={visibleColumnsCount} className="py-12 text-center">
-                  <div className="mx-auto flex max-w-sm flex-col items-center gap-1.5">
-                    <p className="text-sm font-[450] text-foreground">
-                      {emptyTitle || (globalFilter ? t("common.noResults") : t("common.empty"))}
-                    </p>
-                    {emptyDescription ? (
-                      <p className="text-xs text-muted-foreground">{emptyDescription}</p>
-                    ) : null}
-                    {emptyAction ? <div className="mt-2">{emptyAction}</div> : null}
+                <TableCell colSpan={visibleColumnsCount} className="p-0! text-center">
+                  <div className="sticky left-0 flex w-[100cqi] flex-col items-center justify-center px-4 py-12">
+                    <div className="mx-auto flex max-w-sm flex-col items-center gap-1.5 whitespace-normal">
+                      <p className="text-sm font-[450] text-foreground">
+                        {emptyTitle || (globalFilter ? t("common.noResults") : t("common.empty"))}
+                      </p>
+                      {emptyDescription ? (
+                        <p className="text-xs text-muted-foreground">{emptyDescription}</p>
+                      ) : null}
+                      {emptyAction ? <div className="mt-2">{emptyAction}</div> : null}
+                    </div>
                   </div>
                 </TableCell>
               </TableRow>
@@ -441,12 +681,12 @@ export function DataTable<TData, TValue = unknown>({
       </div>
 
       {enablePagination && totalFiltered > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tracking-[0.04em] text-muted-foreground">
-          <div className="tabular-nums">
-            {enableRowSelection && selectedCount > 0
-              ? `${t("common.selected", { count: selectedCount })} · `
-              : ""}
-            {t("common.totalRows", { count: totalFiltered })}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-3 tabular-nums">
+            {enableRowSelection && selectedCount > 0 ? (
+              <span>{t("common.selected", { count: selectedCount })}</span>
+            ) : null}
+            <span>{t("common.totalRows", { count: totalFiltered })}</span>
           </div>
           {table.getPageCount() > 1 ? (
             <div className="flex items-center gap-2">

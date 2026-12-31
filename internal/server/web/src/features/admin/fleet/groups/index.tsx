@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { AlertTriangle, FolderTree, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { CrosshairMark } from "@/components/canvas";
 import { PageHeader, SaveBar } from "@/components/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -235,11 +234,7 @@ export function GroupsPage({ groupTree, nodes, saving, onSave, onDirtyChange }: 
 
   return (
     <div className="mx-auto w-full max-w-[1280px] space-y-4">
-      <PageHeader
-        className="pb-2"
-        title={t("admin.groups.title")}
-        description={t("admin.groups.subtitle")}
-      />
+      <PageHeader className="pb-1" title={t("admin.groups.title")} />
 
       {sourceConflict ? (
         <Alert>
@@ -273,18 +268,14 @@ export function GroupsPage({ groupTree, nodes, saving, onSave, onDirtyChange }: 
 
         <div className="min-w-0">
           {rows.length === 0 ? (
-            <div className="geist-card bg-paper-grid relative flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-              <CrosshairMark className="absolute top-3 left-3" />
-              <CrosshairMark className="absolute top-3 right-3" />
-              <CrosshairMark className="absolute bottom-3 left-3" />
-              <CrosshairMark className="absolute right-3 bottom-3" />
-              <FolderTree className="size-7 text-muted-foreground" />
-              <p className="font-heading text-lg font-[450] tracking-[-0.03em] text-foreground">
+            <div className="geist-card flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+              <FolderTree className="size-6 text-muted-foreground" />
+              <p className="font-heading text-base font-medium tracking-[-0.02em] text-foreground">
                 {t("admin.groups.empty")}
               </p>
-              <p className="max-w-sm text-xs leading-relaxed text-[var(--ink-secondary)]">
+              <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
                 {isEn
-                  ? "Create top-level groups and optional child tags to organize nodes across the admin and public dashboards."
+                  ? "Create groups and optional child tags to organize your nodes."
                   : "创建分组与二级标签后，可在节点管理中为服务器分配归属，并在公开监控页按分组筛选。"}
               </p>
               <Button type="button" size="sm" onClick={handleAddGroup} className="mt-1 gap-1.5">

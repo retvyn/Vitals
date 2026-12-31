@@ -113,13 +113,13 @@ export const AdminCommandPalette = memo(function AdminCommandPalette({
       onOpenChange={onOpenChange}
       title={t("admin.commandPalette")}
       description={t("admin.commandPlaceholder")}
-      className="geist-card max-w-xl"
+      className="sm:max-w-xl"
     >
       {open ? (
         <Command>
           <CommandInput placeholder={t("admin.commandPlaceholder")} />
           <CommandList className="max-h-80">
-            <CommandEmpty className="font-mono text-xs">{t("common.noResults")}</CommandEmpty>
+            <CommandEmpty className="text-xs">{t("common.noResults")}</CommandEmpty>
 
             <CommandGroup heading={isEn ? "Pages" : "页面导航"}>
               {pageEntries.map((entry) => {
@@ -157,7 +157,7 @@ export const AdminCommandPalette = memo(function AdminCommandPalette({
                           aria-hidden="true"
                           className={cn(
                             "size-1.5 shrink-0 rounded-full",
-                            online ? "bg-[var(--ink-terminal)]" : "bg-[#ff1744]"
+                            online ? "bg-[var(--ink-terminal)]" : "bg-destructive"
                           )}
                         />
                         <Server aria-hidden="true" className="size-3.5 text-muted-foreground" />
@@ -240,7 +240,6 @@ export const AdminCommandPalette = memo(function AdminCommandPalette({
               >
                 <ArrowUpRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
                 <span>{t("admin.openPublic")}</span>
-                <CommandShortcut>↗</CommandShortcut>
               </CommandItem>
               <CommandItem
                 value={`export config backup json ${t("common.export")}`}
@@ -251,10 +250,7 @@ export const AdminCommandPalette = memo(function AdminCommandPalette({
                 }
               >
                 <Download aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                <span>
-                  {t("common.export")} · {t("admin.settings.backup")}
-                </span>
-                <CommandShortcut>JSON</CommandShortcut>
+                <span>{isEn ? "Export Configuration Backup" : "导出配置备份"}</span>
               </CommandItem>
               <CommandItem
                 value={`logout sign out ${t("admin.logout")}`}
@@ -265,6 +261,28 @@ export const AdminCommandPalette = memo(function AdminCommandPalette({
               </CommandItem>
             </CommandGroup>
           </CommandList>
+          <div className="flex items-center justify-between gap-3 border-t border-border bg-background/60 px-3.5 py-2 font-mono text-[10px] text-muted-foreground">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1">
+                <kbd className="rounded-[3px] border border-border bg-card px-1 py-px text-[9px] text-foreground">
+                  ↑↓
+                </kbd>
+                <span>{isEn ? "Navigate" : "移动"}</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <kbd className="rounded-[3px] border border-border bg-card px-1 py-px text-[9px] text-foreground">
+                  ↵
+                </kbd>
+                <span>{isEn ? "Select" : "打开"}</span>
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded-[3px] border border-border bg-card px-1 py-px text-[9px] text-foreground">
+                Esc
+              </kbd>
+              <span>{isEn ? "Close" : "关闭"}</span>
+            </span>
+          </div>
         </Command>
       ) : null}
     </CommandDialog>

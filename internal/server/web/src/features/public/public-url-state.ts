@@ -5,11 +5,39 @@ export const VIEW_MODE_STORAGE_KEY = "vitals_public_view_mode";
 
 export type PublicStatusFilter = "all" | "online" | "offline";
 export type PublicViewMode = "specimen" | "ledger" | "constellation";
+export type PublicInspectorTab = "runtime" | "latency" | "storage" | "silicon";
 
 export interface PublicUrlState {
   group: string;
   status: PublicStatusFilter;
   node: string;
+  tab?: PublicInspectorTab;
+  view?: PublicViewMode;
+  q?: string;
+}
+
+function parseTabParam(raw: string | null): PublicInspectorTab | undefined {
+  const val = (raw || "").trim().toLowerCase();
+  if (val === "probes" || val === "latency") return "latency";
+  if (val === "storage") return "storage";
+  if (val === "gpu" || val === "silicon") return "silicon";
+  if (val === "overview" || val === "runtime") return "runtime";
+  return undefined;
+}
+
+function serializeTabParam(tab: PublicInspectorTab | undefined): string | null {
+  if (!tab || tab === "runtime") return null;
+  if (tab === "latency") return "probes";
+  if (tab === "silicon") return "gpu";
+  return tab;
+}
+
+function parseViewParam(raw: string | null): PublicViewMode | undefined {
+  const val = (raw || "").trim().toLowerCase();
+  if (val === "ledger" || val === "list" || val === "table") return "ledger";
+  if (val === "constellation" || val === "globe") return "constellation";
+  if (val === "specimen" || val === "grid") return "specimen";
+  return undefined;
 }
 
 export function readPublicUrlState(): PublicUrlState {
@@ -20,12 +48,18 @@ export function readPublicUrlState(): PublicUrlState {
   const rawGroup = (params.get("group") || "").trim();
   const rawStatus = (params.get("status") || "").trim().toLowerCase();
   const rawNode = (params.get("node") || "").trim();
+  const rawQ = (params.get("q") || "").trim();
+  const view = parseViewParam(params.get("view"));
+  const tab = rawNode ? parseTabParam(params.get("tab")) : undefined;
   const status: PublicStatusFilter =
     rawStatus === "online" || rawStatus === "offline" ? rawStatus : "all";
   return {
     group: rawGroup || DEFAULT_GROUP,
     status,
     node: rawNode,
+    tab,
+    view,
+    q: rawQ || undefined,
   };
 }
 
@@ -47,8 +81,26 @@ export function writePublicUrlState(
   }
   if (!next.node) {
     url.searchParams.delete("node");
+    url.searchParams.delete("tab");
   } else {
     url.searchParams.set("node", next.node);
+    const serializedTab = serializeTabParam(next.tab);
+    if (!serializedTab) {
+      url.searchParams.delete("tab");
+    } else {
+      url.searchParams.set("tab", serializedTab);
+    }
+  }
+  if (!next.view || next.view === "specimen") {
+    url.searchParams.delete("view");
+  } else {
+    url.searchParams.set("view", next.view);
+  }
+  const trimmedQ = (next.q || "").trim();
+  if (!trimmedQ) {
+    url.searchParams.delete("q");
+  } else {
+    url.searchParams.set("q", trimmedQ);
   }
   const target = `${url.pathname}${url.search}${url.hash}`;
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;

@@ -118,7 +118,7 @@ export function useAdminNavigation({ authenticated, onConfirmLogout }: UseAdminN
     if (!replace) {
       historyIndexRef.current += 1;
     }
-    syncAdminURL(page, nextSection, replace, historyIndexRef.current);
+    syncAdminURL(page, nextSection, replace, historyIndexRef.current, true);
     setCurrentPage(page);
     setCurrentSection(nextSection);
     setHasUnsavedChanges(false);

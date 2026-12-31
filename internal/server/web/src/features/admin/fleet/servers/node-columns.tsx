@@ -1,5 +1,9 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { BraunTickMeter } from "@/components/shared";
+import {
+  TABLE_RESPONSIVE_BREAKPOINTS,
+  type DataTableColumnMeta,
+} from "@/components/shared/data-table-responsive";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   formatBinaryBytes,
@@ -17,7 +21,7 @@ import type { I18nKey } from "@/lib/i18n";
 import type { AgentUpdateInfo, Locale, NodeView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { NodeActionsCell, NodeIdentityCell, NodeStatusCell, NodeSystemCell } from "./NodeRowCells";
-import { formatRegionStamp } from "./node-form-utils";
+import { normalizeRegionInput } from "./node-form-utils";
 
 export interface BuildNodeColumnsArgs {
   locale: Locale;
@@ -44,6 +48,14 @@ export function buildNodeColumns({
 
   return [
     {
+      id: "node",
+      header: isEn ? "Node" : "节点",
+      accessorFn: (node) => resolveNodeName(node),
+      enableHiding: false,
+      meta: { sticky: "left" } satisfies DataTableColumnMeta,
+      cell: ({ row }) => <NodeIdentityCell node={row.original} isEn={isEn} />,
+    },
+    {
       id: "status",
       header: t("common.status"),
       accessorFn: (node) =>
@@ -51,36 +63,32 @@ export function buildNodeColumns({
       cell: ({ row }) => <NodeStatusCell node={row.original} t={t} isEn={isEn} />,
     },
     {
-      id: "node",
-      header: isEn ? "Node" : "节点",
-      accessorFn: (node) => resolveNodeName(node),
-      cell: ({ row }) => <NodeIdentityCell node={row.original} isEn={isEn} />,
-    },
-    {
       id: "regionGroup",
       header: isEn ? "Region / Group" : "地区 / 分组",
       accessorFn: (node) => `${node.region || ""} ${resolveNodeSelectionValues(node).join(" ")}`,
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.desktop } satisfies DataTableColumnMeta,
       cell: ({ row }) => {
         const node = row.original;
-        const regionStamp = formatRegionStamp(node.region, node);
+        const iso = normalizeRegionInput(node.region || "");
         const groups = resolveNodeSelectionValues(node);
+        const primaryGroup = groups[0]?.replace(":", " / ");
         return (
-          <div className="mx-auto flex max-w-[126px] items-center justify-center gap-1 overflow-hidden">
-            {regionStamp ? (
+          <div className="mx-auto flex max-w-[142px] items-center justify-center gap-1.5 overflow-hidden xl:max-w-[164px] xl:gap-2">
+            {iso ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="inline-flex h-5 shrink-0 items-center rounded-[2px] bg-card px-1.5 font-mono text-[10px] font-normal tracking-[0.05em] text-foreground uppercase shadow-[var(--geist-shadow-subtle-2)]">
-                    {regionStamp}
+                  <span className="shrink-0 font-mono text-[11px] font-medium text-foreground">
+                    {iso}
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>{formatRegionName(node.region, locale)}</TooltipContent>
               </Tooltip>
             ) : null}
-            {groups.length > 0 ? (
+            {primaryGroup ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="inline-flex h-5 max-w-[64px] min-w-0 items-center truncate rounded-[2px] bg-secondary px-1.5 font-mono text-[10px] font-normal tracking-[0.02em] text-[var(--ink-secondary)]">
-                    <span className="truncate">{groups[0].replace(":", "/")}</span>
+                  <span className="max-w-[104px] min-w-0 truncate text-xs text-muted-foreground xl:max-w-[120px]">
+                    {primaryGroup}
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>
@@ -93,7 +101,7 @@ export function buildNodeColumns({
                 +{groups.length - 1}
               </span>
             ) : null}
-            {!regionStamp && groups.length === 0 ? (
+            {!iso && groups.length === 0 ? (
               <span className="font-mono text-xs text-muted-foreground">--</span>
             ) : null}
           </div>
@@ -104,6 +112,7 @@ export function buildNodeColumns({
       id: "system",
       header: isEn ? "Agent" : "系统 / Agent",
       accessorFn: (node) => `${node.stats.os || ""} ${node.stats.agent_version || ""}`,
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.tablet } satisfies DataTableColumnMeta,
       cell: ({ row }) => (
         <NodeSystemCell
           node={row.original}
@@ -122,17 +131,17 @@ export function buildNodeColumns({
         const val = row.original.status === "online" ? row.original.stats.cpu?.usage_percent : null;
         return (
           <BraunTickMeter
-            ticks={16}
+            ticks={17}
             value={val}
             valueText={val !== null && val !== undefined ? `${val.toFixed(0)}%` : "--"}
-            className="mx-auto w-[56px]"
+            className="mx-auto w-[50px] xl:w-[58px]"
           />
         );
       },
     },
     {
       id: "memory",
-      header: isEn ? "MEM" : "内存",
+      header: t("public.card.memory"),
       accessorFn: (node) =>
         node.status === "online" ? Number(node.stats.memory?.used_percent ?? -1) : -1,
       cell: ({ row }) => {
@@ -140,38 +149,40 @@ export function buildNodeColumns({
           row.original.status === "online" ? row.original.stats.memory?.used_percent : null;
         return (
           <BraunTickMeter
-            ticks={16}
+            ticks={17}
             value={val}
             valueText={val !== null && val !== undefined ? `${val.toFixed(0)}%` : "--"}
-            className="mx-auto w-[56px]"
+            className="mx-auto w-[50px] xl:w-[58px]"
           />
         );
       },
     },
     {
       id: "disk",
-      header: isEn ? "DISK" : "磁盘",
-      accessorFn: (node) => nodeDiskPercent(node.stats) ?? -1,
+      header: t("public.card.disk"),
+      accessorFn: (node) => (node.status === "online" ? (nodeDiskPercent(node.stats) ?? -1) : -1),
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.tablet } satisfies DataTableColumnMeta,
       cell: ({ row }) => {
-        const pct = nodeDiskPercent(row.original.stats);
+        const pct = row.original.status === "online" ? nodeDiskPercent(row.original.stats) : null;
         return (
           <BraunTickMeter
-            ticks={16}
+            ticks={17}
             value={pct}
             valueText={pct !== null ? `${pct.toFixed(0)}%` : "--"}
-            className="mx-auto w-[56px]"
+            className="mx-auto w-[50px] xl:w-[58px]"
           />
         );
       },
     },
     {
       id: "network",
-      header: isEn ? "NET" : "网络",
+      header: isEn ? "Network" : "网络",
       accessorFn: (node) =>
         node.status === "online"
           ? Number(node.stats.network?.tx_bytes_per_sec || 0) +
             Number(node.stats.network?.rx_bytes_per_sec || 0)
           : -1,
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.desktop } satisfies DataTableColumnMeta,
       cell: ({ row }) => {
         const node = row.original;
         if (node.status !== "online") {
@@ -201,8 +212,9 @@ export function buildNodeColumns({
     },
     {
       id: "quota",
-      header: isEn ? "QUOTA" : "配额",
+      header: isEn ? "Quota" : "配额",
       accessorFn: (node) => formatTrafficQuota(node).percent ?? -1,
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.wide } satisfies DataTableColumnMeta,
       cell: ({ row }) => {
         const quota = formatTrafficQuota(row.original);
         if (quota.percent === null) {
@@ -217,13 +229,13 @@ export function buildNodeColumns({
             <TooltipTrigger asChild>
               <div className="inline-block">
                 <BraunTickMeter
-                  ticks={16}
+                  ticks={17}
                   value={quota.percent}
                   warnAt={80}
                   criticalAt={90}
                   valueText={`${Math.min(999, quota.percent).toFixed(0)}%`}
                   detail={quota.label}
-                  className="mx-auto w-[72px]"
+                  className="mx-auto w-[104px]"
                 />
               </div>
             </TooltipTrigger>
@@ -236,8 +248,9 @@ export function buildNodeColumns({
     },
     {
       id: "expiry",
-      header: isEn ? "TTL" : "到期",
+      header: isEn ? "Expiry" : "到期",
       accessorFn: (node) => node.expire_at || Number.MAX_SAFE_INTEGER,
+      meta: { minWidth: TABLE_RESPONSIVE_BREAKPOINTS.wide } satisfies DataTableColumnMeta,
       cell: ({ row, table }) => {
         const node = row.original;
         const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec;
@@ -248,31 +261,31 @@ export function buildNodeColumns({
         const shortLabel =
           expiry.state === "expired"
             ? isEn
-              ? "EXPIRED"
+              ? "Expired"
               : "已到期"
             : isEn && expiry.remainingDays !== null
-              ? `${expiry.remainingDays}D`
+              ? `${expiry.remainingDays}d`
               : expiry.label;
         return (
           <Tooltip>
             <TooltipTrigger asChild>
               <span
                 className={cn(
-                  "inline-flex h-5 items-center rounded-[2px] px-1.5 font-mono text-[10px] font-normal tracking-[0.05em] uppercase tabular-nums",
+                  "inline-flex h-5 items-center rounded-[4px] px-1.5 text-[11px] font-medium tabular-nums",
                   expiry.state === "expired"
-                    ? "text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_35%,transparent)]"
+                    ? "bg-destructive/10 text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_28%,transparent)]"
                     : expiry.state === "soon"
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-card text-[var(--ink-secondary)] shadow-[var(--geist-shadow-subtle-2)]"
+                      ? "bg-secondary text-foreground shadow-[var(--geist-shadow-subtle-2)]"
+                      : "text-[var(--ink-secondary)]"
                 )}
               >
                 {shortLabel}
                 {node.auto_renew ? " ↻" : ""}
               </span>
             </TooltipTrigger>
-            <TooltipContent className="font-mono text-xs">
+            <TooltipContent className="text-xs">
               {node.expire_at ? formatLocaleDate(node.expire_at, locale) : ""}
-              {node.auto_renew ? (isEn ? " · AUTO-RENEW" : " · 自动续费") : ""}
+              {node.auto_renew ? (isEn ? " (Auto-renew)" : "（自动续费）") : ""}
             </TooltipContent>
           </Tooltip>
         );
@@ -280,9 +293,10 @@ export function buildNodeColumns({
     },
     {
       id: "actions",
-      header: t("common.actions"),
+      header: () => <span className="sr-only">{t("common.actions")}</span>,
       enableSorting: false,
       enableHiding: false,
+      meta: { sticky: "right" } satisfies DataTableColumnMeta,
       cell: ({ row }) => (
         <NodeActionsCell
           node={row.original}

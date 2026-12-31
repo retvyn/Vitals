@@ -127,19 +127,25 @@ export function SystemSection({
     {
       label: bi(locale, "宿主机 CPU / 负载", "Host CPU / Load"),
       value: status
-        ? `${status.host?.cpu_percent !== undefined ? `${status.host.cpu_percent.toFixed(1)}%` : "--"} · Load ${status.host?.load1 !== undefined ? status.host.load1.toFixed(2) : "--"}`
+        ? `${status.host?.cpu_percent !== undefined ? `${status.host.cpu_percent.toFixed(1)}%` : "--"} (${status.host?.load1 !== undefined ? status.host.load1.toFixed(2) : "--"})`
         : "--",
     },
     {
-      label: bi(locale, "宿主机内存 / 主控 RSS", "Host Mem / RSS"),
+      label: bi(locale, "内存（宿主机 / 主控）", "Memory (Host / Server)"),
       value: status
-        ? `${status.host?.mem_used_percent !== undefined ? `${status.host.mem_used_percent.toFixed(1)}%` : "--"} · ${formatBinaryBytes(status.process?.rss || status.mem?.sys)}`
+        ? `${status.host?.mem_used_percent !== undefined ? `${status.host.mem_used_percent.toFixed(1)}%` : "--"} (${formatBinaryBytes(status.process?.rss || status.mem?.sys)})`
         : "--",
     },
-    { label: "TSDB", value: status ? formatBinaryBytes(status.data_dir?.tsdb_bytes) : "--" },
-    { label: "vitals.db", value: status ? formatBinaryBytes(status.data_dir?.state_bytes) : "--" },
     {
-      label: bi(locale, "剩余磁盘", "Disk Free"),
+      label: bi(locale, "历史数据", "History"),
+      value: status ? formatBinaryBytes(status.data_dir?.tsdb_bytes) : "--",
+    },
+    {
+      label: bi(locale, "配置存储", "Database"),
+      value: status ? formatBinaryBytes(status.data_dir?.state_bytes) : "--",
+    },
+    {
+      label: bi(locale, "剩余磁盘", "Free Disk"),
       value: status ? formatBinaryBytes(status.data_dir?.free_bytes) : "--",
     },
   ];
@@ -148,11 +154,11 @@ export function SystemSection({
     <>
       <EditorialBandStack>
         <EditorialSectionGrid
-          title={bi(locale, "主控运行时", "Controller Runtime")}
+          title={bi(locale, "主控运行时", "Server Runtime")}
           description={bi(
             locale,
-            "当前主控版本、内存占用与嵌入式 TSDB / 状态存储健康度。",
-            "Live controller release, memory footprint, and embedded TSDB / state storage telemetry."
+            "当前服务版本、资源占用与本地数据存储概览。",
+            "Current server version, resource usage, and local storage."
           )}
           asideAction={
             <Button
@@ -169,17 +175,14 @@ export function SystemSection({
           card={false}
         >
           <div className="geist-card-inverted p-5 sm:p-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-white/10 pb-4 dark:border-black/10">
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-white/10 pb-4">
               <div className="flex flex-wrap items-baseline gap-2">
-                <span className="font-mono text-[18px] leading-none font-medium tracking-[-0.02em] text-white tabular-nums dark:text-[#0a0a0a]">
+                <span className="font-mono text-[18px] leading-none font-medium tracking-[-0.02em] text-white tabular-nums">
                   {currentVersion}
                 </span>
               </div>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#3dd68c] dark:text-[#297a3a]">
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 rounded-full bg-[#3dd68c] dark:bg-[#297a3a]"
-                />
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#3dd68c]">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-[#3dd68c]" />
                 <span>
                   {status ? bi(locale, "运行中", "Online") : bi(locale, "读取中", "Syncing")}
                 </span>
@@ -189,8 +192,8 @@ export function SystemSection({
             <dl className="mt-5 grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
               {runtimeMetrics.map((item) => (
                 <div key={item.label} className="min-w-0">
-                  <dt className="text-[11px] text-white/55 dark:text-black/55">{item.label}</dt>
-                  <dd className="mt-1 truncate font-mono text-[14px] text-white tabular-nums dark:text-[#0a0a0a]">
+                  <dt className="text-[11px] text-white/55">{item.label}</dt>
+                  <dd className="mt-1 truncate font-mono text-[14px] text-white tabular-nums">
                     {item.value}
                   </dd>
                 </div>
@@ -203,22 +206,26 @@ export function SystemSection({
           title={t("admin.settings.systemUpdate")}
           description={bi(
             locale,
-            "通过官方 HTTPS 发布源与 SHA256SUMS 校验执行原子升级。",
-            "Verify signed HTTPS releases against SHA256SUMS and apply atomic upgrades."
+            "检查并下载经签名校验的新版本，升级期间服务将短暂重启。",
+            "Check for verified releases. The server restarts briefly during an upgrade."
           )}
           card={false}
         >
           <div className="geist-card overflow-hidden">
             <div className="space-y-2 p-5 sm:p-6">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <span className="font-mono text-[15px] font-medium text-foreground tabular-nums">
                   {currentVersion}
                 </span>
-                {updateInfo?.mode ? <Badge variant="outline">{updateInfo.mode}</Badge> : null}
+                {updateInfo?.mode && updateInfo.mode.toLowerCase() !== "binary" ? (
+                  <span className="text-xs text-muted-foreground capitalize">
+                    {updateInfo.mode}
+                  </span>
+                ) : null}
                 {updateUnsupported ? (
-                  <Badge variant="outline" className="text-muted-foreground">
-                    {bi(locale, "不支持在线更新", "Unsupported")}
-                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    {bi(locale, "不支持在线更新", "Self-update unavailable")}
+                  </span>
                 ) : updateInfo?.updating ? (
                   <Badge variant="default">{bi(locale, "正在更新…", "Updating…")}</Badge>
                 ) : updateInfo?.available && latestVersion ? (
@@ -226,7 +233,9 @@ export function SystemSection({
                     {bi(locale, `发现新版本 ${latestVersion}`, `Release ${latestVersion}`)}
                   </Badge>
                 ) : updateInfo?.latest_version ? (
-                  <Badge variant="terminal">{bi(locale, "已是最新版本", "Up to date")}</Badge>
+                  <span className="text-xs text-[var(--ink-terminal)]">
+                    {bi(locale, "已是最新版本", "Up to date")}
+                  </span>
                 ) : null}
               </div>
               {updateInfo?.message ? (

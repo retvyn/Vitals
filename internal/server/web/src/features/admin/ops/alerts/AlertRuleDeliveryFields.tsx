@@ -102,7 +102,7 @@ export function AlertRuleDeliveryFields({
                     >
                       <MonochromeChannelIcon type={ch.type} className="size-4" />
                       <span className="truncate">{channelDisplayName(ch, locale)}</span>
-                      <span className="font-mono text-[11px] text-muted-foreground">
+                      <span className="text-[11px] text-muted-foreground">
                         ({channelTypeLabel(ch.type, locale)})
                       </span>
                       {!ch.enabled ? (
@@ -122,8 +122,8 @@ export function AlertRuleDeliveryFields({
                       data-checked={true}
                       onSelect={() => toggleChannel(id)}
                     >
-                      <span className="truncate font-mono text-xs text-destructive">
-                        {bi(locale, `已删除渠道 · ${id}`, `Deleted · ${id}`)}
+                      <span className="truncate text-xs text-destructive">
+                        {bi(locale, `已删除渠道 (${id})`, `Deleted (${id})`)}
                       </span>
                     </CommandItem>
                   ))}

@@ -119,7 +119,7 @@ export function AlertsPage({
 
   const handleRowTestChannel = async (channel: ChannelDraft) => {
     if (isBusy) return;
-    const errs = validateChannelDraft(channel);
+    const errs = validateChannelDraft(channel, locale);
     if (Object.keys(errs).length > 0) {
       setChannelSheetErrors(errs);
       setEditingChannel(channel);
@@ -142,9 +142,13 @@ export function AlertsPage({
   };
 
   const openChannelEditor = (channel: ChannelDraft) => {
+    const isEn = locale === "en-US";
     const errs: Record<string, string> = {};
     for (const f of channelMissingFields(channel)) {
-      errs[f.key] = f.requiredError || bi(locale, `请输入${f.label}。`, `${f.label} is required.`);
+      const label = isEn ? f.labelEn || f.label : f.label;
+      errs[f.key] = isEn
+        ? f.requiredErrorEn || `${label} is required.`
+        : f.requiredError || `请输入${f.label}。`;
     }
     setChannelSheetErrors(errs);
     setEditingChannel(channel);
@@ -350,9 +354,10 @@ export function AlertsPage({
           open
           channel={editingChannel}
           isNew={isEditingNewChannel}
+          referencingRules={draft.rules.filter((r) => r.channelIds.includes(editingChannel.id))}
           initialErrors={channelSheetErrors}
           onDone={commitChannel}
-          onDelete={isEditingNewChannel ? undefined : () => requestDeleteChannel(editingChannel.id)}
+          onDelete={isEditingNewChannel ? undefined : () => deleteChannelNow(editingChannel.id)}
           onTestResult={applyChannelTestResult}
           onClose={closeChannelSheet}
         />

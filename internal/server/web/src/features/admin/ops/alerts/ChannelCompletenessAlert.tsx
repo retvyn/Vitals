@@ -20,13 +20,14 @@ export function ChannelCompletenessAlert({
 
   return (
     <OpsNotice
+      tone="critical"
       title={
         enabledCount === 0
           ? bi(locale, "当前没有已启用的通知渠道", "No active notification channels")
           : bi(
               locale,
               `${incompleteCount} 个已启用渠道缺少必填密钥`,
-              `${incompleteCount} enabled channel(s) missing required secrets`
+              `${incompleteCount} enabled ${incompleteCount === 1 ? "channel is" : "channels are"} missing required secrets`
             )
       }
       action={

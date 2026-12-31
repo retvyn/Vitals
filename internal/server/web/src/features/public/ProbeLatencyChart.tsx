@@ -194,7 +194,7 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
                 aria-pressed={active}
                 onClick={() => setRange(key)}
                 className={cn(
-                  "rounded-[4px] px-2.5 py-1 font-mono text-[11px] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+                  "rounded-[4px] px-2.5 py-1 font-mono text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
                   active
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground"
@@ -214,25 +214,29 @@ export function ProbeLatencyChart({ node }: ProbeLatencyChartProps) {
               checked={clipSpikes}
               onCheckedChange={setClipSpikes}
             />
-            <Label
-              htmlFor={`clip-spikes-${nodeId}`}
-              className="cursor-pointer text-[12px] font-normal text-muted-foreground"
-            >
-              {locale === "en-US" ? "Clip" : "削峰"}
-            </Label>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Label
+                  htmlFor={`clip-spikes-${nodeId}`}
+                  className="cursor-pointer text-[12px] font-normal text-muted-foreground"
+                >
+                  {locale === "en-US" ? "Clip spikes" : "平滑尖峰"}
+                </Label>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <span className="text-[11px]">
+                  {clipSpikes && totalClipped > 0
+                    ? t("public.drawer.clippedTip", { count: totalClipped })
+                    : locale === "en-US"
+                      ? "Suppresses isolated one-sample latency spikes so baseline trends stay readable."
+                      : "抑制单点异常延迟尖峰，避免坐标轴被瞬间毛刺拉扁。"}
+                </span>
+              </TooltipContent>
+            </Tooltip>
             {clipSpikes && totalClipped > 0 ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="cursor-default font-mono text-[11px] text-muted-foreground tabular-nums">
-                    ({totalClipped})
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  <span className="text-[11px]">
-                    {t("public.drawer.clippedTip", { count: totalClipped })}
-                  </span>
-                </TooltipContent>
-              </Tooltip>
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                ({totalClipped})
+              </span>
             ) : null}
           </div>
 

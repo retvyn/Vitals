@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
+import { ChevronRight } from "lucide-react";
 import { DataTable } from "@/components/shared/data-table";
 import { BraunTickMeter } from "@/components/shared/metric-bar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -36,15 +37,11 @@ function CompactMetricCell({ value, label }: { value: number | null; label: stri
   const isHigh = pct !== null && pct >= 90;
   return (
     <div className="mx-auto flex w-[104px] items-center justify-center gap-2.5">
-      <BraunTickMeter value={pct} ticks={14} compact label={label} className="w-[54px] shrink-0" />
+      <BraunTickMeter value={pct} ticks={17} compact label={label} className="w-[54px] shrink-0" />
       <span
         className={cn(
           "w-9 shrink-0 text-right font-mono text-[11px] tabular-nums",
-          !isValid
-            ? "text-muted-foreground"
-            : isHigh
-              ? "text-[#ff1744] dark:text-[#ff4d6a]"
-              : "text-foreground"
+          !isValid ? "text-muted-foreground" : isHigh ? "text-destructive" : "text-foreground"
         )}
       >
         {pct !== null ? `${Math.round(pct)}%` : "—"}
@@ -83,7 +80,7 @@ export function NodeCompactTable({
     return [
       {
         id: "node",
-        header: locale === "en-US" ? "Host" : "节点",
+        header: locale === "en-US" ? "Node" : "节点",
         accessorFn: (row) => resolveNodeName(row),
         enableHiding: false,
         cell: ({ row, table }) => {
@@ -118,7 +115,7 @@ export function NodeCompactTable({
           const osRaw = row.original.stats.os;
           return (
             <div
-              className="mx-auto w-[104px] max-w-[104px] truncate text-center font-mono text-[11px] text-muted-foreground"
+              className="mx-auto w-[104px] max-w-[104px] truncate text-center text-xs text-muted-foreground"
               title={osRaw || undefined}
             >
               {formatShortOS(osRaw)}
@@ -143,14 +140,14 @@ export function NodeCompactTable({
       },
       {
         id: "memory",
-        header: locale === "en-US" ? "MEM" : "内存",
+        header: t("public.card.memory"),
         accessorFn: (row) => (isRowOnline(row) ? (row.stats.memory?.used_percent ?? -1) : -1),
         cell: ({ row, table }) => {
           const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
           const isOnline = resolvePublicNodeStatus(row.original, currentNow) === "online";
           return (
             <CompactMetricCell
-              label="MEM"
+              label={t("public.card.memory")}
               value={isOnline ? (row.original.stats.memory?.used_percent ?? null) : null}
             />
           );
@@ -158,14 +155,14 @@ export function NodeCompactTable({
       },
       {
         id: "disk",
-        header: locale === "en-US" ? "DISK" : "磁盘",
+        header: t("public.card.disk"),
         accessorFn: (row) => (isRowOnline(row) ? (nodeDiskPercent(row.stats) ?? -1) : -1),
         cell: ({ row, table }) => {
           const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
           const isOnline = resolvePublicNodeStatus(row.original, currentNow) === "online";
           return (
             <CompactMetricCell
-              label="DISK"
+              label={t("public.card.disk")}
               value={isOnline ? nodeDiskPercent(row.original.stats) : null}
             />
           );
@@ -204,15 +201,24 @@ export function NodeCompactTable({
           const currentNow = (table.options.meta as { nowSec?: number } | undefined)?.nowSec ?? 0;
           const node = row.original;
           const isOnline = resolvePublicNodeStatus(node, currentNow) === "online";
+          const offlineDur = isOnline ? "" : formatOfflineDuration(node, locale, currentNow);
+          const offlineText =
+            offlineDur && offlineDur !== "—"
+              ? `${locale === "en-US" ? "Offline" : "离线"} ${offlineDur}`
+              : locale === "en-US"
+                ? "Offline"
+                : "离线";
           return (
             <div className="mx-auto flex w-[112px] items-center justify-center font-mono text-[11px] tabular-nums">
-              <span
-                className={cn("truncate", isOnline ? "text-muted-foreground" : "text-foreground")}
-              >
-                {isOnline
-                  ? formatUptime(node.stats.uptime_sec, locale)
-                  : `${locale === "en-US" ? "Offline" : "离线"} ${formatOfflineDuration(node, locale, currentNow)}`}
-              </span>
+              {isOnline ? (
+                <span className="truncate text-muted-foreground">
+                  {formatUptime(node.stats.uptime_sec, locale)}
+                </span>
+              ) : (
+                <span className="truncate rounded-[4px] bg-destructive/10 px-1.5 py-0.5 text-[10px] leading-none font-medium text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_25%,transparent)]">
+                  {offlineText}
+                </span>
+              )}
             </div>
           );
         },
@@ -249,7 +255,7 @@ export function NodeCompactTable({
                 : `${days} 天`;
           const dateText = formatLocaleDate(node.expire_at, locale);
           const tooltipText = node.auto_renew
-            ? `${dateText} · ${locale === "en-US" ? "Auto-renew" : "自动续费"}`
+            ? `${dateText} (${locale === "en-US" ? "Auto-renew" : "自动续费"})`
             : dateText;
           return (
             <div className="mx-auto flex w-[88px] items-center justify-center font-mono text-[11px] tabular-nums">
@@ -260,9 +266,9 @@ export function NodeCompactTable({
                     className={cn(
                       "inline-flex items-center truncate",
                       isExpired
-                        ? "rounded-[2px] bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground"
+                        ? "rounded-[4px] bg-destructive/10 px-1.5 py-0.5 text-[10px] leading-none font-medium text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_25%,transparent)]"
                         : isSoon
-                          ? "rounded-[2px] border border-foreground/35 px-1.5 py-0.5 text-[10px] leading-none text-foreground"
+                          ? "rounded-[4px] bg-secondary px-1.5 py-0.5 text-[10px] leading-none font-medium text-foreground shadow-[var(--geist-shadow-subtle-2)]"
                           : "text-[var(--ink-secondary)]"
                     )}
                   >
@@ -271,12 +277,23 @@ export function NodeCompactTable({
                   </span>
                 </TooltipTrigger>
                 <TooltipContent side="top">
-                  <span className="font-mono text-[11px]">{tooltipText}</span>
+                  <span className="text-[11px]">{tooltipText}</span>
                 </TooltipContent>
               </Tooltip>
             </div>
           );
         },
+      },
+      {
+        id: "open",
+        header: () => <span className="sr-only">{locale === "en-US" ? "Details" : "详情"}</span>,
+        enableSorting: false,
+        cell: () => (
+          <ChevronRight
+            aria-hidden="true"
+            className="mx-auto size-3.5 text-muted-foreground/50 transition-colors group-hover/row:text-foreground"
+          />
+        ),
       },
     ];
   }, [locale, staleOnlineIds, t]);

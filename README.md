@@ -18,7 +18,8 @@
 
 - **单文件部署**：单个可执行文件内嵌公开状态页、管理后台和本地时序存储，不需要额外部署数据库，所有数据保存在 `data/` 目录下。
 - **单端口通信**：网页访问、WebSocket 实时推送与 Agent 上报默认共用 `25012` 端口；Agent 优先通过 gRPC 连接，经过不支持 gRPC 的反向代理时自动回退到 HTTP。
-- **监控与告警**：支持系统资源、GPU、物理硬盘 SMART 信息与 ICMP / TCP 延迟探测；内置月度流量统计、到期提醒、多渠道告警通知（Telegram、飞书、钉钉、企业微信、Slack、Bark、邮件）以及远程升级。
+- **实时监控与可视化**：公开状态页提供 3D / 2D 全球节点拓扑、网格 / 列表 / 地球视图、浅深色与中英文切换、节点详情及多点延迟示波图；支持采集 CPU、内存、磁盘、网络、GPU、物理硬盘 SMART 与 ICMP / TCP 延迟探测。
+- **运维管理与告警**：内置月度流量配额统计、到期提醒、多渠道告警通知（Telegram、飞书、钉钉、企业微信、Slack、Bark、邮件）、`⌘K` 快捷命令面板、移动端抽屉导航与响应式节点表格、AI 运维助手以及远程升级。
 
 支持 Linux（`amd64` / `arm64` / `armv7`）、macOS（`Intel` / `Apple Silicon`）、Windows（`x64`，Agent 另支持 `arm64`）与 FreeBSD，预编译文件可在 [Releases](https://github.com/retvyn/Vitals/releases) 下载。
 
@@ -66,7 +67,7 @@ docker compose -f server-example.yml up -d
 
 ### 2. 接入节点（Agent）
 
-登录管理后台，打开 **节点管理 → 接入 Agent** 即可复制带服务端地址和令牌的安装命令：
+登录管理后台，打开 **节点管理 → 安装 Agent** 即可复制带服务端地址和令牌的安装命令：
 
 **Linux / macOS**
 

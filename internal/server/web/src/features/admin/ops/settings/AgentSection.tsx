@@ -62,7 +62,7 @@ export function AgentSection({
   return (
     <EditorialBandStack>
       <EditorialSectionGrid
-        title={bi(locale, "Agent 接入", "Agent Ingestion")}
+        title={bi(locale, "Agent 接入", "Agent Connection")}
         description={bi(
           locale,
           "配置节点上报地址与通信令牌，用于生成部署命令。",
@@ -70,17 +70,17 @@ export function AgentSection({
         )}
         afterCard={
           loopback ? (
-            <OpsNotice title={bi(locale, "当前地址指向本机回环", "Loopback endpoint detected")}>
+            <OpsNotice title={bi(locale, "当前地址仅限本机访问", "Local-only endpoint detected")}>
               {draft.agentEndpoint.trim()
                 ? bi(
                     locale,
-                    "当前配置为回环地址，远程主机无法回连，请填写可达域名或 IP。",
-                    "The configured endpoint is loopback. Set a reachable hostname or IP for remote hosts."
+                    "当前配置的地址仅限本机访问，远程节点无法回连，请填写可达域名或 IP。",
+                    "The configured endpoint points to a local address. Set a reachable domain or IP so remote nodes can connect."
                   )
                 : bi(
                     locale,
-                    "未配置对接地址且推断为回环地址，接入远程主机前请填写可达域名或 IP。",
-                    "Inferred endpoint is loopback. Set a reachable hostname or IP before deploying remote agents."
+                    "未配置对接地址，且当前推断地址仅限本机访问，接入远程节点前请填写可达域名或 IP。",
+                    "The inferred endpoint points to a local address. Set a reachable domain or IP before connecting remote nodes."
                   )}
             </OpsNotice>
           ) : null
@@ -92,7 +92,7 @@ export function AgentSection({
           hint={bi(
             locale,
             "留空按当前访问域名自动推断；IPv6 请用方括号（如 http://[2001:db8::1]:25012）。配置后后台「公开页」也会默认跳转至此地址。",
-            "Leave blank to infer from the current host (bracket IPv6 like http://[2001:db8::1]:25012). Also used as the default public page link."
+            "Leave blank to infer from the current address (bracket IPv6 like http://[2001:db8::1]:25012). Also used as the default public page link."
           )}
           error={fieldErrors.agentEndpoint}
           errorId="settings-agent-endpoint-error"
@@ -118,7 +118,7 @@ export function AgentSection({
           hint={bi(
             locale,
             "更换后已有节点需同步更新令牌。",
-            "Rotating requires updating existing agents."
+            "Rotating requires updating connected nodes."
           )}
         >
           <div className="flex items-start gap-2">
@@ -159,8 +159,8 @@ export function AgentSection({
         title={bi(locale, "历史数据保留", "History Retention")}
         description={bi(
           locale,
-          "嵌入式 TSDB 每 30 秒采样一次，缩短周期会自动清理过期分块。",
-          "Embedded TSDB samples every 30s; shortening automatically purges older blocks."
+          "每 30 秒采样一次，缩短保留周期会自动清理更早的历史数据。",
+          "Metrics are sampled every 30s. Shortening retention removes older history."
         )}
       >
         <OpsFieldRow
@@ -174,15 +174,12 @@ export function AgentSection({
             disabled={disabled}
             onValueChange={(val) => onChange("resourceHistoryDays", val)}
           >
-            <SelectTrigger
-              id="settings-resource-history-days"
-              className="w-40 font-mono text-xs tabular-nums"
-            >
+            <SelectTrigger id="settings-resource-history-days" className="w-40 tabular-nums">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {RESOURCE_HISTORY_OPTIONS.map((days) => (
-                <SelectItem key={days} value={days} className="font-mono text-xs tabular-nums">
+                <SelectItem key={days} value={days} className="tabular-nums">
                   {locale === "en-US" ? `${days} ${days === "1" ? "day" : "days"}` : `${days} 天`}
                 </SelectItem>
               ))}

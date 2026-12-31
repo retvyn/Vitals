@@ -112,11 +112,11 @@ function GroupMoveDialogBody({
         <DialogDescription className="text-[13px] text-[var(--ink-secondary)]">
           {target.nodeCount > 0
             ? isEn
-              ? `${target.nodeCount} node(s) currently reference this ${isGroup ? "group" : "tag"}${isGroup && target.childCount ? ` (including ${target.childCount} child tag(s))` : ""}. You can optionally migrate them to another destination before saving.`
+              ? `${target.nodeCount} ${target.nodeCount === 1 ? "node" : "nodes"} currently ${target.nodeCount === 1 ? "references" : "reference"} this ${isGroup ? "group" : "tag"}${isGroup && target.childCount ? ` (including ${target.childCount} child ${target.childCount === 1 ? "tag" : "tags"})` : ""}. You can optionally migrate them to another destination before saving.`
               : `当前有 ${target.nodeCount} 台节点归属此${isGroup ? "分组" : "标签"}${isGroup && target.childCount ? `（含 ${target.childCount} 个子标签）` : ""}。您可以选择将这些节点迁移到其他分组，或直接解除归属。`
             : isGroup && target.childCount
               ? isEn
-                ? `This group contains ${target.childCount} child tag(s) which will also be removed.`
+                ? `This group contains ${target.childCount} child ${target.childCount === 1 ? "tag" : "tags"} which will also be removed.`
                 : `该分组下包含 ${target.childCount} 个子标签，删除后将一并移除。`
               : isEn
                 ? "This item has no nodes currently assigned. Deletion takes effect when you save."
@@ -128,10 +128,10 @@ function GroupMoveDialogBody({
         <div className="space-y-2.5 px-5 py-4">
           <Label
             htmlFor="group-migrate-select"
-            className="geist-eyebrow flex items-center gap-1.5 text-muted-foreground"
+            className="flex items-center gap-1.5 text-[13px] font-medium text-foreground"
           >
-            <ArrowRightLeft className="size-3 text-muted-foreground" />
-            <span>{isEn ? "MIGRATION DESTINATION (OPTIONAL)" : "节点归属迁移目标（可选）"}</span>
+            <ArrowRightLeft className="size-3.5 text-muted-foreground" />
+            <span>{isEn ? "Migrate assigned nodes (optional)" : "节点归属迁移目标（可选）"}</span>
           </Label>
           <Select
             disabled={disabled}
@@ -153,10 +153,10 @@ function GroupMoveDialogBody({
             </SelectContent>
           </Select>
           {migrationTargetId !== "__unassign__" ? (
-            <p className="font-mono text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {isEn
-                ? "· Nodes and scope rules referencing the deleted item will migrate atomically on save."
-                : "· 保存时将通过原子迁移规则自动更新受影响的节点归属与范围策略。"}
+                ? "Nodes and scope rules referencing the deleted item will update on save."
+                : "保存时将自动更新受影响的节点归属与范围策略。"}
             </p>
           ) : null}
         </div>

@@ -18,7 +18,8 @@
 
 - **Single-binary deployment**: Ships the public status page, admin console, and built-in time-series storage in one executable. All state and history live under `data/` with no external database required.
 - **Single-port communication**: Web access, live WebSocket updates, and agent reporting share port `25012` by default. Agents connect over gRPC first and fall back to HTTP automatically when behind a proxy that does not forward gRPC.
-- **Monitoring & alerting**: Tracks CPU, memory, disk, network, GPU, disk SMART health, and ICMP / TCP latency, with monthly traffic quotas, expiry reminders, multi-channel alerts (Telegram, Feishu, DingTalk, WeCom, Slack, Bark, Email), and remote updates.
+- **Real-time monitoring & visualization**: Public status page with a 3D / 2D global fleet map, Grid / List / Globe views, light/dark themes, bilingual UI (`English` / `简体中文`), and node inspector with multi-target latency charts; tracks CPU, memory, disk, network, GPU, physical disk SMART health, and ICMP / TCP latency.
+- **Operations & alerting**: Built-in monthly traffic quotas, expiry reminders, multi-channel alerts (Telegram, Feishu, DingTalk, WeCom, Slack, Bark, Email), `⌘K` command palette, responsive mobile drawer navigation and adaptive node tables, AI diagnostics assistant, and remote updates.
 
 Prebuilt binaries are available on [Releases](https://github.com/retvyn/Vitals/releases) for Linux (`amd64` / `arm64` / `armv7`), macOS (`Intel` / `Apple Silicon`), Windows (`x64`; Agent also supports `arm64`), and FreeBSD.
 
@@ -65,7 +66,7 @@ docker compose -f server-example.yml up -d
 
 ### 2. Connect Agents
 
-Sign in to the admin console and open **Servers → Connect Agent** to copy an install command with your server URL and token pre-filled:
+Sign in to the admin console and open **Nodes → Install Agent** to copy an install command with your server URL and token pre-filled:
 
 **Linux / macOS**
 
@@ -114,7 +115,7 @@ docker compose -f agent-example.yml up -d
 
 ## Upgrade & Uninstall
 
-You can update directly from the admin console: upgrade the server under **Settings → System**, and update agents individually or in batch from **Servers** (Docker agents update in-place without mounting `docker.sock`; Docker server containers enable one-click self-updates automatically when `/var/run/docker.sock` is mounted — enabled by default in [server-example.yml](./server-example.yml)).
+You can update directly from the admin console: upgrade the server under **Settings → System**, and update agents individually or in batch from **Nodes** (Docker agents update in-place without mounting `docker.sock`; Docker server containers enable one-click self-updates automatically when `/var/run/docker.sock` is mounted — enabled by default in [server-example.yml](./server-example.yml)).
 
 To upgrade or uninstall from the terminal:
 

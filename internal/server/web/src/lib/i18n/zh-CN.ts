@@ -60,7 +60,6 @@ export const zhCN = {
   "locale.enUS": "English",
 
   // Shared Components
-  "shared.secret.configured": "已配置",
   "shared.secret.pendingClear": "保存后清除",
   "shared.secret.placeholderSet": "留空保留当前密钥",
   "shared.secret.placeholderUnset": "请输入密钥",
@@ -76,7 +75,7 @@ export const zhCN = {
   "shared.scope.excludeNodes": "排除节点",
   "shared.scope.searchPlaceholder": "搜索节点或分组…",
   "shared.scope.empty": "没有可选项",
-  "shared.scope.summaryInclude": "指定 {nodes} 台节点 · {groups} 个分组",
+  "shared.scope.summaryInclude": "指定 {nodes} 台节点、{groups} 个分组",
 
   // Public Dashboard
   "public.filter.searchPlaceholder": "搜索节点、IP、地区、分组、GPU…",
@@ -98,7 +97,7 @@ export const zhCN = {
   "public.drawer.virtualization": "虚拟化",
   "public.drawer.region": "地区",
   "public.drawer.ip": "公网 IP",
-  "public.drawer.diskSmart": "物理磁盘 (SMART)",
+  "public.drawer.diskSmart": "物理磁盘",
   "public.drawer.powerOnHours": "通电时长",
   "public.drawer.gpuUtil": "算力占用",
   "public.drawer.gpuVram": "显存占用",
@@ -134,7 +133,7 @@ export const zhCN = {
   "admin.login.password": "密码",
   "admin.login.submit": "登录",
   "admin.login.submitting": "登录中…",
-  "admin.login.orOAuth": "或使用第三方账号登录",
+  "admin.login.orOAuth": "或使用账号密码登录",
   "admin.login.oauthContinue": "使用 {provider} 登录",
   "admin.login.errorInvalid": "用户名或密码错误",
   "admin.login.errorExpired": "会话已过期，请重新登录",
@@ -143,21 +142,19 @@ export const zhCN = {
 
   // Admin Dashboard
   "admin.dashboard.title": "总览仪表盘",
-  "admin.dashboard.subtitle": "全局节点健康、实时吞吐与主控运行时状态",
   "admin.dashboard.kpi.alerts": "活跃告警",
   "admin.dashboard.kpi.throughput": "全网实时吞吐",
   "admin.dashboard.systemRuntime": "主控运行时",
   "admin.dashboard.quickActions": "快捷操作",
   "admin.dashboard.topNodes": "节点预览",
-  "admin.dashboard.alertsFiring": "{firing} 条告警触发 · 涉及 {nodes} 台节点",
+  "admin.dashboard.alertsFiring": "{firing} 条告警触发，涉及 {nodes} 台节点",
 
   // Admin Servers
   "admin.servers.title": "节点管理",
-  "admin.servers.subtitle": "管理已注册 Agent、分组归属、配额、探测任务与远程升级",
   "admin.servers.installAgent": "安装 Agent",
   "admin.servers.installTitle": "一键部署 Agent",
-  "admin.servers.installDesc": "选择部署方式，复制命令到目标主机执行。",
-  "admin.servers.loopbackWarn": "当前 Agent 对接地址为回环地址，远端主机将无法回连。",
+  "admin.servers.installDesc": "选择部署方式，复制命令到目标节点执行。",
+  "admin.servers.loopbackWarn": "当前 Agent 对接地址仅限本机访问，远程节点将无法回连。",
   "admin.servers.editNode": "编辑节点配置",
   "admin.servers.deleteNode": "删除节点",
   "admin.servers.deleteConfirm": "确认删除节点「{name}」及其历史记录？此操作不可撤销。",
@@ -165,7 +162,7 @@ export const zhCN = {
   "admin.servers.triggerUpdate": "远程升级",
   "admin.servers.alias": "显示别名",
   "admin.servers.hostname": "主机名",
-  "admin.servers.region": "地区代码 (ISO-2)",
+  "admin.servers.region": "地区代码",
   "admin.servers.groups": "分组与标签",
   "admin.servers.visibility": "公开展示策略",
   "admin.servers.hideFromAll": "从「全部」视图隐藏",
@@ -177,7 +174,6 @@ export const zhCN = {
 
   // Admin Groups
   "admin.groups.title": "分组管理",
-  "admin.groups.subtitle": "通过拖拽排序与二级标签组织服务器拓扑",
   "admin.groups.addGroup": "新增分组",
   "admin.groups.addTag": "新增子标签",
   "admin.groups.nodeCount": "{count} 台节点",
@@ -185,7 +181,6 @@ export const zhCN = {
 
   // Admin Probes
   "admin.probes.title": "探测设置",
-  "admin.probes.subtitle": "配置全局 ICMP / TCP 探测目录与自动下发范围",
   "admin.probes.addProbe": "新增探测项",
   "admin.probes.name": "探测名称",
   "admin.probes.type": "协议类型",
@@ -227,7 +222,7 @@ export const zhCN = {
   "admin.settings.checkUpdate": "检查新版本",
   "admin.settings.startUpdate": "立即升级主控",
   "admin.settings.backup": "配置导出与导入",
-  "admin.settings.exportDesc": "导出不包含敏感密钥的配置快照 JSON，可用于迁移或备份。",
+  "admin.settings.exportDesc": "导出设置与节点配置（不包含已保存的密钥）。",
   "admin.settings.importDesc": "导入配置快照后，所有密钥字段需按提示重新填写。",
 
   // Admin Alerts
@@ -258,7 +253,6 @@ export const zhCN = {
   "admin.alerts.lastTestFail": "上次测试失败：{error}",
 
   // Admin AI
-  "admin.ai.subtitle": "配置 OpenAI 及兼容接口，为 Telegram 与诊断命令提供 AI 分析能力",
   "admin.ai.commandProvider": "默认指令 Provider",
   "admin.ai.systemPrompt": "系统提示词 (System Prompt)",
   "admin.ai.openaiSection": "OpenAI 官方接口",
@@ -274,9 +268,8 @@ export const zhCN = {
 
   // Admin Logs
   "admin.logs.title": "系统日志",
-  "admin.logs.subtitle": "查看主控内存环形日志缓冲，支持级别过滤与实时检索",
   "admin.logs.level": "日志级别",
-  "admin.logs.searchPlaceholder": "过滤来源或日志正文…",
+  "admin.logs.searchPlaceholder": "搜索日志…",
   "admin.logs.clear": "清空",
   "admin.logs.empty": "当前筛选条件下暂无日志",
 } as const;

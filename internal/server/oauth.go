@@ -507,6 +507,8 @@ func sfSanitizeAdminReturnTo(raw, adminPath string) string {
 		return adminPath
 	}
 	p.Scheme, p.Host, p.User = "", "", nil
+	p.RawQuery = strings.TrimSpace(p.RawQuery)
+	p.Fragment, p.RawFragment = strings.TrimSpace(p.Fragment), ""
 	return p.String()
 }
 func sfOAuthHMAC(secret, salt, body string) []byte {

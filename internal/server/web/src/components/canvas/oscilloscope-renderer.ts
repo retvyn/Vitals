@@ -8,6 +8,7 @@ export interface OscilloscopeSeries {
   clippedCount?: number;
   color?: string;
   pattern?: "solid" | "dashed" | "dotted";
+  styleIndex?: number;
 }
 
 export interface OscilloscopePoint {
@@ -21,7 +22,7 @@ interface TraceStyle {
   width: number;
 }
 
-export const OSC_PAD = { top: 14, right: 12, bottom: 26, left: 42 } as const;
+export const OSC_PAD = { top: 14, right: 12, bottom: 26, left: 48 } as const;
 
 export function resolveTraceStyles(isDark: boolean): TraceStyle[] {
   return [
@@ -33,7 +34,7 @@ export function resolveTraceStyles(isDark: boolean): TraceStyle[] {
   ];
 }
 
-function formatOscAxisTime(ts: number, spanSec: number): string {
+function formatOscAxisTime(ts: number, spanSec: number, showSeconds = false): string {
   const ms = ts > 1e12 ? ts : ts * 1000;
   const d = new Date(ms);
   if (!Number.isFinite(d.getTime())) return "--:--";
@@ -43,6 +44,10 @@ function formatOscAxisTime(ts: number, spanSec: number): string {
     const mo = String(d.getMonth() + 1).padStart(2, "0");
     const day = String(d.getDate()).padStart(2, "0");
     return `${mo}-${day} ${hh}:${mm}`;
+  }
+  if (showSeconds) {
+    const ss = String(d.getSeconds()).padStart(2, "0");
+    return `${hh}:${mm}:${ss}`;
   }
   return `${hh}:${mm}`;
 }
@@ -69,56 +74,38 @@ export function niceOscUpperBound(maxVal: number): number {
 }
 
 /**
- * Traces a Fritsch-Carlson monotone cubic spline through ordered (x, y) points
- * so latency curves render smoothly without overshoot or ringing.
+ * Traces straight line segments through ordered (x, y) telemetry points
+ * without decorative smoothing or spline overshoot.
  */
-function traceMonotoneSegment(
+function tracePolylineSegment(
   ctx: CanvasRenderingContext2D,
-  seg: ReadonlyArray<readonly [number, number]>,
-  moveToFirst: boolean
+  seg: ReadonlyArray<readonly [number, number]>
 ): void {
-  const n = seg.length;
-  if (n === 0) return;
-  if (moveToFirst) {
-    ctx.moveTo(seg[0][0], seg[0][1]);
-  } else {
-    ctx.lineTo(seg[0][0], seg[0][1]);
+  if (seg.length === 0) return;
+  ctx.moveTo(seg[0][0], seg[0][1]);
+  for (let i = 1; i < seg.length; i += 1) {
+    ctx.lineTo(seg[i][0], seg[i][1]);
   }
-  if (n === 1) return;
-  if (n === 2) {
-    ctx.lineTo(seg[1][0], seg[1][1]);
-    return;
-  }
+}
 
-  const dx: number[] = new Array(n - 1);
-  const dy: number[] = new Array(n - 1);
-  const slope: number[] = new Array(n - 1);
-  for (let i = 0; i < n - 1; i += 1) {
-    dx[i] = seg[i + 1][0] - seg[i][0];
-    dy[i] = seg[i + 1][1] - seg[i][1];
-    slope[i] = dx[i] > 1e-6 ? dy[i] / dx[i] : 0;
-  }
-
-  const tangent: number[] = new Array(n);
-  tangent[0] = slope[0];
-  tangent[n - 1] = slope[n - 2];
-  for (let i = 1; i < n - 1; i += 1) {
-    if (slope[i - 1] * slope[i] <= 0) {
-      tangent[i] = 0;
-    } else {
-      const w1 = dx[i - 1] + 2 * dx[i];
-      const w2 = 2 * dx[i - 1] + dx[i];
-      tangent[i] = (w1 + w2) / (w1 / slope[i - 1] + w2 / slope[i]);
-    }
-  }
-
-  for (let i = 0; i < n - 1; i += 1) {
-    const h = dx[i] / 3;
-    const x0 = seg[i][0];
-    const y0 = seg[i][1];
-    const x1 = seg[i + 1][0];
-    const y1 = seg[i + 1][1];
-    ctx.bezierCurveTo(x0 + h, y0 + tangent[i] * h, x1 - h, y1 - tangent[i + 1] * h, x1, y1);
+function drawSquareMarker(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  halfSize: number,
+  fill: string,
+  stroke?: string,
+  lineWidth = 1.5
+): void {
+  const rx = Math.round(x - halfSize);
+  const ry = Math.round(y - halfSize);
+  const side = Math.round(halfSize * 2);
+  ctx.fillStyle = fill;
+  ctx.fillRect(rx, ry, side, side);
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.strokeRect(rx + 0.5, ry + 0.5, side - 1, side - 1);
   }
 }
 
@@ -174,6 +161,7 @@ interface DrawOscilloscopeParams {
   spanSec: number;
   hoverIdx: number | null;
   isDark: boolean;
+  unit?: string;
 }
 
 export function drawOscilloscopeCanvas({
@@ -189,17 +177,18 @@ export function drawOscilloscopeCanvas({
   spanSec,
   hoverIdx,
   isDark,
+  unit,
 }: DrawOscilloscopeParams): void {
   const plotW = Math.max(1, width - OSC_PAD.left - OSC_PAD.right);
   const plotH = Math.max(1, height - OSC_PAD.top - OSC_PAD.bottom);
 
   ctx.clearRect(0, 0, width, height);
 
-  const gridLine = isDark ? "rgba(255, 255, 255, 0.055)" : "rgba(0, 0, 0, 0.048)";
-  const baselineInk = isDark ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.09)";
-  const axisInk = isDark ? "#666666" : "#8f8f8f";
-  const vernierInk = isDark ? "rgba(237, 237, 237, 0.32)" : "rgba(23, 23, 23, 0.28)";
-  const lossInk = "#ff1744";
+  const gridLine = isDark ? "rgba(255, 255, 255, 0.055)" : "rgba(0, 0, 0, 0.05)";
+  const baselineInk = isDark ? "rgba(255, 255, 255, 0.11)" : "rgba(0, 0, 0, 0.1)";
+  const axisInk = isDark ? "#737373" : "#808080";
+  const vernierInk = isDark ? "rgba(237, 237, 237, 0.34)" : "rgba(23, 23, 23, 0.28)";
+  const lossInk = isDark ? "#ff4d6a" : "#d91b38";
 
   // Quiet horizontal guide hairlines & Y labels
   ctx.font = '400 10px "Geist Mono", ui-monospace, monospace';
@@ -217,13 +206,14 @@ export function drawOscilloscopeCanvas({
     ctx.lineTo(OSC_PAD.left + plotW, y);
     ctx.stroke();
 
-    const label =
+    const rawLabel =
       val === 0
         ? "0"
         : val >= 10 || Math.abs(val - Math.round(val)) < 1e-6
           ? `${Math.round(val)}`
           : val.toFixed(1);
-    ctx.fillText(label, OSC_PAD.left - 8, y);
+    const label = i === 0 && unit ? `${rawLabel}${unit}` : rawLabel;
+    ctx.fillText(label, OSC_PAD.left - 7, y);
   }
 
   // Quiet X-axis timestamps & minimal tick notches
@@ -231,18 +221,35 @@ export function drawOscilloscopeCanvas({
   const tSpan = points.length > 1 ? points[points.length - 1].time - tMin : 0;
   if (points.length > 0) {
     ctx.textBaseline = "top";
-    const xTicks = Math.min(5, Math.max(2, Math.floor(plotW / 115)));
     ctx.strokeStyle = baselineInk;
     ctx.beginPath();
-    for (let i = 0; i <= xTicks; i += 1) {
-      const frac = i / xTicks;
-      const idx = Math.min(points.length - 1, Math.round(frac * (points.length - 1)));
-      const tickTime = tSpan > 0 && Number.isFinite(tSpan) ? tMin + frac * tSpan : points[idx].time;
-      const x = Math.round(OSC_PAD.left + frac * plotW) + 0.5;
+    if (points.length === 1 || !(tSpan > 0 && Number.isFinite(tSpan))) {
+      const x = Math.round(OSC_PAD.left + plotW * 0.5) + 0.5;
       ctx.moveTo(x, OSC_PAD.top + plotH);
       ctx.lineTo(x, OSC_PAD.top + plotH + 3.5);
-      ctx.textAlign = i === 0 ? "left" : i === xTicks ? "right" : "center";
-      ctx.fillText(formatOscAxisTime(tickTime, spanSec), x, OSC_PAD.top + plotH + 7);
+      ctx.textAlign = "center";
+      ctx.fillText(formatOscAxisTime(points[0].time, spanSec), x, OSC_PAD.top + plotH + 7);
+    } else {
+      const spanActualSec = tSpan > 1e9 ? tSpan / 1000 : tSpan;
+      const showSeconds = spanActualSec > 0 && spanActualSec < 300;
+      const maxTicksByWidth = Math.min(
+        5,
+        Math.max(2, Math.floor(plotW / (showSeconds ? 130 : 115)))
+      );
+      const xTicks = Math.max(1, Math.min(maxTicksByWidth, points.length - 1));
+      let lastLabel = "";
+      for (let i = 0; i <= xTicks; i += 1) {
+        const frac = i / xTicks;
+        const tickTime = tMin + frac * tSpan;
+        const label = formatOscAxisTime(tickTime, spanSec, showSeconds);
+        if (label === lastLabel) continue;
+        lastLabel = label;
+        const x = Math.round(OSC_PAD.left + frac * plotW) + 0.5;
+        ctx.moveTo(x, OSC_PAD.top + plotH);
+        ctx.lineTo(x, OSC_PAD.top + plotH + 3.5);
+        ctx.textAlign = i === 0 ? "left" : i === xTicks ? "right" : "center";
+        ctx.fillText(label, x, OSC_PAD.top + plotH + 7);
+      }
     }
     ctx.stroke();
   }
@@ -273,9 +280,10 @@ export function drawOscilloscopeCanvas({
     ctx.stroke();
   }
 
-  // Smooth monotone spline traces
+  // Straight polyline traces with subtle area wash & square markers
   visibleSeries.forEach((s, sIdx) => {
-    const style = styles[sIdx % styles.length];
+    const resolvedStyleIdx = s.styleIndex !== undefined ? s.styleIndex : sIdx;
+    const style = styles[resolvedStyleIdx % styles.length];
     const strokeColor = s.color && !s.color.startsWith("var(") ? s.color : style.stroke;
     const dash =
       s.pattern === "solid"
@@ -301,34 +309,72 @@ export function drawOscilloscopeCanvas({
     }
     if (current.length > 0) segments.push(current);
 
-    if (sIdx === 0 && segments.length > 0) {
+    // Subtle vertical gradient area wash under primary or sole focused trace (straight polygon, 0 bezier)
+    if (
+      (sIdx === 0 || visibleSeries.length === 1) &&
+      typeof ctx.createLinearGradient === "function"
+    ) {
+      const floorY = OSC_PAD.top + plotH;
+      const areaGrad = ctx.createLinearGradient(0, OSC_PAD.top, 0, floorY);
+      areaGrad.addColorStop(0, strokeColor);
+      areaGrad.addColorStop(1, "transparent");
       ctx.save();
-      const grad = ctx.createLinearGradient(0, OSC_PAD.top, 0, OSC_PAD.top + plotH);
-      grad.addColorStop(0, isDark ? "rgba(237, 237, 237, 0.07)" : "rgba(23, 23, 23, 0.055)");
-      grad.addColorStop(1, isDark ? "rgba(237, 237, 237, 0.0)" : "rgba(23, 23, 23, 0.0)");
-      ctx.fillStyle = grad;
+      ctx.fillStyle = areaGrad;
+      ctx.globalAlpha = isDark ? 0.085 : 0.06;
       for (const seg of segments) {
         if (seg.length < 2) continue;
         ctx.beginPath();
-        ctx.moveTo(seg[0][0], OSC_PAD.top + plotH);
-        traceMonotoneSegment(ctx, seg, false);
-        ctx.lineTo(seg[seg.length - 1][0], OSC_PAD.top + plotH);
+        tracePolylineSegment(ctx, seg);
+        ctx.lineTo(seg[seg.length - 1][0], floorY);
+        ctx.lineTo(seg[0][0], floorY);
         ctx.closePath();
         ctx.fill();
       }
       ctx.restore();
     }
 
+    // Straight line segments + square data markers (always display isolated / sparse points)
+    const totalSeriesPoints = segments.reduce((acc, seg) => acc + seg.length, 0);
+    const showAllPointMarkers = totalSeriesPoints <= 24;
+
     ctx.save();
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = style.width;
     ctx.setLineDash(dash);
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
+    ctx.lineJoin = "miter";
+    ctx.lineCap = "butt";
     for (const seg of segments) {
+      if (seg.length < 2) continue;
       ctx.beginPath();
-      traceMonotoneSegment(ctx, seg, true);
+      tracePolylineSegment(ctx, seg);
       ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    const cardFill = isDark ? "#111111" : "#ffffff";
+    for (const seg of segments) {
+      if (seg.length === 1) {
+        // Subtle dashed horizontal baseline cue when only 1 sample exists in the window
+        if (points.length === 1) {
+          ctx.save();
+          ctx.strokeStyle = strokeColor;
+          ctx.globalAlpha = 0.22;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          const gy = Math.round(seg[0][1]) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(OSC_PAD.left, gy);
+          ctx.lineTo(OSC_PAD.left + plotW, gy);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawSquareMarker(ctx, seg[0][0], seg[0][1], 3, strokeColor);
+      } else if (showAllPointMarkers) {
+        for (const [px, py] of seg) {
+          drawSquareMarker(ctx, px, py, 2.5, cardFill, strokeColor, 1.25);
+        }
+      }
     }
     ctx.restore();
 
@@ -370,16 +416,11 @@ export function drawOscilloscopeCanvas({
     visibleSeries.forEach((s, sIdx) => {
       const val = points[hoverIdx][s.key];
       if (typeof val !== "number" || !Number.isFinite(val)) return;
-      const style = styles[sIdx % styles.length];
+      const resolvedStyleIdx = s.styleIndex !== undefined ? s.styleIndex : sIdx;
+      const style = styles[resolvedStyleIdx % styles.length];
       const color = s.color && !s.color.startsWith("var(") ? s.color : style.stroke;
       const py = yAt(val);
-      ctx.fillStyle = isDark ? "#111111" : "#ffffff";
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(vx, py, 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawSquareMarker(ctx, vx, py, 3.5, isDark ? "#111111" : "#ffffff", color, 1.5);
     });
     ctx.restore();
   }

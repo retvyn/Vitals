@@ -33,91 +33,89 @@ function resolveMetricBarTone(
   return "online";
 }
 
-const METER_VB_W = 1000;
-const METER_VB_H = 100;
-const METER_INSET = 4;
+function buildQuarterGraduationSets(tickCount: number): {
+  major: Set<number>;
+  mid: Set<number>;
+} {
+  const last = tickCount - 1;
+  const major = new Set<number>([
+    0,
+    Math.round(last * 0.25),
+    Math.round(last * 0.5),
+    Math.round(last * 0.75),
+    last,
+  ]);
+  const mid = new Set<number>();
+  if (tickCount >= 33) {
+    for (const frac of [0.125, 0.375, 0.625, 0.875]) {
+      const idx = Math.round(last * frac);
+      if (!major.has(idx)) mid.add(idx);
+    }
+  }
+  return { major, mid };
+}
 
 export const BraunTickMeter = memo(function BraunTickMeter({
   value,
-  ticks = 24,
+  ticks = 21,
   label,
   valueText,
   detail,
   warnAt = 75,
   criticalAt = 90,
-  highLoadAt = 88,
+  highLoadAt = 90,
   size = "sm",
   tone = "auto",
   inverted = false,
-  showPip = true,
+  showPip = false,
   compact = false,
   className,
 }: BraunTickMeterProps) {
   const isValid = value !== null && value !== undefined && Number.isFinite(value);
   const clamped = isValid ? Math.min(100, Math.max(0, value)) : 0;
   const resolvedTone = tone === "auto" ? resolveMetricBarTone(value, warnAt, criticalAt) : tone;
-  const tickCount = Math.max(8, Math.min(60, Math.round(ticks)));
+  const tickCount = Math.max(9, Math.min(61, Math.round(ticks)));
   const activeCount = isValid
     ? clamped > 0
       ? Math.max(1, Math.round((clamped / 100) * tickCount))
       : 0
     : 0;
-  const highThresholdIndex = Math.floor((Math.min(100, Math.max(0, highLoadAt)) / 100) * tickCount);
   const isHighLoad = isValid && (clamped >= highLoadAt || resolvedTone === "critical");
+  // Analog VU redline band starts at the 75% major graduation tick (minimum 3 active ticks when critical)
+  const quarterThreeIndex = Math.round((tickCount - 1) * 0.75);
+  const highThresholdIndex = Math.min(quarterThreeIndex, Math.max(0, activeCount - 3));
 
   const displayValue =
     valueText !== undefined ? valueText : isValid ? `${clamped.toFixed(1)}%` : "--";
 
   const pipColorClass = isHighLoad
-    ? "bg-[#ff1744]"
+    ? inverted
+      ? "bg-[#ff4d6a]"
+      : "bg-destructive"
     : resolvedTone === "warning"
       ? inverted
-        ? "bg-[#a1a1a1] dark:bg-[#666666]"
-        : "bg-[#666666] dark:bg-[#a1a1a1]"
-      : "bg-[#297a3a] dark:bg-[#3dd68c]";
+        ? "bg-white/60"
+        : "bg-muted-foreground"
+      : inverted
+        ? "bg-[#3dd68c]"
+        : "bg-[var(--ink-terminal)]";
 
   const valueTextClass = isHighLoad
-    ? "text-[#ff1744] dark:text-[#ff4d6a]"
+    ? inverted
+      ? "text-[#ff4d6a]"
+      : "text-destructive"
     : inverted
-      ? "text-white dark:text-[#0a0a0a]"
+      ? "text-white"
       : "text-foreground";
 
-  const labelTextClass = inverted
-    ? "text-white/60 dark:text-[#0a0a0a]/60"
-    : "text-muted-foreground";
-
-  const activeStrokeClass = inverted
-    ? "stroke-white dark:stroke-[#0a0a0a]"
-    : "stroke-[#171717] dark:stroke-[#ededed]";
-
-  const inactiveStrokeClass = inverted
-    ? "stroke-white/20 dark:stroke-black/15"
-    : "stroke-[#e5e5e5] dark:stroke-[#262626]";
+  const labelTextClass = inverted ? "text-white/60" : "text-muted-foreground";
+  const activeBarClass = inverted ? "bg-white" : "bg-[#171717] dark:bg-[#ededed]";
+  const highBarClass = inverted ? "bg-[#ff4d6a]" : "bg-destructive";
+  const inactiveBarClass = inverted ? "bg-white/18" : "bg-[#e3e3e3] dark:bg-[#272727]";
 
   const heightClass = size === "md" ? "h-3" : "h-2.5";
-  const strokeWidth = tickCount <= 28 ? 1.5 : 1;
-  const majorStep = tickCount >= 30 ? 10 : tickCount % 6 === 0 ? 6 : tickCount % 4 === 0 ? 4 : 5;
-
-  const spanX = METER_VB_W - METER_INSET * 2;
-  const denom = Math.max(1, tickCount - 1);
-  let inactivePath = "";
-  let activePath = "";
-  let highPath = "";
-  for (let index = 0; index < tickCount; index += 1) {
-    const x = +(METER_INSET + (index / denom) * spanX).toFixed(1);
-    const isMajor = index === 0 || index === tickCount - 1 || (index + 1) % majorStep === 0;
-    const yTop = isMajor ? 0 : 26;
-    const seg = `M${x} ${yTop}V${METER_VB_H}`;
-    if (index < activeCount) {
-      if (isHighLoad && index >= highThresholdIndex) {
-        highPath += seg;
-      } else {
-        activePath += seg;
-      }
-    } else {
-      inactivePath += seg;
-    }
-  }
+  const barWidthClass = tickCount >= 33 ? "w-[1.5px]" : "w-[1.5px]";
+  const { major, mid } = buildQuarterGraduationSets(tickCount);
 
   const showHeader = !compact && (label !== undefined || valueText !== undefined);
   const meterAriaLabel = typeof label === "string" ? label : undefined;
@@ -127,14 +125,7 @@ export const BraunTickMeter = memo(function BraunTickMeter({
       {showHeader ? (
         <div className="flex items-baseline justify-between gap-2">
           {label !== undefined ? (
-            <span
-              className={cn(
-                "truncate font-mono text-[11px] font-normal tracking-[0.04em]",
-                labelTextClass
-              )}
-            >
-              {label}
-            </span>
+            <span className={cn("truncate text-xs font-normal", labelTextClass)}>{label}</span>
           ) : (
             <span />
           )}
@@ -158,42 +149,26 @@ export const BraunTickMeter = memo(function BraunTickMeter({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={isValid ? Math.round(clamped * 10) / 10 : undefined}
-        className={cn("w-full", heightClass)}
+        className={cn("flex w-full items-end justify-between", heightClass)}
       >
-        <svg
-          aria-hidden="true"
-          viewBox={`0 0 ${METER_VB_W} ${METER_VB_H}`}
-          preserveAspectRatio="none"
-          className="block size-full overflow-visible"
-        >
-          {inactivePath ? (
-            <path
-              d={inactivePath}
-              fill="none"
-              strokeWidth={strokeWidth}
-              vectorEffect="non-scaling-stroke"
-              className={inactiveStrokeClass}
+        {Array.from({ length: tickCount }, (_, index) => {
+          const isMajor = major.has(index);
+          const isMid = mid.has(index);
+          const isActive = index < activeCount;
+          const isPeak = isActive && isHighLoad && index >= highThresholdIndex;
+          return (
+            <span
+              key={index}
+              aria-hidden="true"
+              className={cn(
+                "shrink-0 rounded-[0.5px]",
+                barWidthClass,
+                isMajor ? "h-full" : isMid ? "h-[82%]" : "h-[68%]",
+                isPeak ? highBarClass : isActive ? activeBarClass : inactiveBarClass
+              )}
             />
-          ) : null}
-          {activePath ? (
-            <path
-              d={activePath}
-              fill="none"
-              strokeWidth={strokeWidth}
-              vectorEffect="non-scaling-stroke"
-              className={activeStrokeClass}
-            />
-          ) : null}
-          {highPath ? (
-            <path
-              d={highPath}
-              fill="none"
-              strokeWidth={strokeWidth}
-              vectorEffect="non-scaling-stroke"
-              className="stroke-[#ff1744]"
-            />
-          ) : null}
-        </svg>
+          );
+        })}
       </div>
 
       {!compact && detail ? (

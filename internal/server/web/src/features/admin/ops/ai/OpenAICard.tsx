@@ -28,12 +28,10 @@ export function AIProviderStatusBadge({
     return <Badge variant="terminal">✓ {bi(locale, "已验证", "Verified")}</Badge>;
   }
   if (status === "unverified") {
-    return <Badge variant="outline">{bi(locale, "已配置", "Configured")}</Badge>;
+    return <span className="text-xs text-foreground">{bi(locale, "已配置", "Configured")}</span>;
   }
   return (
-    <Badge variant="outline" className="text-muted-foreground">
-      {bi(locale, "未配置", "Unconfigured")}
-    </Badge>
+    <span className="text-xs text-muted-foreground">{bi(locale, "未配置", "Not configured")}</span>
   );
 }
 
@@ -96,8 +94,8 @@ export function AIConnectivityPanel({
               kind: "ok",
               text: bi(
                 locale,
-                `连通性验证通过 (${state.latencyMs ?? 0}ms) · ${target}`,
-                `Connection verified (${state.latencyMs ?? 0}ms) · ${target}`
+                `连通性验证通过 (${state.latencyMs ?? 0}ms) — ${target}`,
+                `Connection verified (${state.latencyMs ?? 0}ms) — ${target}`
               ),
             },
       ]}
@@ -131,11 +129,15 @@ export function OpenAICard({
   return (
     <EditorialSectionGrid
       title={t("admin.ai.openaiSection")}
-      badge={<AIProviderStatusBadge status={openai.status} locale={locale} />}
+      badge={
+        openai.status === "verified" ? (
+          <AIProviderStatusBadge status={openai.status} locale={locale} />
+        ) : undefined
+      }
       description={bi(
         locale,
         "配置官方或代理端点、密钥与默认模型，支持在线拉取模型列表。",
-        "Configure OpenAI or proxy endpoint, API key, and default model with live discovery."
+        "Configure OpenAI or proxy endpoint, API key, and default model."
       )}
       asideAction={
         <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onTest}>
@@ -150,7 +152,7 @@ export function OpenAICard({
       afterCard={
         <div className="space-y-3">
           {openai.allowPrivateBaseURL ? (
-            <OpsNotice title={bi(locale, "SSRF 内网放行已开启", "Private / LAN egress enabled")}>
+            <OpsNotice title={bi(locale, "已允许内网地址访问", "Private / LAN egress enabled")}>
               {bi(
                 locale,
                 "请确保 Base URL 仅指向受信任的内部模型网关。",
@@ -214,8 +216,8 @@ export function OpenAICard({
         htmlFor="ai-openai-allow-private"
         hint={bi(
           locale,
-          "默认阻止私网与环回地址（SSRF 防护）。",
-          "Private and loopback addresses are blocked by default."
+          "默认阻止私有网络与本机地址。",
+          "Private and local network addresses are blocked by default."
         )}
       >
         <Switch

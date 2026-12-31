@@ -1,5 +1,6 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatLocaleDateTime } from "@/lib/format";
 import type { I18nKey } from "@/lib/i18n";
@@ -34,23 +35,6 @@ export function formatCompactLogTime(entry: AdminLogEntry): string {
   return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${hms}`;
 }
 
-export function getLogLevelCode(level: AdminLogLevel): string {
-  switch (level) {
-    case "all":
-      return "ALL";
-    case "info":
-      return "INFO";
-    case "warning":
-      return "WARN";
-    case "error":
-      return "ERROR";
-    case "debug":
-      return "DEBUG";
-    case "silent":
-      return "SILENT";
-  }
-}
-
 export function getLogLevelLabel(level: AdminLogLevel, locale: Locale): string {
   const isEn = locale === "en-US";
   switch (level) {
@@ -72,9 +56,9 @@ export function getLogLevelLabel(level: AdminLogLevel, locale: Locale): string {
 export function getLogLevelDotClass(level: Exclude<AdminLogLevel, "all">): string {
   switch (level) {
     case "error":
-      return "bg-[#ff1744]";
+      return "bg-destructive";
     case "warning":
-      return "bg-foreground";
+      return "bg-foreground/70";
     case "info":
       return "bg-[var(--ink-terminal)]";
     default:
@@ -82,37 +66,39 @@ export function getLogLevelDotClass(level: Exclude<AdminLogLevel, "all">): strin
   }
 }
 
-export function LogLevelBadge({ level }: { level: AdminLogEntry["level"] }) {
-  const code = getLogLevelCode(level);
+export function LogLevelBadge({
+  level,
+  locale = "en-US",
+}: {
+  level: AdminLogEntry["level"];
+  locale?: Locale;
+}) {
+  const label = getLogLevelLabel(level, locale);
   if (level === "error") {
     return (
-      <Badge variant="default" className="gap-1.5 font-mono text-[10px]">
-        <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
-        {code}
+      <Badge variant="destructive" className="gap-1.5">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
+        {label}
       </Badge>
     );
   }
   if (level === "warning") {
     return (
-      <Badge variant="outline" className="gap-1.5 font-mono text-[10px] text-foreground">
-        <span aria-hidden="true" className="size-1.5 rounded-full bg-foreground" />
-        {code}
+      <Badge variant="outline" className="gap-1.5 text-foreground">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-foreground/70" />
+        {label}
       </Badge>
     );
   }
   if (level === "info") {
     return (
-      <Badge variant="terminal" className="gap-1.5 font-mono text-[10px]">
+      <span className="inline-flex items-center gap-1.5 text-xs text-foreground">
         <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--ink-terminal)]" />
-        {code}
-      </Badge>
+        {label}
+      </span>
     );
   }
-  return (
-    <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground">
-      {code}
-    </Badge>
-  );
+  return <span className="text-xs text-muted-foreground">{label}</span>;
 }
 
 const KV_PATTERN = /\b([A-Za-z_][\w.-]*)=("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/g;
@@ -183,7 +169,7 @@ export function buildLogColumns(
     {
       accessorKey: "level",
       header: t("admin.logs.level"),
-      cell: ({ row }) => <LogLevelBadge level={row.original.level} />,
+      cell: ({ row }) => <LogLevelBadge level={row.original.level} locale={locale} />,
     },
     {
       accessorKey: "source",
@@ -205,6 +191,17 @@ export function buildLogColumns(
         >
           {renderHighlightedLogMessage(row.original.message)}
         </div>
+      ),
+    },
+    {
+      id: "open",
+      header: () => <span className="sr-only">{isEn ? "Details" : "详情"}</span>,
+      enableSorting: false,
+      cell: () => (
+        <ChevronRight
+          aria-hidden="true"
+          className="ml-auto size-3.5 text-muted-foreground/50 transition-colors group-hover/row:text-foreground"
+        />
       ),
     },
   ];

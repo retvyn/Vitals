@@ -58,19 +58,13 @@ export function SaveBar({
           <span
             aria-hidden="true"
             className={cn(
-              "font-mono text-[11px] leading-none",
-              errorCount > 0
-                ? "text-[#ff4d6a] dark:text-[#d91b38]"
-                : "text-[#3dd68c] dark:text-[#297a3a]"
+              "size-1.5 shrink-0 rounded-full",
+              errorCount > 0 ? "bg-[#ff4d6a]" : "bg-[#3dd68c]"
             )}
-          >
-            ▲
-          </span>
-          <span className="font-mono text-xs tracking-[0.04em] uppercase">
-            {message || t("common.unsavedChanges")}
-          </span>
+          />
+          <span className="text-[13px] font-medium">{message || t("common.unsavedChanges")}</span>
           {errorCount > 0 ? (
-            <span className="inline-flex items-center gap-1 font-mono text-xs text-[#ff4d6a] dark:text-[#d91b38]">
+            <span className="inline-flex items-center gap-1 font-mono text-xs text-[#ff4d6a]">
               <AlertCircle className="size-3.5" />
               <span className="tabular-nums">{errorCount}</span>
             </span>
@@ -84,7 +78,7 @@ export function SaveBar({
             size="sm"
             disabled={saving}
             onClick={() => setConfirmOpen(true)}
-            className="gap-1.5 border border-white/20 text-white/85 hover:bg-white/10 hover:text-white dark:border-black/20 dark:text-black/80 dark:hover:bg-black/10 dark:hover:text-black"
+            className="gap-1.5 border border-white/20 text-white/85 hover:bg-white/10 hover:text-white"
           >
             <Undo2 className="size-3.5" />
             <span>{discardLabel || t("common.discard")}</span>
@@ -96,7 +90,7 @@ export function SaveBar({
             onClick={() => {
               void onSave();
             }}
-            className="gap-1.5 bg-white text-[#171717] hover:bg-white/90 dark:bg-[#0a0a0a] dark:text-[#ededed] dark:hover:bg-[#0a0a0a]/90"
+            className="gap-1.5 bg-white text-[#141414] hover:bg-white/90"
           >
             {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
             <span>{saving ? t("common.saving") : saveLabel || t("common.save")}</span>

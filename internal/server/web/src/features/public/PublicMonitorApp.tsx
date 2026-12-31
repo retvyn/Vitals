@@ -42,6 +42,7 @@ import {
   writePublicUrlState,
   writeStoredViewMode,
   type FleetThroughputRing,
+  type PublicInspectorTab,
   type PublicStatusFilter,
   type PublicUrlState,
   type PublicViewMode,
@@ -75,9 +76,11 @@ export function PublicMonitorApp() {
   const { locale, applyDefaultLocale } = useI18n();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [urlState, setUrlState] = useState<PublicUrlState>(() => readPublicUrlState());
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(() => readPublicUrlState().q || "");
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [viewMode, setViewMode] = useState<PublicViewMode>(() => readStoredViewMode());
+  const [viewMode, setViewMode] = useState<PublicViewMode>(
+    () => readPublicUrlState().view ?? readStoredViewMode()
+  );
   const [clockSec, setClockSec] = useState(() => Math.floor(Date.now() / 1000));
   const [fleetRing, setFleetRing] = useState<FleetThroughputRing>({ samples: [] });
 
@@ -132,7 +135,10 @@ export function PublicMonitorApp() {
 
   useEffect(() => {
     const onPopState = () => {
-      setUrlState(readPublicUrlState());
+      const next = readPublicUrlState();
+      setUrlState(next);
+      setSearchQuery(next.q || "");
+      if (next.view) setViewMode(next.view);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -177,10 +183,22 @@ export function PublicMonitorApp() {
     []
   );
 
-  const handleViewModeChange = useCallback((nextMode: PublicViewMode) => {
-    setViewMode(nextMode);
-    writeStoredViewMode(nextMode);
-  }, []);
+  const handleViewModeChange = useCallback(
+    (nextMode: PublicViewMode) => {
+      setViewMode(nextMode);
+      writeStoredViewMode(nextMode);
+      updateUrlState({ view: nextMode }, "replace");
+    },
+    [updateUrlState]
+  );
+
+  const handleSearchChange = useCallback(
+    (nextQuery: string) => {
+      setSearchQuery(nextQuery);
+      updateUrlState({ q: nextQuery.trim() || undefined }, "replace");
+    },
+    [updateUrlState]
+  );
 
   const handleSelectGroup = useCallback(
     (nextGroup: string) => {
@@ -208,7 +226,7 @@ export function PublicMonitorApp() {
     (node: NodeView) => {
       const id = resolveNodeId(node);
       if (!id) return;
-      updateUrlState({ node: id }, "push");
+      updateUrlState({ node: id, tab: undefined }, "push");
     },
     [updateUrlState]
   );
@@ -216,15 +234,22 @@ export function PublicMonitorApp() {
   const handleInspectorOpenChange = useCallback(
     (open: boolean) => {
       if (!open) {
-        updateUrlState({ node: "" }, "push");
+        updateUrlState({ node: "", tab: undefined }, "push");
       }
+    },
+    [updateUrlState]
+  );
+
+  const handleInspectorTabChange = useCallback(
+    (nextTab: PublicInspectorTab) => {
+      updateUrlState({ tab: nextTab === "runtime" ? undefined : nextTab }, "replace");
     },
     [updateUrlState]
   );
 
   const handleResetFilters = useCallback(() => {
     setSearchQuery("");
-    updateUrlState({ group: DEFAULT_GROUP, status: "all" }, "push");
+    updateUrlState({ group: DEFAULT_GROUP, status: "all", q: undefined }, "push");
   }, [updateUrlState]);
 
   const handleFocusSearch = useCallback(() => {
@@ -397,7 +422,7 @@ export function PublicMonitorApp() {
           onStatusFilterChange={handleStatusFilterChange}
           offlineCount={groupMetrics.offline}
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={handleSearchChange}
           searchInputRef={searchInputRef}
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
@@ -405,7 +430,7 @@ export function PublicMonitorApp() {
           onResetFilters={handleResetFilters}
         />
 
-        <div key={viewMode} className="animate-in duration-150 fade-in slide-in-from-bottom-1">
+        <div key={viewMode}>
           {viewMode === "specimen" ? (
             <NodeCardGrid
               nodes={displayNodes}
@@ -459,6 +484,8 @@ export function PublicMonitorApp() {
           <NodeInspector
             node={inspectedNode}
             open
+            activeTab={urlState.tab}
+            onTabChange={handleInspectorTabChange}
             onOpenChange={handleInspectorOpenChange}
             nowSec={effectiveNowSec}
           />

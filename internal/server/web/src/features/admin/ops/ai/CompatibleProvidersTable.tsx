@@ -37,14 +37,9 @@ export function CompatibleProvidersTable({
           return (
             <div className="min-w-0 space-y-0.5">
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onEdit(item)}
-                  className="truncate text-left text-sm font-medium text-foreground hover:underline"
-                >
+                <span className="truncate text-left text-sm font-medium text-foreground">
                   {item.name}
-                </button>
+                </span>
                 {item.allowPrivateBaseURL ? (
                   <Badge variant="outline" className="text-[10px]">
                     LAN
@@ -79,7 +74,7 @@ export function CompatibleProvidersTable({
         header: () => <span className="sr-only">{t("common.actions")}</span>,
         enableSorting: false,
         cell: ({ row }) => (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
             <Button
               type="button"
               variant="ghost"
@@ -123,6 +118,7 @@ export function CompatibleProvidersTable({
         data={providers}
         getRowId={(item) => item.id}
         enablePagination={false}
+        onRowClick={disabled ? undefined : onEdit}
         searchPlaceholder={bi(
           locale,
           "搜索服务商名称、Base URL 或模型…",
@@ -141,7 +137,7 @@ export function CompatibleProvidersTable({
           "Add an OpenAI-compatible profile to route AI commands through custom providers."
         )}
         emptyAction={
-          <Button type="button" size="sm" disabled={disabled} onClick={onAdd}>
+          <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onAdd}>
             <Plus className="size-3.5" />
             <span>{t("admin.ai.addProvider")}</span>
           </Button>

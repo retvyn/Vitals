@@ -19,6 +19,22 @@ import {
   resolveDataTablePaginationOptions,
 } from "../src/components/shared/data-table-pagination.ts";
 import {
+  INTERACTIVE_ROW_TARGET_SELECTOR,
+  shouldIgnoreRowActivation,
+} from "../src/components/shared/data-table-interaction.ts";
+import {
+  TABLE_RESPONSIVE_BREAKPOINTS,
+  computeTableScrollEdges,
+  reconcileColumnVisibilityOverrides,
+  resolveResponsiveColumnVisibility,
+  resolveTierMinWidth,
+  resolveViewportTier,
+} from "../src/components/shared/data-table-responsive.ts";
+import {
+  computeHorizontalActiveScrollLeft,
+  computeHorizontalNavFade,
+} from "../src/features/admin/shell/useHorizontalNavScroll.ts";
+import {
   MBPS_TO_BYTES_PER_SEC,
   alertInputToThreshold,
   alertThresholdToInput,
@@ -51,7 +67,9 @@ import { resolvePublicMonitorURL } from "../src/lib/api-core.ts";
 import { resolveNodeGeo } from "../src/components/canvas/geo-data.ts";
 import {
   computeOscPointFrac,
+  drawOscilloscopeCanvas,
   findNearestOscPointIndex,
+  resolveTraceStyles,
 } from "../src/components/canvas/oscilloscope-renderer.ts";
 import {
   filterNodesBySearch,
@@ -1315,4 +1333,603 @@ test("admin logs includes clear action near copy and dashboard node preview cent
     logsPageSrc,
     /handleCopyFiltered\(\)[\s\S]*?<Button[\s\S]*?handleClearLogs\(\)[\s\S]*?t\("admin\.logs\.clear"\)/,
   );
+});
+
+test("oscilloscope renders square markers for single-value and isolated points and avoids duplicate X-axis ticks", () => {
+  const fillRects = [];
+  const strokeRects = [];
+  const texts = [];
+  let bezierCalls = 0;
+  const mockCtx = {
+    font: "",
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    lineJoin: "miter",
+    lineCap: "butt",
+    textAlign: "left",
+    textBaseline: "top",
+    clearRect() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    bezierCurveTo() {
+      bezierCalls += 1;
+    },
+    closePath() {},
+    stroke() {},
+    fill() {},
+    save() {},
+    restore() {},
+    setLineDash() {},
+    fillRect(x, y, w, h) {
+      fillRects.push({ x, y, w, h });
+    },
+    strokeRect(x, y, w, h) {
+      strokeRects.push({ x, y, w, h });
+    },
+    fillText(text, x, y) {
+      texts.push({ text: String(text), x, y });
+    },
+  };
+
+  // Single-value dataset must draw square marker and exactly 1 X-axis timestamp.
+  drawOscilloscopeCanvas({
+    ctx: mockCtx,
+    width: 600,
+    height: 240,
+    points: [{ time: 1700000000, s1: 12.5 }],
+    visibleSeries: [{ key: "s1", label: "CF DNS" }],
+    styles: resolveTraceStyles(false),
+    yMax: 20,
+    spanSec: 60,
+    hoverIdx: null,
+    isDark: false,
+  });
+  assert.equal(bezierCalls, 0, "line chart should use straight segments, not bezier curves");
+  assert.equal(fillRects.length, 1, "single-value dataset must render a visible square marker");
+  const xTickTexts = texts.filter((t) => t.x >= 42 && t.y > 200);
+  assert.equal(xTickTexts.length, 1, "single timestamp must emit 1 X-axis label, not duplicates");
+
+  // Multi-point dataset with an isolated point flanked by nulls must also draw its marker.
+  fillRects.length = 0;
+  strokeRects.length = 0;
+  texts.length = 0;
+  drawOscilloscopeCanvas({
+    ctx: mockCtx,
+    width: 600,
+    height: 240,
+    points: [
+      { time: 1700000000, s1: 10 },
+      { time: 1700000060, s1: null },
+      { time: 1700000120, s1: 15 },
+      { time: 1700000180, s1: null },
+      { time: 1700000240, s1: 11 },
+      { time: 1700000300, s1: 12 },
+    ],
+    visibleSeries: [{ key: "s1", label: "CF DNS" }],
+    styles: resolveTraceStyles(false),
+    yMax: 20,
+    spanSec: 300,
+    hoverIdx: null,
+    isDark: false,
+  });
+  assert.equal(bezierCalls, 0);
+  assert.ok(fillRects.length >= 4, "isolated and sparse data points must render square markers");
+
+  // Short multi-point span within the same minute (e.g. 20s) must show seconds and zero duplicate X-axis labels.
+  texts.length = 0;
+  drawOscilloscopeCanvas({
+    ctx: mockCtx,
+    width: 600,
+    height: 240,
+    points: [
+      { time: 1700000010, s1: 10 },
+      { time: 1700000020, s1: 12 },
+      { time: 1700000030, s1: 11 },
+    ],
+    visibleSeries: [{ key: "s1", label: "CF DNS" }],
+    styles: resolveTraceStyles(false),
+    yMax: 20,
+    spanSec: 20,
+    hoverIdx: null,
+    isDark: false,
+  });
+  const shortTicks = texts.filter((t) => t.x >= 42 && t.y > 200).map((t) => t.text);
+  assert.ok(shortTicks.length >= 2, "short multi-point span must render start and end timestamps");
+  assert.equal(
+    new Set(shortTicks).size,
+    shortTicks.length,
+    `short span X-axis labels must be distinct, got ${JSON.stringify(shortTicks)}`,
+  );
+  assert.match(shortTicks[0], /^\d{2}:\d{2}:\d{2}$/, "short span should include seconds");
+});
+
+test("English validation errors omit Chinese strings and editor sheets avoid nested AlertDialogs", () => {
+  const cjkRe = /[\u4e00-\u9fff]/;
+
+  const badRule = makeRuleDraft({
+    name: "",
+    metric: "probe_latency",
+    threshold: -1,
+    scope: { mode: "include", nodes: [], groups: [] },
+  });
+  badRule.threshold = "abc";
+  const ruleErrs = validateRuleDraft(badRule, "en-US");
+  assert.ok(Object.keys(ruleErrs).length >= 3);
+  for (const [k, msg] of Object.entries(ruleErrs)) {
+    assert.doesNotMatch(msg, cjkRe, `en-US rule validation error for ${k} leaked CJK: ${msg}`);
+  }
+
+  const badCh = makeChannelDraft({ type: "telegram", config: {}, secrets: {}, secrets_set: {} });
+  const chErrs = validateChannelDraft(badCh, "en-US");
+  assert.ok(Object.keys(chErrs).length >= 2);
+  for (const [k, msg] of Object.entries(chErrs)) {
+    assert.doesNotMatch(msg, cjkRe, `en-US channel validation error for ${k} leaked CJK: ${msg}`);
+  }
+
+  for (const err of [
+    validateAdminPathInput("/api", "en-US"),
+    validateAgentEndpointInput("ftp://bad", "en-US"),
+    validatePublicSiteURLInput("ftp://bad", "en-US"),
+    validatePublicImageURL("//evil.example/x.png", "站点 Icon", "en-US"),
+    missingSecretChannelsNotice({ notify_channels: [{ type: "slack", secrets_set: { webhook: false } }] }, "en-US"),
+  ]) {
+    assert.ok(err, "expected non-empty validation error");
+    assert.doesNotMatch(err, cjkRe, `en-US validator leaked CJK: ${err}`);
+  }
+
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  for (const rel of [
+    "src/features/admin/fleet/probes/ProbeEditorSheet.tsx",
+    "src/features/admin/fleet/servers/NodeUpdateDangerTab.tsx",
+  ]) {
+    const src = fs.readFileSync(path.join(webRoot, rel), "utf8");
+    assert.doesNotMatch(src, /<AlertDialog\b/, `${rel} must not nest AlertDialog inside Sheet`);
+  }
+});
+
+test("DataTable row activation guards nested interactive controls and portals", () => {
+  const makeEl = (tag, role = "", parent = null, attrs = {}) => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      role,
+      attrs,
+      parentElement: parent,
+      children: [],
+      contains(other) {
+        let cur = other;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      },
+      closest(selector) {
+        const parts = selector.split(",").map((s) => s.trim());
+        let cur = this;
+        while (cur) {
+          for (const part of parts) {
+            if (part.startsWith('[role="') && part.endsWith('"]')) {
+              const expectedRole = part.slice(7, -2);
+              if (cur.role === expectedRole) return cur;
+            } else if (part.startsWith("[") && part.endsWith("]")) {
+              const eqIdx = part.indexOf("=");
+              if (eqIdx > 1) {
+                const attrName = part.slice(1, eqIdx);
+                const attrVal = part.slice(eqIdx + 2, -2);
+                if (cur.attrs?.[attrName] === attrVal) return cur;
+              }
+            } else if (cur.tagName.toLowerCase() === part.toLowerCase()) {
+              return cur;
+            }
+          }
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+    };
+    if (parent) parent.children.push(el);
+    return el;
+  };
+
+  assert.match(INTERACTIVE_ROW_TARGET_SELECTOR, /\[role="switch"\]/);
+  assert.match(INTERACTIVE_ROW_TARGET_SELECTOR, /\[role="checkbox"\]/);
+  assert.match(INTERACTIVE_ROW_TARGET_SELECTOR, /\[role="button"\]/);
+  assert.match(INTERACTIVE_ROW_TARGET_SELECTOR, /\bsummary\b/);
+  assert.match(INTERACTIVE_ROW_TARGET_SELECTOR, /\[contenteditable="true"\]/);
+
+  const outerButton = makeEl("div", "button", null);
+  const row = makeEl("tr", "", outerButton);
+  const cell = makeEl("td", "", row);
+  const plainSpan = makeEl("span", "", cell);
+  const plainText = { parentElement: plainSpan };
+  const nestedSwitch = makeEl("span", "switch", cell);
+  const nestedSwitchThumb = makeEl("span", "", nestedSwitch);
+  const nestedButton = makeEl("button", "", cell);
+  const nestedSvgIcon = makeEl("svg", "", nestedButton);
+  const nestedCheckbox = makeEl("span", "checkbox", cell);
+  const nestedLink = makeEl("a", "", cell);
+  const nestedSummary = makeEl("summary", "", cell);
+  const nestedEditable = makeEl("div", "", cell, { contenteditable: "true" });
+  const nestedTab = makeEl("div", "tab", cell);
+  const nestedRadio = makeEl("div", "radio", cell);
+  const nestedSlider = makeEl("div", "slider", cell);
+  const portalMenu = makeEl("div", "", null);
+  const portalMenuItem = makeEl("div", "menuitem", portalMenu);
+
+  // Direct row, cell text, or text node inside row should trigger onRowClick (even if outer ancestor is interactive).
+  assert.equal(shouldIgnoreRowActivation(row, row), false);
+  assert.equal(shouldIgnoreRowActivation(cell, row), false);
+  assert.equal(shouldIgnoreRowActivation(plainSpan, row), false);
+  assert.equal(shouldIgnoreRowActivation(plainText, row), false);
+
+  // Nested interactive descendants (including switch, checkbox, button/SVG child, link, summary, contenteditable, ARIA controls) must NOT trigger onRowClick.
+  assert.equal(shouldIgnoreRowActivation(nestedSwitch, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedSwitchThumb, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedButton, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedSvgIcon, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedCheckbox, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedLink, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedSummary, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedEditable, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedTab, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedRadio, row), true);
+  assert.equal(shouldIgnoreRowActivation(nestedSlider, row), true);
+
+  // Events bubbling from React portals outside the row DOM subtree must NOT trigger onRowClick.
+  assert.equal(shouldIgnoreRowActivation(portalMenuItem, row), true);
+  assert.equal(shouldIgnoreRowActivation(portalMenu, row), true);
+});
+
+test("horizontal admin nav scroll computes edge fades and keeps active tabs visible", () => {
+  // No overflow -> no fades, scroll stays 0.
+  assert.deepEqual(computeHorizontalNavFade(0, 600, 480), { left: false, right: false });
+  assert.equal(
+    computeHorizontalActiveScrollLeft({
+      scrollLeft: 0,
+      clientWidth: 600,
+      scrollWidth: 480,
+      itemOffsetLeft: 320,
+      itemOffsetWidth: 64,
+    }),
+    0,
+  );
+
+  // Overflowing strip at start -> right fade only; off-screen active tab centers into view.
+  assert.deepEqual(computeHorizontalNavFade(0, 170, 495), { left: false, right: true });
+  const scrolledToSettings = computeHorizontalActiveScrollLeft({
+    scrollLeft: 0,
+    clientWidth: 170,
+    scrollWidth: 495,
+    itemOffsetLeft: 372,
+    itemOffsetWidth: 68,
+  });
+  assert.ok(scrolledToSettings > 280 && scrolledToSettings <= 325);
+  assert.deepEqual(computeHorizontalNavFade(scrolledToSettings, 170, 495), {
+    left: true,
+    right: true,
+  });
+
+  // Scrolled to end -> left fade only.
+  assert.deepEqual(computeHorizontalNavFade(325, 170, 495), { left: true, right: false });
+});
+
+test("Agent onboarding, probe/channel confirmations, and endpoint notices avoid jargon and terminology drift", () => {
+  assert.doesNotMatch(enUS["admin.servers.installDesc"], /\bhost\b/i);
+  assert.match(enUS["admin.servers.installDesc"], /\btarget node\b/i);
+  assert.doesNotMatch(enUS["admin.servers.loopbackWarn"], /\b(loopback|hosts?)\b/i);
+  assert.match(enUS["admin.servers.loopbackWarn"], /\bremote nodes\b/i);
+
+  assert.doesNotMatch(zhCN["admin.servers.installDesc"], /主机/);
+  assert.match(zhCN["admin.servers.installDesc"], /目标节点/);
+  assert.doesNotMatch(zhCN["admin.servers.loopbackWarn"], /回环|主机/);
+  assert.match(zhCN["admin.servers.loopbackWarn"], /远程节点/);
+
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const agentSectionSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/ops/settings/AgentSection.tsx"),
+    "utf8",
+  );
+  const stringLiterals = [...agentSectionSrc.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((m) => m[1]);
+  for (const literal of stringLiterals) {
+    assert.doesNotMatch(literal, /\bloopback\b/i, `unexpected loopback jargon in AgentSection: ${literal}`);
+    assert.doesNotMatch(literal, /回环/, `unexpected 回环 jargon in AgentSection: ${literal}`);
+    assert.doesNotMatch(literal, /\bremote hosts?\b/i, `unexpected host terminology in AgentSection: ${literal}`);
+    assert.doesNotMatch(literal, /远程主机/, `unexpected 远程主机 terminology in AgentSection: ${literal}`);
+    assert.doesNotMatch(literal, /\bIngestion\b/, `unexpected Ingestion jargon in AgentSection: ${literal}`);
+  }
+
+  const probesPageSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/fleet/probes/index.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(probesPageSrc, /catalog draft|草稿目录/);
+
+  const kpiRowSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/dashboard/DashboardKpiRow.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(kpiRowSrc, /监控主机/);
+
+  const aiSheetSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/ops/ai/AIProviderSheet.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(aiSheetSrc, /\bdraft URL\b|test the draft/);
+
+  const chSheetSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/ops/alerts/ChannelEditorSheet.tsx"),
+    "utf8",
+  );
+  assert.match(chSheetSrc, /referencingRules\.length === 1 \? "that rule" : "those rules"/);
+});
+
+test("mobile admin navigation (< 768px) uses a left Sheet drawer and AdminTopbar drops horizontal scroll hook", () => {
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const topbarSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/shell/AdminTopbar.tsx"),
+    "utf8",
+  );
+  const drawerSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/shell/AdminMobileNavSheet.tsx"),
+    "utf8",
+  );
+  const stripSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/shell/AdminSectionStrip.tsx"),
+    "utf8",
+  );
+
+  // AdminTopbar no longer uses horizontal scroll fades; AdminSectionStrip keeps it.
+  assert.doesNotMatch(topbarSrc, /useHorizontalNavScroll/);
+  assert.match(stripSrc, /useHorizontalNavScroll/);
+
+  // AdminTopbar mounts mobile menu trigger (< 768px), compact inline desktop nav (>= 768px), and AdminMobileNavSheet.
+  assert.match(topbarSrc, /md:hidden/);
+  assert.match(topbarSrc, /hidden h-full min-w-0 items-stretch md:flex lg:gap-0\.5/);
+  assert.match(topbarSrc, /px-1\.5 text-\[13px\][\s\S]*?lg:px-2\.5/);
+  assert.match(topbarSrc, /<ThemeLocaleMenus className="hidden md:inline-flex" \/>/);
+  assert.match(topbarSrc, /<AdminMobileNavSheet\b/);
+
+  // Drawer renders side="left", all ADMIN_NAV_ITEMS, locale + theme controls (WCAG Label-in-Name), and closes on >= 768px resize.
+  assert.match(drawerSrc, /side="left"/);
+  assert.match(drawerSrc, /ADMIN_NAV_ITEMS\.map/);
+  assert.match(drawerSrc, /setLocale\(/);
+  assert.match(drawerSrc, /setMode\(/);
+  assert.match(drawerSrc, /shortLabel:\s*isEn \? "System" : "系统"/);
+  assert.match(drawerSrc, /\(min-width:\s*768px\)/);
+  assert.match(drawerSrc, /onOpenChange\(false\)/);
+});
+
+test("responsive table priority and sticky columns preserve selection, sorting, and user overrides", () => {
+  // Breakpoint tier resolution boundaries.
+  assert.equal(resolveViewportTier(Number.NaN), "mobile");
+  assert.equal(resolveViewportTier(-10), "mobile");
+  assert.equal(resolveViewportTier(0), "mobile");
+  assert.equal(resolveViewportTier(390), "mobile");
+  assert.equal(resolveViewportTier(767), "mobile");
+  assert.equal(resolveViewportTier(768), "tablet");
+  assert.equal(resolveViewportTier(1023), "tablet");
+  assert.equal(resolveViewportTier(1024), "desktop");
+  assert.equal(resolveViewportTier(1279), "desktop");
+  assert.equal(resolveViewportTier(1280), "wide");
+  assert.equal(resolveViewportTier(1440), "wide");
+
+  assert.equal(resolveTierMinWidth("mobile"), 0);
+  assert.equal(resolveTierMinWidth("tablet"), 768);
+  assert.equal(resolveTierMinWidth("desktop"), 1024);
+  assert.equal(resolveTierMinWidth("wide"), 1280);
+
+  const nodeSpecs = [
+    { id: "__select", enableHiding: false },
+    { id: "node", enableHiding: false },
+    { id: "status" },
+    { id: "regionGroup", minWidth: TABLE_RESPONSIVE_BREAKPOINTS.desktop },
+    { id: "system", minWidth: TABLE_RESPONSIVE_BREAKPOINTS.tablet },
+    { id: "cpu" },
+    { id: "memory" },
+    { id: "disk", minWidth: TABLE_RESPONSIVE_BREAKPOINTS.tablet },
+    { id: "network", minWidth: TABLE_RESPONSIVE_BREAKPOINTS.desktop },
+    { id: "quota", minWidth: TABLE_RESPONSIVE_BREAKPOINTS.wide },
+    { id: "expiry", minWidth: TABLE_RESPONSIVE_BREAKPOINTS.wide },
+    { id: "actions", enableHiding: false },
+  ];
+
+  // Mobile (< 768px): auto-hides secondary columns while keeping selection, node, status, cpu, memory, actions.
+  const mobileVis = resolveResponsiveColumnVisibility(nodeSpecs, 390);
+  assert.equal(mobileVis.__select, true);
+  assert.equal(mobileVis.node, true);
+  assert.equal(mobileVis.actions, true);
+  assert.equal(mobileVis.status, undefined);
+  assert.equal(mobileVis.cpu, undefined);
+  assert.equal(mobileVis.memory, undefined);
+  assert.equal(mobileVis.regionGroup, false);
+  assert.equal(mobileVis.system, false);
+  assert.equal(mobileVis.disk, false);
+  assert.equal(mobileVis.network, false);
+  assert.equal(mobileVis.quota, false);
+  assert.equal(mobileVis.expiry, false);
+
+  // Tablet (768px): reveals system + disk so all 8 tablet columns fit without clipping.
+  const tabletVis = resolveResponsiveColumnVisibility(nodeSpecs, 768);
+  assert.equal(tabletVis.system, undefined);
+  assert.equal(tabletVis.disk, undefined);
+  assert.equal(tabletVis.regionGroup, false);
+  assert.equal(tabletVis.network, false);
+  assert.equal(tabletVis.quota, false);
+  assert.equal(tabletVis.expiry, false);
+
+  // Desktop (1024px): reveals regionGroup + network; quota + expiry remain hidden until 1280px.
+  const desktopVis = resolveResponsiveColumnVisibility(nodeSpecs, 1024);
+  assert.equal(desktopVis.regionGroup, undefined);
+  assert.equal(desktopVis.network, undefined);
+  assert.equal(desktopVis.quota, false);
+  assert.equal(desktopVis.expiry, false);
+
+  // Wide (>= 1280px): all columns visible.
+  const wideVis = resolveResponsiveColumnVisibility(nodeSpecs, 1280);
+  for (const col of nodeSpecs) {
+    assert.notEqual(wideVis[col.id], false, `${col.id} should be visible at 1280px`);
+  }
+
+  // Non-hideable columns cannot be hidden even if overrides attempt false.
+  const forcedHide = resolveResponsiveColumnVisibility(nodeSpecs, 390, {
+    __select: false,
+    node: false,
+    actions: false,
+  });
+  assert.equal(forcedHide.__select, true);
+  assert.equal(forcedHide.node, true);
+  assert.equal(forcedHide.actions, true);
+
+  // User override reconciliation on mobile: enabling Agent stores only { system: true }.
+  let overrides = {};
+  const afterShowAgent = { ...mobileVis, system: true };
+  overrides = reconcileColumnVisibilityOverrides(nodeSpecs, 390, afterShowAgent, overrides);
+  assert.deepEqual(overrides, { system: true });
+  const mobileWithAgent = resolveResponsiveColumnVisibility(nodeSpecs, 390, overrides);
+  assert.equal(mobileWithAgent.system, true);
+  assert.equal(mobileWithAgent.regionGroup, false);
+
+  // Resizing to 1280px keeps all responsive columns visible without losing unrelated defaults.
+  const wideWithOverride = resolveResponsiveColumnVisibility(nodeSpecs, 1280, overrides);
+  assert.equal(wideWithOverride.system, true);
+  assert.equal(wideWithOverride.quota, undefined);
+
+  // Toggling Agent back off on mobile clears the override cleanly.
+  overrides = reconcileColumnVisibilityOverrides(
+    nodeSpecs,
+    390,
+    { ...mobileWithAgent, system: false },
+    overrides,
+  );
+  assert.deepEqual(overrides, {});
+
+  // Cross-breakpoint override preservation: hiding Quota at 1280px survives toggling Agent on mobile.
+  let crossOverrides = {};
+  const wideAfterHideQuota = {
+    ...resolveResponsiveColumnVisibility(nodeSpecs, 1280, crossOverrides),
+    quota: false,
+  };
+  crossOverrides = reconcileColumnVisibilityOverrides(
+    nodeSpecs,
+    1280,
+    wideAfterHideQuota,
+    crossOverrides,
+  );
+  assert.deepEqual(crossOverrides, { quota: false });
+  const mobileAfterShowAgent = {
+    ...resolveResponsiveColumnVisibility(nodeSpecs, 390, crossOverrides),
+    system: true,
+  };
+  crossOverrides = reconcileColumnVisibilityOverrides(
+    nodeSpecs,
+    390,
+    mobileAfterShowAgent,
+    crossOverrides,
+  );
+  assert.deepEqual(crossOverrides, { quota: false, system: true });
+  const backToWide = resolveResponsiveColumnVisibility(nodeSpecs, 1280, crossOverrides);
+  assert.equal(backToWide.quota, false);
+  assert.equal(backToWide.system, true);
+
+  // Scroll edge detection for sticky column dividers.
+  assert.deepEqual(computeTableScrollEdges(0, 600, 600), { left: false, right: false });
+  assert.deepEqual(computeTableScrollEdges(0, 358, 456), { left: false, right: true });
+  assert.deepEqual(computeTableScrollEdges(48, 358, 456), { left: true, right: true });
+  assert.deepEqual(computeTableScrollEdges(98, 358, 456), { left: true, right: false });
+
+  // Integration check with TanStack Table: sorting and row selection keep working with mobile columnVisibility.
+  let sorting = [{ id: "cpu", desc: true }];
+  let rowSelection = { "n-2": true };
+  const sampleTable = createTable({
+    data: [
+      { id: "n-1", name: "Alpha", cpu: 20, disk: 40 },
+      { id: "n-2", name: "Beta", cpu: 85, disk: 50 },
+    ],
+    columns: [
+      { id: "__select", enableSorting: false, enableHiding: false },
+      { id: "node", accessorKey: "name", enableHiding: false },
+      { id: "cpu", accessorKey: "cpu" },
+      { id: "disk", accessorKey: "disk" },
+      { id: "actions", enableSorting: false, enableHiding: false },
+    ],
+    getRowId: (r) => r.id,
+    state: {
+      sorting,
+      rowSelection,
+      columnVisibility: resolveResponsiveColumnVisibility(
+        [
+          { id: "__select", enableHiding: false },
+          { id: "node", enableHiding: false },
+          { id: "cpu" },
+          { id: "disk", minWidth: 1024 },
+          { id: "actions", enableHiding: false },
+        ],
+        390,
+      ),
+    },
+    onStateChange: () => {},
+    onSortingChange: (u) => {
+      sorting = typeof u === "function" ? u(sorting) : u;
+    },
+    onRowSelectionChange: (u) => {
+      rowSelection = typeof u === "function" ? u(rowSelection) : u;
+    },
+    enableSorting: true,
+    enableRowSelection: true,
+    renderFallbackValue: null,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+  });
+  assert.deepEqual(
+    sampleTable.getVisibleLeafColumns().map((c) => c.id),
+    ["__select", "node", "cpu", "actions"],
+  );
+  assert.deepEqual(
+    sampleTable.getRowModel().rows.map((r) => r.id),
+    ["n-2", "n-1"],
+  );
+  assert.deepEqual(
+    sampleTable.getSelectedRowModel().rows.map((r) => r.id),
+    ["n-2"],
+  );
+
+  // Source contract: Admin Nodes columns pin node left (first) and actions right (last) with responsive priorities.
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const nodeColumnsSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/fleet/servers/node-columns.tsx"),
+    "utf8",
+  );
+  const nodeIdx = nodeColumnsSrc.indexOf('id: "node"');
+  const statusIdx = nodeColumnsSrc.indexOf('id: "status"');
+  const actionsIdx = nodeColumnsSrc.indexOf('id: "actions"');
+  assert.ok(nodeIdx > 0 && statusIdx > nodeIdx && actionsIdx > statusIdx);
+  assert.match(nodeColumnsSrc, /id:\s*"node"[\s\S]*?enableHiding:\s*false[\s\S]*?sticky:\s*"left"/);
+  assert.match(
+    nodeColumnsSrc,
+    /id:\s*"actions"[\s\S]*?enableHiding:\s*false[\s\S]*?sticky:\s*"right"/,
+  );
+  assert.match(nodeColumnsSrc, /id:\s*"regionGroup"[\s\S]*?TABLE_RESPONSIVE_BREAKPOINTS\.desktop/);
+  assert.match(nodeColumnsSrc, /id:\s*"system"[\s\S]*?TABLE_RESPONSIVE_BREAKPOINTS\.tablet/);
+  assert.match(nodeColumnsSrc, /id:\s*"disk"[\s\S]*?TABLE_RESPONSIVE_BREAKPOINTS\.tablet/);
+  assert.match(nodeColumnsSrc, /id:\s*"network"[\s\S]*?TABLE_RESPONSIVE_BREAKPOINTS\.desktop/);
+  assert.match(nodeColumnsSrc, /id:\s*"quota"[\s\S]*?TABLE_RESPONSIVE_BREAKPOINTS\.wide/);
+  assert.match(nodeColumnsSrc, /id:\s*"expiry"[\s\S]*?TABLE_RESPONSIVE_BREAKPOINTS\.wide/);
+
+  // DataTable & Checkbox contracts: sticky dropdown bg parity, bounded checkbox hit target, container-pinned empty state, indeterminate dash.
+  const dataTableSrc = fs.readFileSync(
+    path.join(webRoot, "src/components/shared/data-table.tsx"),
+    "utf8",
+  );
+  assert.match(dataTableSrc, /group-has-aria-expanded\/row:bg-card/);
+  assert.match(dataTableSrc, /after:-inset-x-2\.5/);
+  assert.match(dataTableSrc, /@container[\s\S]*?w-\[100cqi\]/);
+
+  const checkboxSrc = fs.readFileSync(
+    path.join(webRoot, "src/components/ui/checkbox.tsx"),
+    "utf8",
+  );
+  assert.match(checkboxSrc, /data-\[state=indeterminate\]:bg-primary/);
+  assert.match(checkboxSrc, /MinusIcon/);
 });

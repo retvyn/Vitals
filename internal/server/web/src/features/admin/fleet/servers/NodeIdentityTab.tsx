@@ -31,6 +31,7 @@ export function SwitchFieldRow({
   description,
   checked,
   disabled,
+  grouped = false,
   onCheckedChange,
 }: {
   id: string;
@@ -38,10 +39,16 @@ export function SwitchFieldRow({
   description: string;
   checked: boolean;
   disabled: boolean;
+  grouped?: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-[6px] bg-card px-3.5 py-2.5 shadow-[var(--geist-shadow-subtle-2)]">
+    <div
+      className={cn(
+        "flex items-center justify-between gap-3 px-3.5 py-2.5",
+        !grouped && "rounded-[6px] bg-card shadow-[var(--geist-shadow-subtle-2)]"
+      )}
+    >
       <div className="min-w-0 space-y-0.5">
         <Label htmlFor={id} className="cursor-pointer text-[13px] font-[450] text-foreground">
           {label}
@@ -82,7 +89,7 @@ export function NodeIdentityTab({
   const nodeId = resolveNodeId(node);
   const hostname = node.status !== "waiting_registration" ? node.stats.hostname?.trim() || "" : "";
   const resolvedRegion = normalizeRegionInput(form.region);
-  const regionStamp = formatRegionStamp(resolvedRegion, node);
+  const regionStamp = formatRegionStamp(resolvedRegion, node).replace(" · ", " ");
   const regionName = resolvedRegion ? formatRegionName(resolvedRegion, locale) : "";
   const selectedSet = useMemo(() => new Set(form.groups), [form.groups]);
 
@@ -123,7 +130,7 @@ export function NodeIdentityTab({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex items-center justify-between gap-2 rounded-[6px] bg-card px-3.5 py-2.5 shadow-[var(--geist-shadow-subtle)]">
           <div className="min-w-0 space-y-0.5">
-            <div className="geist-eyebrow text-muted-foreground">NODE IDENTIFIER</div>
+            <div className="text-xs text-muted-foreground">{isEn ? "Node ID" : "节点 ID"}</div>
             <div className="truncate font-mono text-xs text-foreground" title={nodeId}>
               {nodeId}
             </div>
@@ -140,7 +147,7 @@ export function NodeIdentityTab({
 
         <div className="flex items-center justify-between gap-2 rounded-[6px] bg-card px-3.5 py-2.5 shadow-[var(--geist-shadow-subtle)]">
           <div className="min-w-0 space-y-0.5">
-            <div className="geist-eyebrow text-muted-foreground">{t("admin.servers.hostname")}</div>
+            <div className="text-xs text-muted-foreground">{t("admin.servers.hostname")}</div>
             <div
               className="truncate font-mono text-xs text-foreground"
               title={hostname || undefined}
@@ -168,7 +175,7 @@ export function NodeIdentityTab({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="node-edit-alias" className="geist-eyebrow text-muted-foreground">
+          <Label htmlFor="node-edit-alias" className="text-[13px] font-medium text-foreground">
             {t("admin.servers.alias")}
           </Label>
           <Input
@@ -182,7 +189,7 @@ export function NodeIdentityTab({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="node-edit-region" className="geist-eyebrow text-muted-foreground">
+          <Label htmlFor="node-edit-region" className="text-[13px] font-medium text-foreground">
             {t("admin.servers.region")}
           </Label>
           <div className="flex items-center gap-2">
@@ -202,7 +209,7 @@ export function NodeIdentityTab({
             <div className="flex h-8 min-w-28 items-center justify-center gap-1.5 rounded-[6px] bg-card px-2.5 shadow-[var(--geist-shadow-subtle-2)]">
               {resolvedRegion ? (
                 <>
-                  <span className="font-mono text-[10px] tracking-[0.071em] text-foreground uppercase">
+                  <span className="font-mono text-[11px] text-foreground uppercase">
                     {regionStamp}
                   </span>
                   {regionName ? (
@@ -218,7 +225,9 @@ export function NodeIdentityTab({
       </div>
 
       <div className="space-y-2">
-        <Label className="geist-eyebrow text-muted-foreground">{t("admin.servers.groups")}</Label>
+        <Label className="text-[13px] font-medium text-foreground">
+          {t("admin.servers.groups")}
+        </Label>
         {groupCatalog.length === 0 ? (
           <p className="rounded-[6px] border border-dashed border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
             {isEn
@@ -247,7 +256,7 @@ export function NodeIdentityTab({
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-80 p-2">
-              <p className="border-b border-border px-2 pb-2 font-mono text-[10px] tracking-[0.04em] text-muted-foreground">
+              <p className="border-b border-border px-2 pb-2 text-xs text-muted-foreground">
                 {isEn
                   ? "Selecting a group or child tag replaces previous selections under that group."
                   : "同一分组下仅保留一项（分组本身或其下单个子标签）。"}
@@ -289,7 +298,7 @@ export function NodeIdentityTab({
                                 disabled={disabled}
                                 onClick={() => toggleGroupValue(value)}
                                 className={cn(
-                                  "flex w-full items-center justify-between gap-2 rounded-[4px] px-2 py-1 text-left font-mono text-[11px] transition-colors",
+                                  "flex w-full items-center justify-between gap-2 rounded-[4px] px-2 py-1 text-left text-xs transition-colors",
                                   tagChecked
                                     ? "bg-primary text-primary-foreground"
                                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -318,7 +327,7 @@ export function NodeIdentityTab({
               return (
                 <span
                   key={value}
-                  className="inline-flex h-6 items-center gap-1 rounded-[2px] bg-card pr-1 pl-2 font-mono text-[11px] text-foreground shadow-[var(--geist-shadow-subtle-2)]"
+                  className="inline-flex h-6 items-center gap-1 rounded-[4px] bg-card pr-1 pl-2 text-xs text-foreground shadow-[var(--geist-shadow-subtle-2)]"
                 >
                   <span>{label}</span>
                   <button
@@ -344,44 +353,51 @@ export function NodeIdentityTab({
 
       <Separator />
 
-      <div className="space-y-2.5">
-        <div className="geist-eyebrow text-muted-foreground">{t("admin.servers.visibility")}</div>
-        <SwitchFieldRow
-          id="node-hide-cr"
-          label={isEn ? "Hide from C&R (Region) view" : "从地区 (C&R) 视图隐藏"}
-          description={
-            isEn
-              ? "Exclude this node from automatic Country & Region groupings."
-              : "开启后不参与按地区自动分组视图展示。"
-          }
-          checked={form.hideFromCR}
-          disabled={disabled}
-          onCheckedChange={(checked) => onPatch("hideFromCR", checked)}
-        />
-        <SwitchFieldRow
-          id="node-hide-all"
-          label={t("admin.servers.hideFromAll")}
-          description={
-            isEn
-              ? 'Show only inside its assigned groups, hidden from the "All" tab.'
-              : "仅在所属分组中可见，不在公开页「全部」列表中展示。"
-          }
-          checked={form.hideFromAll}
-          disabled={disabled}
-          onCheckedChange={(checked) => onPatch("hideFromAll", checked)}
-        />
-        <SwitchFieldRow
-          id="node-alert-enabled"
-          label={t("admin.servers.alertEnabled")}
-          description={
-            isEn
-              ? "When turned off, all alert rules are muted for this node."
-              : "关闭后本节点将不再触发任何告警通知。"
-          }
-          checked={form.alertEnabled}
-          disabled={disabled}
-          onCheckedChange={(checked) => onPatch("alertEnabled", checked)}
-        />
+      <div className="space-y-2">
+        <div className="text-xs font-medium text-muted-foreground">
+          {t("admin.servers.visibility")}
+        </div>
+        <div className="divide-y divide-border overflow-hidden rounded-[6px] bg-card shadow-[var(--geist-shadow-subtle-2)]">
+          <SwitchFieldRow
+            grouped
+            id="node-hide-cr"
+            label={isEn ? "Hide from Regions view" : "从地区视图隐藏"}
+            description={
+              isEn
+                ? "Exclude this node from automatic region groupings."
+                : "开启后不参与按地区自动分组视图展示。"
+            }
+            checked={form.hideFromCR}
+            disabled={disabled}
+            onCheckedChange={(checked) => onPatch("hideFromCR", checked)}
+          />
+          <SwitchFieldRow
+            grouped
+            id="node-hide-all"
+            label={t("admin.servers.hideFromAll")}
+            description={
+              isEn
+                ? 'Show only inside its assigned groups, hidden from the "All" tab.'
+                : "仅在所属分组中可见，不在公开页「全部」列表中展示。"
+            }
+            checked={form.hideFromAll}
+            disabled={disabled}
+            onCheckedChange={(checked) => onPatch("hideFromAll", checked)}
+          />
+          <SwitchFieldRow
+            grouped
+            id="node-alert-enabled"
+            label={t("admin.servers.alertEnabled")}
+            description={
+              isEn
+                ? "When turned off, all alert rules are muted for this node."
+                : "关闭后本节点将不再触发任何告警通知。"
+            }
+            checked={form.alertEnabled}
+            disabled={disabled}
+            onCheckedChange={(checked) => onPatch("alertEnabled", checked)}
+          />
+        </div>
       </div>
     </div>
   );

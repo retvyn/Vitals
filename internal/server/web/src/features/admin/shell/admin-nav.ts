@@ -61,7 +61,7 @@ function buildSectionChildren(page: AdminPage): AdminNavChildSpec[] {
 export const ADMIN_NAV_ITEMS: readonly AdminNavItemSpec[] = [
   {
     id: "dashboard",
-    shortEn: "Overview",
+    shortEn: "Dashboard",
     shortZh: "总览",
     labelKey: "admin.nav.dashboard",
     icon: LayoutDashboard,
@@ -149,11 +149,37 @@ export function nextHistoryState(index: number): Record<string, unknown> {
   return { ...base, cmNavIndex: index };
 }
 
+const PAGE_SCOPED_QUERY_KEYS = ["node", "status", "group", "proto", "level", "q"] as const;
+
+export function syncAdminQueryParams(updates: Record<string, string | null | undefined>): void {
+  if (typeof window === "undefined") return;
+  let nextURL: URL;
+  try {
+    nextURL = new URL(window.location.href);
+  } catch {
+    return;
+  }
+  for (const [key, raw] of Object.entries(updates)) {
+    const val = (raw ?? "").trim();
+    if (!val) {
+      nextURL.searchParams.delete(key);
+    } else {
+      nextURL.searchParams.set(key, val);
+    }
+  }
+  const nextLoc = `${nextURL.pathname}${nextURL.search}${nextURL.hash}`;
+  const currentLoc = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (nextLoc !== currentLoc) {
+    window.history.replaceState(window.history.state, "", nextLoc);
+  }
+}
+
 export function syncAdminURL(
   page: AdminPage,
   section: string | null,
   replace = false,
-  historyIndex?: number
+  historyIndex?: number,
+  clearPageParams = false
 ): void {
   if (typeof window === "undefined") return;
   let nextURL: URL;
@@ -161,6 +187,11 @@ export function syncAdminURL(
     nextURL = new URL(window.location.href);
   } catch {
     return;
+  }
+  if (clearPageParams) {
+    for (const key of PAGE_SCOPED_QUERY_KEYS) {
+      nextURL.searchParams.delete(key);
+    }
   }
   if (page === "dashboard") {
     nextURL.searchParams.delete(ADMIN_PAGE_QUERY_KEY);

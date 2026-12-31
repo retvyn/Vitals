@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, PageHeader, SaveBar } from "@/components/shared";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import type { ProbesPageProps } from "@/features/admin/page-contracts";
+import { syncAdminQueryParams } from "@/features/admin/shell/admin-nav";
 import { useDirtySync, useDraftSync } from "@/features/admin/use-draft-sync";
 import { AdminApiError } from "@/lib/api";
 import { getErrorMessage } from "@/lib/format";
@@ -31,6 +32,18 @@ import {
   serializeCatalog,
   type ProbeDraftRow,
 } from "./probe-utils";
+
+function readInitialProbesQuery(): { proto: ProbeProtocolFilter; q: string } {
+  if (typeof window === "undefined") return { proto: "all", q: "" };
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawProto = (params.get("proto") || "").trim().toLowerCase();
+    const proto: ProbeProtocolFilter = rawProto === "icmp" || rawProto === "tcp" ? rawProto : "all";
+    return { proto, q: params.get("q")?.trim() || "" };
+  } catch {
+    return { proto: "all", q: "" };
+  }
+}
 
 export function ProbesPage({
   testCatalog,
@@ -56,11 +69,19 @@ export function ProbesPage({
     []
   );
 
+  const [initialQuery] = useState(readInitialProbesQuery);
   const [drafts, setDrafts] = useState<ProbeDraftRow[]>(() =>
     incomingCatalog.map((item, idx) => ({ uid: `probe-init-${idx}`, item }))
   );
-  const [protocolFilter, setProtocolFilter] = useState<ProbeProtocolFilter>("all");
-  const [search, setSearch] = useState("");
+  const [protocolFilter, setProtocolFilter] = useState<ProbeProtocolFilter>(initialQuery.proto);
+  const [search, setSearch] = useState(initialQuery.q);
+
+  useEffect(() => {
+    syncAdminQueryParams({
+      proto: protocolFilter === "all" ? null : protocolFilter,
+      q: search.trim() || null,
+    });
+  }, [protocolFilter, search]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingUid, setEditingUid] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ProbeDraftRow | null>(null);
@@ -209,9 +230,20 @@ export function ProbesPage({
   return (
     <div className="mx-auto w-full max-w-[1280px] space-y-4">
       <PageHeader
-        className="pb-2"
+        className="pb-1"
         title={t("admin.probes.title")}
-        description={t("admin.probes.subtitle")}
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            disabled={isBusy}
+            onClick={() => openEditor()}
+            className="gap-1.5"
+          >
+            <Plus className="size-3.5" />
+            <span>{t("admin.probes.addProbe")}</span>
+          </Button>
+        }
       />
 
       {sourceConflict ? (
@@ -235,7 +267,7 @@ export function ProbesPage({
           <AlertTriangle className="size-4 text-foreground" />
           <AlertTitle>
             {isEn
-              ? `${probeStats.undelivered} probe target(s) are not assigned to any node`
+              ? `${probeStats.undelivered} ${probeStats.undelivered === 1 ? "probe is" : "probes are"} not assigned to any node`
               : `${probeStats.undelivered} 个探测目标未下发到任何节点`}
           </AlertTitle>
           <AlertDescription className="text-xs">
@@ -267,18 +299,6 @@ export function ProbesPage({
             onSearchChange={setSearch}
           />
         }
-        toolbarActions={
-          <Button
-            type="button"
-            size="sm"
-            disabled={isBusy}
-            onClick={() => openEditor()}
-            className="h-8 gap-1.5"
-          >
-            <Plus className="size-3.5" />
-            <span>{t("admin.probes.addProbe")}</span>
-          </Button>
-        }
         emptyTitle={drafts.length === 0 ? t("admin.probes.empty") : t("public.card.noMatch")}
         emptyDescription={
           drafts.length === 0
@@ -289,7 +309,13 @@ export function ProbesPage({
         }
         emptyAction={
           drafts.length === 0 ? (
-            <Button type="button" size="sm" onClick={() => openEditor()} className="gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => openEditor()}
+              className="gap-1.5"
+            >
               <Plus className="size-3.5" />
               <span>{t("admin.probes.addProbe")}</span>
             </Button>
@@ -343,8 +369,8 @@ export function ProbesPage({
             <AlertDialogDescription>
               {pendingDelete
                 ? isEn
-                  ? `Remove "${pendingDelete.item.name}" from the catalog draft. Click Save to apply changes.`
-                  : `将从草稿目录中移除「${pendingDelete.item.name}」，点击保存栏后正式生效。`
+                  ? `Remove "${pendingDelete.item.name}"? Click Save to apply changes.`
+                  : `将移除「${pendingDelete.item.name}」，点击保存后生效。`
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>

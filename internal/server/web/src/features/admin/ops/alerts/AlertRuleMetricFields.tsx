@@ -126,7 +126,7 @@ export function AlertRuleMetricFields({
               ) : (
                 METRIC_GROUPS.map((groupId) => (
                   <SelectGroup key={groupId}>
-                    <SelectLabel className="font-mono text-[10px] tracking-[0.071em] uppercase">
+                    <SelectLabel>
                       {locale === "en-US"
                         ? METRIC_GROUP_LABELS_EN[groupId]
                         : ALERT_METRIC_GROUP_LABELS[groupId]}
@@ -245,15 +245,12 @@ export function AlertRuleMetricFields({
                 disabled={disabled}
                 onValueChange={(val) => onPatch({ durationSec: Number(val) || 0 })}
               >
-                <SelectTrigger
-                  id="alert-rule-duration"
-                  className="w-full font-mono text-xs tabular-nums"
-                >
+                <SelectTrigger id="alert-rule-duration" className="w-full tabular-nums">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {ruleDurationChoices(locale).map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value} className="font-mono text-xs">
+                    <SelectItem key={opt.value} value={opt.value} className="tabular-nums">
                       {opt.label}
                     </SelectItem>
                   ))}
@@ -271,19 +268,12 @@ export function AlertRuleMetricFields({
                   onPatch({ ratio: Math.min(1, Math.max(0.1, Number(val) / 100)) })
                 }
               >
-                <SelectTrigger
-                  id="alert-rule-ratio"
-                  className="w-full font-mono text-xs tabular-nums"
-                >
+                <SelectTrigger id="alert-rule-ratio" className="w-full tabular-nums">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {RATIO_CHOICES.map((pct) => (
-                    <SelectItem
-                      key={pct}
-                      value={String(pct)}
-                      className="font-mono text-xs tabular-nums"
-                    >
+                    <SelectItem key={pct} value={String(pct)} className="tabular-nums">
                       {pct}%
                     </SelectItem>
                   ))}
@@ -327,7 +317,7 @@ export function AlertRuleMetricFields({
           <div className="flex flex-wrap gap-1.5">
             {activeLeadDays.map((day) => (
               <Badge key={day} variant="secondary" className="gap-1 pr-1 tabular-nums">
-                <span>{locale === "en-US" ? `${day}D` : `${day} 天`}</span>
+                <span>{locale === "en-US" ? `${day}d` : `${day} 天`}</span>
                 {form.leadDays.length > 0 ? (
                   <button
                     type="button"

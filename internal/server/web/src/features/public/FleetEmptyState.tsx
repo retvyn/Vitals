@@ -65,7 +65,7 @@ export function resolveFleetEmptyMeta(
   if (props.searchQuery.trim()) {
     return {
       kind: "search",
-      title: locale === "en-US" ? "No matching hosts" : "没有找到匹配的节点",
+      title: locale === "en-US" ? "No matching nodes" : "没有找到匹配的节点",
       description:
         locale === "en-US"
           ? `No nodes match "${props.searchQuery.trim()}".`
@@ -78,7 +78,7 @@ export function resolveFleetEmptyMeta(
       title: locale === "en-US" ? "No offline nodes" : "当前没有离线节点",
       description:
         locale === "en-US"
-          ? "All hosts in this scope are online."
+          ? "All nodes in this scope are online."
           : "当前分组下的所有节点均运行正常。",
     };
   }
@@ -88,16 +88,16 @@ export function resolveFleetEmptyMeta(
       title: locale === "en-US" ? "No nodes in this group" : "当前分组暂无节点",
       description:
         locale === "en-US"
-          ? "No hosts match the selected group or region."
+          ? "No nodes match the selected group or region."
           : "当前选中的分组或地区下暂无节点。",
     };
   }
   return {
     kind: "waiting",
-    title: locale === "en-US" ? "No hosts available" : "暂无节点数据",
+    title: locale === "en-US" ? "No nodes available" : "暂无节点数据",
     description:
       locale === "en-US"
-        ? "Adjust filters or wait for telemetry frames to arrive."
+        ? "Adjust filters or wait for node updates to arrive."
         : "请调整筛选条件或等待节点上报。",
   };
 }

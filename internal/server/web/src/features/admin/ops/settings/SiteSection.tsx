@@ -172,7 +172,6 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         <OpsFieldRow
           label={t("admin.settings.siteBg")}
           htmlFor="settings-site-background-image"
-          hint={bi(locale, "留空不启用背景图。", "Leave blank for no background image.")}
           error={fieldErrors.siteBackgroundImage}
           errorId="settings-site-background-image-error"
         >
@@ -196,8 +195,8 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
         title={bi(locale, "语言与地区分组", "Locale & Regions")}
         description={bi(
           locale,
-          "设置公开页默认语言及按 ISO-2 地区代码的分组索引。",
-          "Set default public language and automatic ISO-2 region grouping."
+          "设置公开页默认语言及按地区代码的分组索引。",
+          "Set default public language and automatic region grouping."
         )}
       >
         <OpsFieldRow
@@ -232,8 +231,8 @@ export function SiteSection({ draft, fieldErrors, disabled, onChange }: SiteSect
           htmlFor="settings-region-group"
           hint={bi(
             locale,
-            "按节点 ISO-2 地区代码生成二级分组。",
-            "Group nodes by ISO-2 region code in public navigation."
+            "按节点地区代码自动生成地区分组。",
+            "Group nodes by country code in public navigation."
           )}
         >
           <Switch

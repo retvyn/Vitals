@@ -115,7 +115,7 @@ export function FleetConstellationView({
                 type="button"
                 onClick={() => setFocusedRegion(null)}
                 className={cn(
-                  "rounded-full px-2 py-0.5 font-mono text-[10px] transition-colors",
+                  "rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums transition-colors",
                   !effectiveRegion
                     ? "bg-foreground text-background"
                     : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
@@ -188,12 +188,18 @@ export function FleetConstellationView({
                   </div>
 
                   {!isOnline ? (
-                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    <span className="shrink-0 rounded-[4px] bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] leading-none font-medium text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_25%,transparent)]">
                       {locale === "en-US" ? "Offline" : "离线"}
                     </span>
                   ) : (
                     <div className="flex shrink-0 items-center gap-2.5 font-mono text-[11px] tabular-nums">
-                      <span className="text-foreground">
+                      <span
+                        className={cn(
+                          typeof cpuPct === "number" && cpuPct >= 90
+                            ? "text-destructive"
+                            : "text-foreground"
+                        )}
+                      >
                         {typeof cpuPct === "number" && Number.isFinite(cpuPct)
                           ? `${Math.round(cpuPct)}%`
                           : "—"}

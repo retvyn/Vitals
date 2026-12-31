@@ -50,7 +50,7 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
       : "";
   const diskDetail =
     diskCountLabel && disk.detail !== "—"
-      ? `${disk.detail} · ${diskCountLabel}`
+      ? `${disk.detail} (${diskCountLabel})`
       : diskCountLabel || disk.detail;
   const quota = formatTrafficQuota(node);
   const expiry = formatNodeExpiryBadge(node, locale, nowSec);
@@ -71,7 +71,7 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
     },
     {
       label: `${t("public.drawer.arch")} / ${t("public.drawer.virtualization")}`,
-      value: `${node.stats.arch || "—"} · ${virt}`,
+      value: `${node.stats.arch || "—"} / ${virt}`,
       mono: true,
     },
     {
@@ -83,7 +83,7 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
       ? [
           {
             label: t("public.drawer.ip"),
-            value: [node.stats.public_ipv4, node.stats.public_ipv6].filter(Boolean).join(" · "),
+            value: [node.stats.public_ipv4, node.stats.public_ipv6].filter(Boolean).join(", "),
             mono: true,
           },
         ]
@@ -129,36 +129,34 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
         <div className="space-y-3.5">
           <BraunTickMeter
             size="md"
-            ticks={28}
+            ticks={41}
             value={isOnline ? node.stats.cpu?.usage_percent : null}
             label={t("public.card.cpu")}
-            detail={[
-              node.stats.cpu?.model,
-              `${t("public.card.load")} ${formatLoad(
+            detail={(() => {
+              const loadText = `${t("public.card.load")} ${formatLoad(
                 node.stats.cpu?.load1,
                 node.stats.cpu?.load5,
                 node.stats.cpu?.load15
-              )}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+              )}`;
+              return node.stats.cpu?.model ? `${node.stats.cpu.model} (${loadText})` : loadText;
+            })()}
           />
 
           <BraunTickMeter
             size="md"
-            ticks={28}
+            ticks={41}
             value={isOnline ? node.stats.memory?.used_percent : null}
             label={t("public.card.memory")}
             detail={`${formatBinaryBytes(node.stats.memory?.used)} / ${formatBinaryBytes(
               node.stats.memory?.total
-            )} · ${locale === "en-US" ? "Free" : "可用"} ${formatBinaryBytes(
+            )} (${locale === "en-US" ? "Free" : "可用"} ${formatBinaryBytes(
               node.stats.memory?.free
-            )}`}
+            )})`}
           />
 
           <BraunTickMeter
             size="md"
-            ticks={28}
+            ticks={41}
             value={isOnline ? disk.percent : null}
             label={t("public.card.disk")}
             detail={diskDetail}
@@ -235,12 +233,12 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
       {/* Quota & Expiry */}
       {expiry.state !== "none" || quota.percent !== null ? (
         <section className="geist-card-inverted space-y-3.5 p-4">
-          <div className="flex items-center justify-between border-b border-white/15 pb-2 dark:border-black/15">
-            <span className="text-[12px] font-medium text-white/85 dark:text-black/80">
+          <div className="flex items-center justify-between border-b border-white/12 pb-2">
+            <span className="text-[12px] font-medium text-white/90">
               {locale === "en-US" ? "Quota & Expiry" : "流量配额与到期"}
             </span>
             {expiry.shortLabel ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] dark:bg-black/15">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 font-mono text-[10px] text-white">
                 {expiry.renewing ? <RefreshCw className="size-2.5" /> : null}
                 <span>{expiry.shortLabel}</span>
               </span>
@@ -252,7 +250,7 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
               <BraunTickMeter
                 inverted
                 size="md"
-                ticks={28}
+                ticks={41}
                 warnAt={80}
                 criticalAt={95}
                 highLoadAt={92}
@@ -261,14 +259,14 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
                 valueText={`${quota.percent.toFixed(1)}%`}
                 detail={quota.label}
               />
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-white/65 dark:text-black/60">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-white/60">
                 <span>{formatTrafficModeLabel(node.traffic_limit_type, locale)}</span>
                 <span className="tabular-nums">
                   {locale === "en-US"
                     ? `Resets day ${node.traffic_reset_day || 1}`
                     : `每月 ${node.traffic_reset_day || 1} 日重置`}
                   {node.traffic_cycle_start
-                    ? ` · ${formatShortDate(node.traffic_cycle_start, locale)}`
+                    ? ` (${formatShortDate(node.traffic_cycle_start, locale)})`
                     : ""}
                 </span>
               </div>
@@ -279,17 +277,13 @@ export function NodeOverviewTab({ node, nowSec }: { node: NodeView; nowSec: numb
             <div
               className={cn(
                 "flex flex-wrap items-center justify-between gap-2 font-mono text-xs tabular-nums",
-                quota.percent !== null && "border-t border-white/15 pt-3 dark:border-black/15"
+                quota.percent !== null && "border-t border-white/12 pt-3"
               )}
             >
-              <span className="text-[11px] text-white/65 dark:text-black/60">
-                {t("public.card.expiry")}
-              </span>
+              <span className="text-[11px] text-white/60">{t("public.card.expiry")}</span>
               <div className="flex items-center gap-2">
                 <span>{formatNodeRenewal(node, locale)}</span>
-                <span className="text-[11px] text-white/65 dark:text-black/60">
-                  ({expiry.label})
-                </span>
+                <span className="text-[11px] text-white/60">({expiry.label})</span>
               </div>
             </div>
           ) : null}

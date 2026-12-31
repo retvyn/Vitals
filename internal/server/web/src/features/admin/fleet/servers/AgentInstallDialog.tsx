@@ -151,11 +151,11 @@ function AgentInstallDialogBody({
               <TabsContent key={tab.key} value={tab.key} className="mt-3">
                 <div className="rounded-[6px] bg-card p-4 shadow-[var(--geist-shadow-subtle-2)]">
                   {cmd ? (
-                    <pre className="m-0 max-h-72 overflow-auto font-mono text-[12px] leading-[1.6] break-all whitespace-pre-wrap text-foreground select-all">
+                    <pre className="m-0 max-h-72 overflow-auto font-mono text-[12px] leading-[1.6] [overflow-wrap:anywhere] whitespace-pre-wrap text-foreground select-all">
                       {cmd}
                     </pre>
                   ) : (
-                    <p className="font-mono text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {isEn
                         ? "Configure a reachable server endpoint in Agent Settings to generate the install command."
                         : "请先在接入配置中设置可达的服务端地址以生成安装命令。"}

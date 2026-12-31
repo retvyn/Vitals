@@ -55,14 +55,13 @@ export const enUS: I18nDictionary = {
   "theme.auto": "System",
   "theme.light": "Light",
   "theme.dark": "Dark",
-  "theme.paper": "PAPER",
-  "theme.carbon": "CARBON",
+  "theme.paper": "Light",
+  "theme.carbon": "Dark",
   "locale.label": "Language",
   "locale.zhCN": "简体中文",
   "locale.enUS": "English",
 
   // Shared Components
-  "shared.secret.configured": "Configured",
   "shared.secret.pendingClear": "Will clear on save",
   "shared.secret.placeholderSet": "Leave blank to keep existing secret",
   "shared.secret.placeholderUnset": "Enter secret value",
@@ -78,7 +77,7 @@ export const enUS: I18nDictionary = {
   "shared.scope.excludeNodes": "Exclude nodes",
   "shared.scope.searchPlaceholder": "Search nodes or groups…",
   "shared.scope.empty": "No options available",
-  "shared.scope.summaryInclude": "{nodes} nodes · {groups} groups",
+  "shared.scope.summaryInclude": "{nodes} nodes, {groups} groups",
 
   // Public Dashboard
   "public.filter.searchPlaceholder": "Search node, IP, region, group, GPU…",
@@ -100,7 +99,7 @@ export const enUS: I18nDictionary = {
   "public.drawer.virtualization": "Virtualization",
   "public.drawer.region": "Region",
   "public.drawer.ip": "Public IP",
-  "public.drawer.diskSmart": "Physical Disks (SMART)",
+  "public.drawer.diskSmart": "Physical Disks",
   "public.drawer.powerOnHours": "Power-On Hours",
   "public.drawer.gpuUtil": "Utilization",
   "public.drawer.gpuVram": "VRAM Usage",
@@ -116,7 +115,7 @@ export const enUS: I18nDictionary = {
   "admin.title": "Admin Console",
   "admin.openPublic": "Open Status Page",
   "admin.nav.dashboard": "Dashboard",
-  "admin.nav.servers": "Servers",
+  "admin.nav.servers": "Nodes",
   "admin.nav.groups": "Groups",
   "admin.nav.probes": "Probes",
   "admin.nav.settings": "Settings",
@@ -136,7 +135,7 @@ export const enUS: I18nDictionary = {
   "admin.login.password": "Password",
   "admin.login.submit": "Sign in",
   "admin.login.submitting": "Signing in…",
-  "admin.login.orOAuth": "Or continue with SSO",
+  "admin.login.orOAuth": "Or sign in with password",
   "admin.login.oauthContinue": "Continue with {provider}",
   "admin.login.errorInvalid": "Invalid username or password",
   "admin.login.errorExpired": "Your session expired. Please sign in again.",
@@ -145,22 +144,20 @@ export const enUS: I18nDictionary = {
 
   // Admin Dashboard
   "admin.dashboard.title": "Dashboard",
-  "admin.dashboard.subtitle": "Fleet health, live throughput, and controller runtime metrics",
   "admin.dashboard.kpi.alerts": "Active Alerts",
   "admin.dashboard.kpi.throughput": "Aggregate Throughput",
-  "admin.dashboard.systemRuntime": "Controller Runtime",
+  "admin.dashboard.systemRuntime": "Server Runtime",
   "admin.dashboard.quickActions": "Quick Actions",
   "admin.dashboard.topNodes": "Node Preview",
-  "admin.dashboard.alertsFiring": "{firing} firing · {nodes} nodes impacted",
+  "admin.dashboard.alertsFiring": "{firing} firing across {nodes} nodes",
 
   // Admin Servers
-  "admin.servers.title": "Servers",
-  "admin.servers.subtitle": "Manage registered agents, groups, quotas, probes, and remote updates",
+  "admin.servers.title": "Nodes",
   "admin.servers.installAgent": "Install Agent",
   "admin.servers.installTitle": "Deploy Agent",
-  "admin.servers.installDesc": "Choose a platform, then run the command on your target host.",
+  "admin.servers.installDesc": "Choose a platform, then run the command on your target node.",
   "admin.servers.loopbackWarn":
-    "Current agent endpoint points to loopback; remote hosts cannot connect.",
+    "Current agent endpoint points to a local address; remote nodes cannot connect.",
   "admin.servers.editNode": "Edit Node",
   "admin.servers.deleteNode": "Delete Node",
   "admin.servers.deleteConfirm":
@@ -169,7 +166,7 @@ export const enUS: I18nDictionary = {
   "admin.servers.triggerUpdate": "Remote Update",
   "admin.servers.alias": "Display Alias",
   "admin.servers.hostname": "Hostname",
-  "admin.servers.region": "Region Code (ISO-2)",
+  "admin.servers.region": "Region Code",
   "admin.servers.groups": "Groups & Tags",
   "admin.servers.visibility": "Public Visibility",
   "admin.servers.hideFromAll": 'Hide from "All" tab',
@@ -181,7 +178,6 @@ export const enUS: I18nDictionary = {
 
   // Admin Groups
   "admin.groups.title": "Groups",
-  "admin.groups.subtitle": "Organize fleet topology with drag-and-drop groups and nested tags",
   "admin.groups.addGroup": "Add Group",
   "admin.groups.addTag": "Add Tag",
   "admin.groups.nodeCount": "{count} nodes",
@@ -189,7 +185,6 @@ export const enUS: I18nDictionary = {
 
   // Admin Probes
   "admin.probes.title": "Probes",
-  "admin.probes.subtitle": "Manage global ICMP / TCP probe catalog and scope auto-assignment",
   "admin.probes.addProbe": "Add Probe",
   "admin.probes.name": "Probe Name",
   "admin.probes.type": "Protocol",
@@ -231,7 +226,7 @@ export const enUS: I18nDictionary = {
   "admin.settings.checkUpdate": "Check for Updates",
   "admin.settings.startUpdate": "Update Server Now",
   "admin.settings.backup": "Configuration Backup & Restore",
-  "admin.settings.exportDesc": "Exports a redacted JSON snapshot without raw secrets.",
+  "admin.settings.exportDesc": "Exports settings and node profiles without saved secrets.",
   "admin.settings.importDesc":
     "After importing, re-enter any required channel, OAuth, or AI secrets.",
 
@@ -263,8 +258,6 @@ export const enUS: I18nDictionary = {
   "admin.alerts.lastTestFail": "Last test failed: {error}",
 
   // Admin AI
-  "admin.ai.subtitle":
-    "Configure OpenAI and compatible endpoints for diagnostics and Telegram bots",
   "admin.ai.commandProvider": "Default Command Provider",
   "admin.ai.systemPrompt": "System Prompt",
   "admin.ai.openaiSection": "OpenAI",
@@ -280,10 +273,8 @@ export const enUS: I18nDictionary = {
 
   // Admin Logs
   "admin.logs.title": "Logs",
-  "admin.logs.subtitle":
-    "Inspect the controller in-memory ring buffer with level and keyword filters",
   "admin.logs.level": "Level",
-  "admin.logs.searchPlaceholder": "Filter by source or message…",
+  "admin.logs.searchPlaceholder": "Search logs…",
   "admin.logs.clear": "Clear",
   "admin.logs.empty": "No log entries match the current filters",
 };

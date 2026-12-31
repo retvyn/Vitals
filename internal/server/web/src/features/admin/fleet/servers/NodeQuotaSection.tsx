@@ -57,20 +57,20 @@ export function NodeQuotaSection({ node, form, disabled, onPatch }: NodeQuotaSec
               warnAt={80}
               criticalAt={90}
               value={usagePct}
-              label={isEn ? "CURRENT BILLING CYCLE" : "本周期流量用量"}
+              label={isEn ? "Current Billing Cycle" : "本周期流量用量"}
               valueText={`${formatBinaryBytes(usedBytes)} / ${formatBinaryBytes(limitBytes)} (${(usagePct ?? 0).toFixed(1)}%)`}
               detail={
                 cycleStartLabel
                   ? isEn
-                    ? `CYCLE START ${cycleStartLabel} · MODE ${formatTrafficModeLabel(node.traffic_limit_type, locale)}`
-                    : `周期起始 ${cycleStartLabel} · 统计方式 ${formatTrafficModeLabel(node.traffic_limit_type, locale)}`
+                    ? `Since ${cycleStartLabel} (${formatTrafficModeLabel(node.traffic_limit_type, locale)})`
+                    : `周期起始 ${cycleStartLabel}（${formatTrafficModeLabel(node.traffic_limit_type, locale)}）`
                   : undefined
               }
             />
           ) : (
             <div className="flex items-center justify-between gap-2">
-              <span className="geist-eyebrow text-muted-foreground">
-                {isEn ? "CURRENT CYCLE USED (UNLIMITED)" : "本周期已用流量（不限量）"}
+              <span className="text-xs font-medium text-muted-foreground">
+                {isEn ? "Current Cycle Used (Unlimited)" : "本周期已用流量（不限量）"}
               </span>
               <span className="font-mono text-sm text-foreground tabular-nums">
                 {formatBinaryBytes(usedBytes)}
@@ -81,8 +81,8 @@ export function NodeQuotaSection({ node, form, disabled, onPatch }: NodeQuotaSec
       ) : null}
 
       <div className="space-y-1.5">
-        <Label htmlFor="node-quota-limit" className="geist-eyebrow text-muted-foreground">
-          {isEn ? "MONTHLY TRAFFIC QUOTA" : "月流量配额上限"}
+        <Label htmlFor="node-quota-limit" className="text-[13px] font-medium text-foreground">
+          {isEn ? "Monthly Traffic Quota" : "月流量配额上限"}
         </Label>
         <div className="flex items-center gap-2">
           <Input
@@ -106,12 +106,12 @@ export function NodeQuotaSection({ node, form, disabled, onPatch }: NodeQuotaSec
               }
             }}
           >
-            <SelectTrigger aria-label={isEn ? "Quota unit" : "配额单位"} className="w-24 font-mono">
+            <SelectTrigger aria-label={isEn ? "Quota unit" : "配额单位"} className="w-24">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {TRAFFIC_QUOTA_UNITS.map((unit) => (
-                <SelectItem key={unit} value={unit} className="font-mono">
+                <SelectItem key={unit} value={unit}>
                   {unit}
                 </SelectItem>
               ))}
@@ -127,7 +127,7 @@ export function NodeQuotaSection({ node, form, disabled, onPatch }: NodeQuotaSec
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="node-quota-type" className="geist-eyebrow text-muted-foreground">
+          <Label htmlFor="node-quota-type" className="text-[13px] font-medium text-foreground">
             {t("admin.servers.trafficType")}
           </Label>
           <Select
@@ -150,7 +150,7 @@ export function NodeQuotaSection({ node, form, disabled, onPatch }: NodeQuotaSec
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="node-quota-reset-day" className="geist-eyebrow text-muted-foreground">
+          <Label htmlFor="node-quota-reset-day" className="text-[13px] font-medium text-foreground">
             {t("admin.servers.trafficResetDay")}
           </Label>
           <Select

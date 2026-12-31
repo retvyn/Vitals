@@ -86,8 +86,11 @@ export function NodeProbesTab({
   return (
     <div className="space-y-5">
       <div className="space-y-1.5">
-        <Label htmlFor="node-default-test-interval" className="geist-eyebrow text-muted-foreground">
-          {isEn ? "DEFAULT PROBE INTERVAL (SECONDS)" : "节点默认探测间隔（秒）"}
+        <Label
+          htmlFor="node-default-test-interval"
+          className="text-[13px] font-medium text-foreground"
+        >
+          {isEn ? "Default Probe Interval (seconds)" : "节点默认探测间隔（秒）"}
         </Label>
         <Input
           id="node-default-test-interval"
@@ -105,8 +108,8 @@ export function NodeProbesTab({
       {inheritedItems.length > 0 ? (
         <div className="geist-card space-y-2.5 p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="geist-eyebrow text-muted-foreground">
-              {isEn ? "INHERITED CATALOG SCOPES (READ-ONLY)" : "来自探测目录自动下发（只读）"}
+            <span className="text-xs font-medium text-muted-foreground">
+              {isEn ? "Assigned via Scope (read-only)" : "来自探测目录自动下发（只读）"}
             </span>
             <span className="font-mono text-[11px] text-foreground tabular-nums">
               {inheritedItems.length}
@@ -116,12 +119,12 @@ export function NodeProbesTab({
             {inheritedItems.map(({ id, item }) => (
               <span
                 key={id}
-                className="inline-flex h-6 items-center gap-1.5 rounded-[2px] bg-background px-2 font-mono text-[11px] text-foreground shadow-[var(--geist-shadow-subtle-2)]"
+                className="inline-flex h-6 items-center gap-1.5 rounded-[4px] bg-background px-2 text-xs text-foreground shadow-[var(--geist-shadow-subtle-2)]"
               >
                 <span>{item?.name || id}</span>
                 {item ? (
-                  <span className="text-[10px] tracking-[0.071em] text-muted-foreground uppercase">
-                    {item.type}
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {String(item.type || "icmp").toUpperCase()}
                   </span>
                 ) : null}
               </span>
@@ -134,8 +137,8 @@ export function NodeProbesTab({
 
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="geist-eyebrow text-muted-foreground">
-            {isEn ? "MANUAL PROBE SUBSCRIPTIONS & OVERRIDES" : "手动探测项分配与间隔覆盖"}
+          <span className="text-xs font-medium text-muted-foreground">
+            {isEn ? "Manual Probe Assignments" : "手动探测项分配与间隔覆盖"}
           </span>
           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
             {Object.keys(form.testSelections).length} / {catalog.length}
@@ -185,23 +188,16 @@ export function NodeProbesTab({
                       (disabled || scopedOnly) && "cursor-default"
                     )}
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <span className="truncate text-[13px] font-[450] text-foreground">
                         {item.name || item.host}
                       </span>
-                      <span
-                        className={cn(
-                          "inline-flex h-4 items-center rounded-[2px] px-1 font-mono text-[9px] tracking-[0.071em] uppercase",
-                          isTcp
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-background text-foreground shadow-[var(--geist-shadow-subtle-2)]"
-                        )}
-                      >
+                      <span className="font-mono text-[10px] text-muted-foreground">
                         {isTcp ? "TCP" : "ICMP"}
                       </span>
                       {scopedOnly ? (
-                        <span className="inline-flex h-4 items-center rounded-[2px] border border-dashed border-border px-1 font-mono text-[9px] tracking-[0.071em] text-muted-foreground uppercase">
-                          {isEn ? "SCOPED" : "范围下发"}
+                        <span className="inline-flex h-4 items-center rounded-[4px] border border-dashed border-border px-1.5 text-[10px] text-muted-foreground">
+                          {isEn ? "Auto" : "范围下发"}
                         </span>
                       ) : null}
                     </div>
@@ -218,7 +214,7 @@ export function NodeProbesTab({
                       disabled={(!manualActive && !inherited) || !id || disabled}
                       value={manualActive ? (form.testSelections[id] ?? "") : ""}
                       onChange={(e) => handleIntervalChange(id, e.target.value)}
-                      placeholder={defInterval > 0 ? `${defInterval}s` : isEn ? "Cont." : "持续"}
+                      placeholder={defInterval > 0 ? String(defInterval) : isEn ? "Cont." : "持续"}
                       aria-label={isEn ? `${item.name} interval` : `${item.name} 探测间隔`}
                       className="h-7 w-20 text-center font-mono text-xs tabular-nums"
                     />

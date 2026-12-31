@@ -166,11 +166,11 @@ export function SortableGroupTree({
       <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
         <div className="geist-card overflow-hidden">
           <div className="flex items-center justify-between gap-2 border-b border-border bg-background/80 px-4 py-2.5">
-            <span className="geist-eyebrow text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               {isEn ? "Hierarchy" : "分组层级"}
             </span>
-            <span className="geist-eyebrow hidden text-muted-foreground sm:inline">
-              {isEn ? "Nodes / Actions" : "节点 / 操作"}
+            <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
+              {isEn ? "Nodes & Actions" : "节点 / 操作"}
             </span>
           </div>
 

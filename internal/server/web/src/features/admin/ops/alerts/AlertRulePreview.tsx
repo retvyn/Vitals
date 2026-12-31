@@ -38,8 +38,12 @@ export function AlertRulePreview({ metric, results, containerRef }: AlertRulePre
               <span className="text-[12px] font-medium text-foreground">
                 {bi(locale, "模拟评估结果", "Dry-Run Preview")}
               </span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {bi(locale, `${results.length} 台节点`, `${results.length} nodes`)}
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                {bi(
+                  locale,
+                  `${results.length} 台节点`,
+                  `${results.length} ${results.length === 1 ? "node" : "nodes"}`
+                )}
               </span>
             </div>
             <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
@@ -77,7 +81,7 @@ export function AlertRulePreview({ metric, results, containerRef }: AlertRulePre
               <TableBody>
                 {results.map((item) => (
                   <TableRow key={item.node_id} className="border-b border-border last:border-b-0">
-                    <TableCell className="py-2 font-mono text-xs text-foreground">
+                    <TableCell className="py-2 text-xs text-foreground">
                       {item.name || item.node_id}
                     </TableCell>
                     <TableCell className="py-2 font-mono text-xs text-muted-foreground tabular-nums">
@@ -85,8 +89,11 @@ export function AlertRulePreview({ metric, results, containerRef }: AlertRulePre
                     </TableCell>
                     <TableCell className="py-2 text-right">
                       {item.state === "fail" ? (
-                        <span className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-primary px-2 font-mono text-[11px] leading-none text-primary-foreground">
-                          <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
+                        <span className="inline-flex h-5 items-center gap-1.5 rounded-[4px] bg-destructive/10 px-2 text-[11px] leading-none font-medium text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_28%,transparent)]">
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 rounded-full bg-destructive"
+                          />
                           <span>{bi(locale, "告警", "Fail")}</span>
                         </span>
                       ) : item.state === "pass" ? (

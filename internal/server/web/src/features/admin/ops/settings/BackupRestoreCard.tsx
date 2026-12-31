@@ -38,8 +38,8 @@ function summarizeImportPayload(
       ? Object.keys(payload.profiles as Record<string, unknown>).length
       : 0;
   return locale === "en-US"
-    ? `${profiles} node profiles · ${rules} alert rules · ${channels} channels`
-    : `${profiles} 个节点配置 · ${rules} 条告警规则 · ${channels} 个通知渠道`;
+    ? `${profiles} ${profiles === 1 ? "node profile" : "node profiles"}, ${rules} ${rules === 1 ? "alert rule" : "alert rules"}, ${channels} ${channels === 1 ? "channel" : "channels"}`
+    : `${profiles} 个节点配置、${rules} 条告警规则、${channels} 个通知渠道`;
 }
 
 export interface BackupRestoreCardProps {
@@ -117,34 +117,31 @@ export function BackupRestoreCard({
       )}
     >
       <div className="space-y-3 pt-1">
-        <ul className="space-y-1 font-mono text-[11px] leading-[1.6] text-foreground">
+        <ul className="list-disc space-y-1 pl-4 text-xs leading-[1.6] text-foreground">
           {importRecovery.missingChannelCount > 0 ? (
             <li>
-              ·{" "}
               {bi(
                 locale,
                 `${importRecovery.missingChannelCount} 个通知渠道缺少必填密钥（已自动停用）。`,
-                `${importRecovery.missingChannelCount} notification channel(s) missing required secrets (auto-disabled).`
+                `${importRecovery.missingChannelCount} notification ${importRecovery.missingChannelCount === 1 ? "channel is" : "channels are"} missing required secrets (disabled).`
               )}
             </li>
           ) : null}
           {importRecovery.disabledOAuthProviders.length > 0 ? (
             <li>
-              ·{" "}
               {bi(
                 locale,
-                `OAuth / OIDC 缺少 Client Secret（已自动停用）：${importRecovery.disabledOAuthProviders.join(" / ")}`,
-                `OAuth/OIDC missing Client Secret (auto-disabled): ${importRecovery.disabledOAuthProviders.join(" / ")}`
+                `OAuth / OIDC 缺少 Client Secret（已自动停用）：${importRecovery.disabledOAuthProviders.join("、")}`,
+                `OAuth/OIDC missing Client Secret (disabled): ${importRecovery.disabledOAuthProviders.join(", ")}`
               )}
             </li>
           ) : null}
           {importRecovery.missingAIProviderCount > 0 ? (
             <li>
-              ·{" "}
               {bi(
                 locale,
                 `${importRecovery.missingAIProviderCount} 个 AI 服务商缺少 API Key。`,
-                `${importRecovery.missingAIProviderCount} AI provider(s) missing API Key.`
+                `${importRecovery.missingAIProviderCount} AI ${importRecovery.missingAIProviderCount === 1 ? "provider is" : "providers are"} missing an API key.`
               )}
             </li>
           ) : null}
@@ -192,8 +189,8 @@ export function BackupRestoreCard({
         title={t("admin.settings.backup")}
         description={bi(
           locale,
-          "导出不含敏感密钥的配置快照，或从历史备份恢复。",
-          "Export redacted JSON snapshots or restore from a previous backup."
+          "备份当前设置或从历史备份文件恢复。",
+          "Back up your configuration or restore from a saved file."
         )}
         afterCard={recoveryChecklist}
       >
@@ -279,9 +276,9 @@ export function BackupRestoreCard({
           </AlertDialogHeader>
           {pendingImport ? (
             <div className="overflow-hidden rounded-[6px] bg-background shadow-[var(--geist-shadow-subtle-2)]">
-              <div className="flex items-center justify-between border-b border-border px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
-                <span>{bi(locale, "脱敏 JSON 预览", "Redacted JSON preview")}</span>
-                <span>{pendingImport.fileName}</span>
+              <div className="flex items-center justify-between border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
+                <span>{bi(locale, "配置预览", "Configuration preview")}</span>
+                <span className="font-mono text-[11px]">{pendingImport.fileName}</span>
               </div>
               <pre className="max-h-56 overflow-auto p-3 font-mono text-[11px] leading-[1.6] text-foreground">
                 {pendingImport.previewText}

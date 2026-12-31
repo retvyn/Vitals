@@ -37,35 +37,6 @@ export function TriangleMark({ size = 18, className, label }: TriangleMarkProps)
   );
 }
 
-interface CrosshairMarkProps {
-  size?: number;
-  className?: string;
-}
-
-/**
- * Crisp 9px architectural '+' blueprint registration tick.
- */
-export function CrosshairMark({ size = 9, className }: CrosshairMarkProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 9 9"
-      fill="none"
-      aria-hidden="true"
-      focusable="false"
-      shapeRendering="crispEdges"
-      className={cn(
-        "pointer-events-none inline-block shrink-0 text-[#c9c9c9] dark:text-[#333333]",
-        className
-      )}
-    >
-      <line x1="4.5" y1="0" x2="4.5" y2="9" stroke="currentColor" strokeWidth="1" />
-      <line x1="0" y1="4.5" x2="9" y2="4.5" stroke="currentColor" strokeWidth="1" />
-    </svg>
-  );
-}
-
 type CliLineKind = "cmd" | "ok" | "meta";
 
 export interface CliLine {
@@ -94,9 +65,9 @@ export function CliOutputPanel({ lines, title, caption, className }: CliOutputPa
     >
       {title || caption ? (
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
-          <span className="geist-eyebrow text-foreground">{title}</span>
+          <span className="text-xs font-medium text-foreground">{title}</span>
           {caption ? (
-            <span className="font-mono text-[11px] tracking-[0.04em] text-muted-foreground">
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
               {caption}
             </span>
           ) : null}
@@ -123,7 +94,7 @@ export function CliOutputPanel({ lines, title, caption, className }: CliOutputPa
             )}
             <span
               className={cn(
-                "min-w-0 break-all",
+                "min-w-0 [overflow-wrap:anywhere]",
                 line.kind === "meta" ? "text-muted-foreground" : "text-foreground"
               )}
             >

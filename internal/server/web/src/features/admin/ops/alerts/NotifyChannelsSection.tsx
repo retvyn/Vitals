@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Loader2, Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { DataTable } from "@/components/shared";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -35,16 +34,18 @@ export interface NotifyChannelsSectionProps {
 
 function AddChannelMenu({
   disabled,
+  variant = "default",
   onSelect,
 }: {
   disabled: boolean;
+  variant?: "default" | "outline";
   onSelect: (type: NotifyChannelType) => void;
 }) {
   const { locale } = useI18n();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="sm" disabled={disabled}>
+        <Button type="button" variant={variant} size="sm" disabled={disabled}>
           <Plus className="size-3.5" />
           <span>{bi(locale, "新增渠道", "Add Channel")}</span>
         </Button>
@@ -82,13 +83,15 @@ export function NotifyChannelsSection({
         cell: ({ row }) => {
           const ch = row.original;
           return (
-            <Switch
-              size="sm"
-              checked={ch.enabled}
-              disabled={disabled}
-              aria-label={bi(locale, "启用渠道", "Toggle channel")}
-              onCheckedChange={(checked) => onToggleChannel(ch.id, Boolean(checked))}
-            />
+            <div onClick={(e) => e.stopPropagation()}>
+              <Switch
+                size="sm"
+                checked={ch.enabled}
+                disabled={disabled}
+                aria-label={bi(locale, "启用渠道", "Toggle channel")}
+                onCheckedChange={(checked) => onToggleChannel(ch.id, Boolean(checked))}
+              />
+            </div>
           );
         },
       },
@@ -99,25 +102,19 @@ export function NotifyChannelsSection({
           const ch = row.original;
           const summary = channelSummary(ch, locale);
           return (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => onEditChannel(ch)}
-              className="flex min-w-0 items-center gap-3 text-left"
-            >
+            <div className="flex min-w-0 items-center gap-3 text-left">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-[6px] bg-background shadow-[var(--geist-shadow-subtle-2)]">
                 <MonochromeChannelIcon type={ch.type} className="size-4" />
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-sm font-[450] text-foreground hover:underline">
+                <span className="block truncate text-sm font-[450] text-foreground">
                   {channelDisplayName(ch, locale)}
                 </span>
-                <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                  {channelTypeLabel(ch.type, locale)}
-                  {summary ? ` · ${summary}` : ""}
-                </span>
+                {summary ? (
+                  <span className="block truncate text-xs text-muted-foreground">{summary}</span>
+                ) : null}
               </span>
-            </button>
+            </div>
           );
         },
       },
@@ -125,7 +122,9 @@ export function NotifyChannelsSection({
         accessorKey: "type",
         header: t("admin.alerts.channelType"),
         cell: ({ row }) => (
-          <Badge variant="outline">{channelTypeLabel(row.original.type, locale)}</Badge>
+          <span className="text-xs text-muted-foreground">
+            {channelTypeLabel(row.original.type, locale)}
+          </span>
         ),
       },
       {
@@ -136,18 +135,22 @@ export function NotifyChannelsSection({
           const ch = row.original;
           const missing = channelMissingFields(ch);
           if (missing.length > 0) {
+            const isEn = locale === "en-US";
             return (
-              <Badge variant="outline" title={missing.map((f) => f.label).join(", ")}>
+              <span
+                title={missing.map((f) => (isEn ? f.labelEn || f.label : f.label)).join(", ")}
+                className="inline-flex h-5 items-center gap-1.5 rounded-[4px] bg-destructive/10 px-2 text-[11px] leading-none font-medium text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_28%,transparent)]"
+              >
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
                 <span>{bi(locale, "缺少密钥", "Missing secrets")}</span>
-              </Badge>
+              </span>
             );
           }
           if (!ch.lastTest) {
             return (
-              <Badge variant="outline" className="text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {bi(locale, "未测试", "Untested")}
-              </Badge>
+              </span>
             );
           }
           if (ch.lastTest.ok) {
@@ -156,17 +159,17 @@ export function NotifyChannelsSection({
                 ? `${ch.lastTest.latency_ms}ms`
                 : bi(locale, "正常", "OK");
             return (
-              <Badge variant="terminal" className="tabular-nums">
+              <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--ink-terminal)] tabular-nums">
                 ✓ {latency}
-              </Badge>
+              </span>
             );
           }
           return (
             <span
               title={ch.lastTest.error || undefined}
-              className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-primary px-2 font-mono text-[11px] leading-none text-primary-foreground"
+              className="inline-flex h-5 items-center gap-1.5 rounded-[4px] bg-destructive/10 px-2 text-[11px] leading-none font-medium text-destructive shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_28%,transparent)]"
             >
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
               <span>{bi(locale, "失败", "Failed")}</span>
             </span>
           );
@@ -180,7 +183,10 @@ export function NotifyChannelsSection({
           const ch = row.original;
           const isTesting = testingChannelId === ch.id;
           return (
-            <div className="flex items-center justify-end gap-1">
+            <div
+              className="flex items-center justify-end gap-1"
+              onClick={(e) => e.stopPropagation()}
+            >
               <Button
                 type="button"
                 variant="ghost"
@@ -241,6 +247,7 @@ export function NotifyChannelsSection({
         data={channels}
         getRowId={(ch) => ch.id}
         enablePagination={false}
+        onRowClick={disabled ? undefined : onEditChannel}
         searchPlaceholder={bi(locale, "搜索渠道名称或类型…", "Search channel name or type…")}
         toolbarActions={<AddChannelMenu disabled={disabled} onSelect={onAddChannel} />}
         emptyTitle={bi(locale, "尚未配置通知渠道", "No notification channels yet")}
@@ -249,7 +256,9 @@ export function NotifyChannelsSection({
           "支持 Telegram、飞书、Bark、Slack、钉钉、企业微信与 SMTP 邮件 7 种投递渠道。",
           "Add Telegram, Feishu, Bark, Slack, DingTalk, WeCom, or Email (SMTP) channels."
         )}
-        emptyAction={<AddChannelMenu disabled={disabled} onSelect={onAddChannel} />}
+        emptyAction={
+          <AddChannelMenu disabled={disabled} variant="outline" onSelect={onAddChannel} />
+        }
       />
     </section>
   );

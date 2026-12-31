@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { DataTable } from "@/components/shared";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -138,13 +137,15 @@ export function AlertPolicySection({
         header: t("common.enabled"),
         enableSorting: false,
         cell: ({ row }) => (
-          <Switch
-            size="sm"
-            checked={row.original.enabled}
-            disabled={disabled}
-            aria-label={bi(locale, "启用规则", "Toggle rule")}
-            onCheckedChange={(checked) => onToggleRule(row.original.id, Boolean(checked))}
-          />
+          <div onClick={(e) => e.stopPropagation()}>
+            <Switch
+              size="sm"
+              checked={row.original.enabled}
+              disabled={disabled}
+              aria-label={bi(locale, "启用规则", "Toggle rule")}
+              onCheckedChange={(checked) => onToggleRule(row.original.id, Boolean(checked))}
+            />
+          </div>
         ),
       },
       {
@@ -153,21 +154,9 @@ export function AlertPolicySection({
         cell: ({ row }) => {
           const rule = row.original;
           return (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => onEditRule(rule)}
-                className="text-left text-sm font-[450] text-foreground transition-colors hover:underline focus-visible:underline focus-visible:outline-none"
-              >
-                {ruleDisplayName(rule, locale)}
-              </button>
-              {rule.metric === OFFLINE_ALERT_RULE_ID ? (
-                <Badge variant="outline" className="text-[10px]">
-                  {bi(locale, "内置", "Built-in")}
-                </Badge>
-              ) : null}
-            </div>
+            <span className="text-left text-sm font-[450] text-foreground">
+              {ruleDisplayName(rule, locale)}
+            </span>
           );
         },
       },
@@ -210,25 +199,21 @@ export function AlertPolicySection({
         cell: ({ row }) => {
           const rule = row.original;
           if (!rule.enabled) {
-            return (
-              <Badge variant="outline" className="text-muted-foreground">
-                {t("common.disabled")}
-              </Badge>
-            );
+            return <span className="text-xs text-muted-foreground">{t("common.disabled")}</span>;
           }
           const firing = ruleStatus?.[rule.id]?.firing || 0;
           if (firing > 0) {
             return (
-              <span className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-primary px-2 font-mono text-[11px] leading-none text-primary-foreground tabular-nums">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-[#ff1744]" />
+              <span className="inline-flex h-5 items-center gap-1.5 rounded-[4px] bg-destructive/10 px-2 text-[11px] leading-none font-medium text-destructive tabular-nums shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--destructive)_28%,transparent)]">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
                 <span>{t("admin.alerts.firingCount", { count: firing })}</span>
               </span>
             );
           }
           return (
-            <span className="inline-flex h-5 items-center gap-1.5 rounded-[6px] bg-card px-2 font-mono text-[11px] leading-none text-foreground shadow-[var(--geist-shadow-subtle-2)]">
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--ink-terminal)]" />
-              <span>{bi(locale, "正常", "Nominal")}</span>
+              <span>{bi(locale, "正常", "Active")}</span>
             </span>
           );
         },
@@ -240,7 +225,10 @@ export function AlertPolicySection({
         cell: ({ row }) => {
           const rule = row.original;
           return (
-            <div className="flex items-center justify-end gap-1">
+            <div
+              className="flex items-center justify-end gap-1"
+              onClick={(e) => e.stopPropagation()}
+            >
               <Button
                 type="button"
                 variant="ghost"
@@ -263,7 +251,9 @@ export function AlertPolicySection({
                 >
                   <Trash2 className="size-3.5" />
                 </Button>
-              ) : null}
+              ) : (
+                <span aria-hidden="true" className="inline-block size-7 shrink-0" />
+              )}
             </div>
           );
         },
@@ -285,21 +275,16 @@ export function AlertPolicySection({
   return (
     <EditorialBandStack>
       <EditorialSectionGrid
-        title={bi(locale, "全局离线判定", "Offline Threshold")}
+        title={bi(locale, "离线判定", "Offline Threshold")}
         description={bi(
           locale,
-          "控制内置「节点离线」规则的超时时长。",
-          "Timeout window for the built-in Node Offline rule across monitored nodes."
+          "节点超过设定时长未上报状态时标记离线并触发告警。",
+          "Duration without check-ins before marking a node offline."
         )}
       >
         <OpsFieldRow
-          label={bi(locale, "离线判定时间", "Offline Timeout")}
+          label={bi(locale, "离线超时", "Offline Timeout")}
           htmlFor="alerts-offline-minutes"
-          hint={bi(
-            locale,
-            "超过该时长未收到心跳即标记离线并触发告警。",
-            "Marks a node offline after missing heartbeats for this duration."
-          )}
           error={offlineMinutesError}
           errorId="alerts-offline-minutes-error"
         >
@@ -315,28 +300,20 @@ export function AlertPolicySection({
               className="w-28 font-mono text-xs tabular-nums"
               onChange={(e) => onOfflineMinutesChange(e.target.value)}
             />
-            <span className="font-mono text-xs text-muted-foreground">
-              {bi(locale, "分钟", "min")}
-            </span>
+            <span className="text-xs text-muted-foreground">{bi(locale, "分钟", "min")}</span>
           </div>
         </OpsFieldRow>
       </EditorialSectionGrid>
 
       <section className="space-y-4">
-        <EditorialSectionHeading
-          title={bi(locale, "告警规则", "Alert Rules")}
-          description={bi(
-            locale,
-            "覆盖资源、网络、探测、到期与流量配额共 17 项指标，支持实时模拟评估。",
-            "Resource, network, probe, expiry, and traffic quota rules with live dry-run preview."
-          )}
-        />
+        <EditorialSectionHeading title={bi(locale, "告警规则", "Alert Rules")} />
 
         <DataTable
           columns={columns}
           data={rules}
           getRowId={(r) => r.id}
           enablePagination={false}
+          onRowClick={disabled ? undefined : onEditRule}
           searchPlaceholder={bi(
             locale,
             "搜索规则名称、指标或条件…",
@@ -355,7 +332,13 @@ export function AlertPolicySection({
             "Create threshold or lifecycle rules for CPU, memory, bandwidth, probe latency, expiry, or traffic quota."
           )}
           emptyAction={
-            <Button type="button" size="sm" disabled={disabled} onClick={onAddRule}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled}
+              onClick={onAddRule}
+            >
               <Plus className="size-3.5" />
               <span>{bi(locale, "新增规则", "Add Rule")}</span>
             </Button>

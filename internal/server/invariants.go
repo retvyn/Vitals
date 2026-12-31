@@ -488,6 +488,9 @@ func (st *Store) SanitizeLoadedState() {
 				}
 			}
 		} else {
+			if p.AgentUpdate.RequestedAt <= 0 {
+				p.AgentUpdate.RequestedAt = time.Now().Unix()
+			}
 			updState := AgentUpdateState(strings.ToLower(strings.TrimSpace(string(p.AgentUpdateState))))
 			if updState != agentUpdateStatePending && updState != agentUpdateStateUpdating && updState != agentUpdateStateRestarting {
 				updState = agentUpdateStatePending

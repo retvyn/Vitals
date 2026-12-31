@@ -1284,7 +1284,7 @@ func runAgentUpdateModelTrace(t *testing.T, baseSettings Settings, ops []updMode
 			}
 			expired := expireStaleAgentUpdateLocked(p, base)
 			st.mu.Unlock()
-			wantExpired := ref.active && op.staleAgeSec >= int64(agentUpdateDispatchTimeout/time.Second) && op.reportAgeSec >= 600
+			wantExpired := ref.active && op.staleAgeSec >= int64(agentUpdateDispatchTimeout/time.Second) && (op.staleAgeSec >= agentUpdateHardTimeoutSec || op.reportAgeSec >= agentUpdateReportGraceSec)
 			if expired != wantExpired {
 				return fmt.Errorf("step %d expireStaleAgentUpdateLocked=%v want=%v (age=%d repAge=%d)", step, expired, wantExpired, op.staleAgeSec, op.reportAgeSec)
 			}
@@ -1329,7 +1329,7 @@ func TestModelAgentUpdateLeaseStateMachine(t *testing.T) {
 		agentUpdateStateFailed,
 		"invalid_state",
 	}
-	staleAges := []int64{300, 3599, 3600, 7200}
+	staleAges := []int64{300, 3599, 3600, 4199, 4200, 7200}
 	reportAges := []int64{60, 599, 600, 1200}
 
 	for seed := uint64(1); seed <= 60; seed++ {

@@ -20,6 +20,7 @@ import {
   filterAndSortNodes,
   isAgentUpdateInProgress,
   isNodeUpdateAvailable,
+  localizeAgentUpdateMessage,
 } from "./node-form-utils";
 
 export type ServersPageComponentProps = ServersPageProps & {
@@ -173,10 +174,8 @@ export function ServersPage({
         const info = await onCheckAgentUpdate(id);
         setUpdateInfoMap((curr) => ({ ...curr, [id]: info }));
         if (info.supported === false) {
-          toast.warning(
-            info.message ||
-              (isEn ? `${name}: remote updates unsupported` : `${name} 暂不支持远程更新`)
-          );
+          const reason = localizeAgentUpdateMessage(info.message, isEn, true);
+          toast.warning(isEn ? `${name}: ${reason}` : `${name}：${reason}`);
           return;
         }
         const availableMsg = isEn

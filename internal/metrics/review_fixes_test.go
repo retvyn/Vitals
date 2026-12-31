@@ -1,10 +1,14 @@
 package metrics
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
+
+	"github.com/shirou/gopsutil/v4/host"
 )
 
 func TestDetectLinuxContainerDoesNotMisclassifyAzureKernelCompilerAsWSL(t *testing.T) {
@@ -54,5 +58,86 @@ func TestReadHostOSReleaseFollowsMultiHopSymlinkAndSingleQuotes(t *testing.T) {
 	}
 	if got := readHostOSRelease(root); got != "Debian GNU/Linux 12 (bookworm)" {
 		t.Fatalf("readHostOSRelease = %q, want %q", got, "Debian GNU/Linux 12 (bookworm)")
+	}
+}
+
+func TestRefreshStaticInfoOSFallbackAndProcessArch(t *testing.T) {
+	origHostInfo := hostInfoFn
+	origPlatformInfo := platformInfoFn
+	defer func() {
+		hostInfoFn = origHostInfo
+		platformInfoFn = origPlatformInfo
+	}()
+
+	for _, tc := range []struct {
+		goos, want string
+	}{
+		{"windows", "Windows"},
+		{"darwin", "macOS"},
+		{"linux", "Linux"},
+		{"freebsd", "FreeBSD"},
+		{"openbsd", "openbsd"},
+	} {
+		if got := fallbackOSLabel(tc.goos); got != tc.want {
+			t.Fatalf("fallbackOSLabel(%q) = %q, want %q", tc.goos, got, tc.want)
+		}
+	}
+
+	// 1. When host.Info() fails (e.g. malformed/missing MachineGuid on Windows),
+	// refreshStaticInfoAt should first fall back to host.PlatformInformation() to preserve
+	// the real OS product label instead of degrading straight to generic "Windows".
+	hostInfoFn = func() (*host.InfoStat, error) {
+		return nil, errors.New("HostID incorrect: \"{braced-uuid}\"")
+	}
+	platformInfoFn = func() (string, string, string, error) {
+		return "Microsoft Windows Server 2022 Standard", "Server", "21H2", nil
+	}
+	c := NewCollector("n-fallback", "n-fallback", t.TempDir(), nil)
+	if !c.refreshStaticInfoAt(time.Now(), nil) {
+		t.Fatalf("expected initial refreshStaticInfoAt to return true")
+	}
+	if runtime.GOOS != "linux" && c.staticInfo.OS != "Microsoft Windows Server 2022 Standard 21H2" {
+		t.Fatalf("OS = %q, want platformInfo fallback %q", c.staticInfo.OS, "Microsoft Windows Server 2022 Standard 21H2")
+	}
+	if c.staticInfo.Arch != runtime.GOARCH {
+		t.Fatalf("Arch = %q, want process runtime.GOARCH=%q", c.staticInfo.Arch, runtime.GOARCH)
+	}
+
+	// 2. When BOTH host.Info() and host.PlatformInformation() fail, fall back to runtime.GOOS label.
+	platformInfoFn = func() (string, string, string, error) {
+		return "", "", "", errors.New("registry unavailable")
+	}
+	c.ForceStaticRefresh()
+	if !c.refreshStaticInfoAt(time.Now(), nil) {
+		t.Fatalf("expected forced refreshStaticInfoAt to return true")
+	}
+	if c.staticInfo.OS == "" {
+		t.Fatalf("expected non-empty OS fallback when both host.Info and PlatformInformation fail")
+	}
+	if runtime.GOOS != "linux" && c.staticInfo.OS != fallbackOSLabel(runtime.GOOS) {
+		t.Fatalf("OS = %q, want %q", c.staticInfo.OS, fallbackOSLabel(runtime.GOOS))
+	}
+	if c.staticInfo.Arch != runtime.GOARCH {
+		t.Fatalf("Arch = %q, want process runtime.GOARCH=%q", c.staticInfo.Arch, runtime.GOARCH)
+	}
+
+	// 3. Even when host.Info() reports a different KernelArch (e.g. ARM64 host running x64 emulation),
+	// Arch MUST remain process runtime.GOARCH so self-update asset matching never breaks.
+	altKernelArch := "aarch64"
+	if runtime.GOARCH == "arm64" {
+		altKernelArch = "x86_64"
+	}
+	hostInfoFn = func() (*host.InfoStat, error) {
+		return &host.InfoStat{Platform: "", KernelArch: altKernelArch}, nil
+	}
+	c.ForceStaticRefresh()
+	if !c.refreshStaticInfoAt(time.Now(), nil) {
+		t.Fatalf("expected forced refreshStaticInfoAt to return true")
+	}
+	if c.staticInfo.OS == "" {
+		t.Fatalf("expected non-empty OS fallback when host.Info().Platform is empty")
+	}
+	if c.staticInfo.Arch != runtime.GOARCH {
+		t.Fatalf("Arch = %q, want runtime.GOARCH=%q (must not use KernelArch=%q)", c.staticInfo.Arch, runtime.GOARCH, altKernelArch)
 	}
 }

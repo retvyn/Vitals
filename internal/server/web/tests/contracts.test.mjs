@@ -827,6 +827,27 @@ test("public NodeCompactTable disables pagination and shows all nodes directly",
   );
   assert.match(tableSrc, /enablePagination=\{false\}/);
   assert.doesNotMatch(tableSrc, /\bpageSize=\{25\}/);
+  assert.doesNotMatch(tableSrc, /\bChevronRight\b/);
+  assert.doesNotMatch(tableSrc, /id:\s*"open"/);
+  const updateTabSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/fleet/servers/NodeUpdateDangerTab.tsx"),
+    "utf8",
+  );
+  assert.match(updateTabSrc, /case "windows":/);
+  const nodeMetaSrc = fs.readFileSync(
+    path.join(webRoot, "src/features/admin/fleet/servers/node-meta-utils.ts"),
+    "utf8",
+  );
+  assert.match(nodeMetaSrc, /export function localizeAgentUpdateMessage/);
+  assert.match(nodeMetaSrc, /未找到当前节点平台/);
+  assert.match(nodeMetaSrc, /更新任务超过 1 小时未完成，已自动收口/);
+  for (const rel of [
+    "src/features/admin/fleet/servers/NodeEditorSheet.tsx",
+    "src/features/admin/fleet/servers/index.tsx",
+  ]) {
+    const src = fs.readFileSync(path.join(webRoot, rel), "utf8");
+    assert.match(src, /localizeAgentUpdateMessage\(info\.message/);
+  }
   assert.deepEqual(resolveDataTablePaginationOptions(false), {
     manualPagination: true,
     autoResetPageIndex: false,

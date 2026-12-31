@@ -286,6 +286,7 @@ func Run(ctx context.Context, cfg Config) error {
 	syncCfg := func() { runRecovered("配置同步", func() { runner.syncRemoteConfig(runCtx) }) }
 	collect := func() { runRecovered("采集上报", func() { runner.collectAndReport(runCtx) }) }
 	runRecovered("清理容器更新备份", cleanupDockerBackup)
+	runRecovered("清理历史更新残留", updater.CleanupStaleWindowsArtifacts)
 	runRecovered("节点注册", func() { runner.bootstrapToken(runCtx) })
 	syncCfg()
 	collect()

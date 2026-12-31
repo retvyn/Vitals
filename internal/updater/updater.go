@@ -26,16 +26,17 @@ import (
 )
 
 const (
-	DefaultRepo                       = "retvyn/Vitals"
-	defaultUserAgent                  = "Vitals-Updater"
-	maxDownloadBytes                  = 512 * 1024 * 1024
-	binarySmokeTestTimeout            = 5 * time.Second
-	maxSmokeOutputBytes               = 4096
-	checksumAssetName                 = "SHA256SUMS"
-	KindServer             Kind       = "server"
-	KindAgent              Kind       = "agent"
-	DeployModeBinary       DeployMode = "binary"
-	DeployModeDocker       DeployMode = "docker"
+	DefaultRepo                              = "retvyn/Vitals"
+	defaultUserAgent                         = "Vitals-Updater"
+	maxDownloadBytes                         = 512 * 1024 * 1024
+	binarySmokeTestTimeout                   = 5 * time.Second
+	windowsBinarySmokeTestTimeout            = 30 * time.Second
+	maxSmokeOutputBytes                      = 4096
+	checksumAssetName                        = "SHA256SUMS"
+	KindServer                    Kind       = "server"
+	KindAgent                     Kind       = "agent"
+	DeployModeBinary              DeployMode = "binary"
+	DeployModeDocker              DeployMode = "docker"
 )
 
 type (
@@ -253,6 +254,15 @@ func (c *Client) ApplyReleaseAsset(ctx context.Context, expectedVersion, downloa
 			_ = os.RemoveAll(m)
 		}
 	}
+	if runtime.GOOS == "windows" {
+		for _, pattern := range []string{exePath + ".failed.*", exePath + ".old.*"} {
+			if staleFiles, err := filepath.Glob(pattern); err == nil {
+				for _, f := range staleFiles {
+					_ = os.Remove(f)
+				}
+			}
+		}
+	}
 	tmpDir, err := os.MkdirTemp(exeDir, ".vitals-update-*")
 	if err != nil {
 		return fmt.Errorf("创建更新临时目录失败: %w", err)
@@ -349,22 +359,51 @@ func parseBinaryVersionFromOutput(output string) (string, bool) {
 	return "", false
 }
 
+func binarySmokeTestTimeoutForOS(goos string) time.Duration {
+	if strings.EqualFold(strings.TrimSpace(goos), "windows") {
+		return windowsBinarySmokeTestTimeout
+	}
+	return binarySmokeTestTimeout
+}
+
 func verifyBinaryVersion(ctx context.Context, path, expectedVersion string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	smokeCtx, cancel := context.WithTimeout(ctx, binarySmokeTestTimeout)
+	smokeCtx, cancel := context.WithTimeout(ctx, binarySmokeTestTimeoutForOS(runtime.GOOS))
 	defer cancel()
-	cmd := exec.CommandContext(smokeCtx, path, "-version")
-	cmd.Env = filteredExecEnv()
-	out := &boundedBuffer{max: maxSmokeOutputBytes}
-	cmd.Stdout = out
-	cmd.Stderr = out
-	if err := cmd.Run(); err != nil {
-		if snippet := strings.TrimSpace(out.buf.String()); snippet != "" {
-			return fmt.Errorf("新二进制预检失败: %w (输出: %s)", err, snippet)
+	var out *boundedBuffer
+	var runErr error
+	maxAttempts := 1
+	if runtime.GOOS == "windows" {
+		maxAttempts = 3
+	}
+	for attempt := range maxAttempts {
+		cmd := exec.CommandContext(smokeCtx, path, "-version")
+		configureSmokeTestCmd(cmd)
+		cmd.Env = filteredExecEnv()
+		out = &boundedBuffer{max: maxSmokeOutputBytes}
+		cmd.Stdout = out
+		cmd.Stderr = out
+		runErr = cmd.Run()
+		if runErr == nil || !isTransientWinExecErr(runErr) || smokeCtx.Err() != nil || attempt+1 >= maxAttempts {
+			break
 		}
-		return fmt.Errorf("新二进制预检失败: %w", err)
+		timer := time.NewTimer(winServiceRetryDelay(attempt))
+		select {
+		case <-smokeCtx.Done():
+			timer.Stop()
+		case <-timer.C:
+		}
+		if smokeCtx.Err() != nil {
+			break
+		}
+	}
+	if runErr != nil {
+		if snippet := strings.TrimSpace(out.buf.String()); snippet != "" {
+			return fmt.Errorf("新二进制预检失败: %w (输出: %s)", runErr, snippet)
+		}
+		return fmt.Errorf("新二进制预检失败: %w", runErr)
 	}
 	output := strings.TrimSpace(out.buf.String())
 	if output == "" {
@@ -500,12 +539,17 @@ func replaceExecutableForOS(goos, targetPath, nextPath string) (string, error) {
 		if _, err := os.Stat(backupPath); err == nil {
 			backupPath = fmt.Sprintf("%s.old.%d", targetPath, os.Getpid())
 			_ = os.Remove(backupPath)
+			if _, err := os.Stat(backupPath); err == nil {
+				backupPath = fmt.Sprintf("%s.old.%d.%d", targetPath, os.Getpid(), time.Now().UnixNano())
+			}
 		}
-		if err := os.Rename(targetPath, backupPath); err != nil {
+		if err := renameWithRetry(targetPath, backupPath, defaultWinRenameAttempts, isRetryableWinFileErr); err != nil {
 			return "", fmt.Errorf("备份当前二进制失败: %w", err)
 		}
-		if err := os.Rename(nextPath, targetPath); err != nil {
-			_ = os.Rename(backupPath, targetPath)
+		if err := renameWithRetry(nextPath, targetPath, defaultWinRenameAttempts, isRetryableWinFileErr); err != nil {
+			if rbErr := renameWithRetry(backupPath, targetPath, defaultWinRollbackRenameAttempts, isRetryableWinFileErr); rbErr != nil {
+				return "", fmt.Errorf("替换当前二进制失败: %w（回滚备份失败: %w）", err, rbErr)
+			}
 			return "", fmt.Errorf("替换当前二进制失败: %w", err)
 		}
 		return backupPath, nil
@@ -566,7 +610,28 @@ func restoreExecutableBackupForOS(goos string) error {
 	}
 	backupPath = cmp.Or(backupPath, targetPath+".backup")
 	if goos == "windows" {
-		_ = os.Remove(targetPath)
+		failedPath := ""
+		if _, statErr := os.Stat(targetPath); statErr == nil {
+			failedPath = fmt.Sprintf("%s.failed.%d", targetPath, time.Now().UnixNano())
+			if mvErr := renameWithRetry(targetPath, failedPath, defaultWinRenameAttempts, isRetryableWinFileErr); mvErr != nil {
+				return fmt.Errorf("移开当前二进制失败: %w", mvErr)
+			}
+		} else if !os.IsNotExist(statErr) {
+			return fmt.Errorf("检查当前二进制失败: %w", statErr)
+		}
+		if err := renameWithRetry(backupPath, targetPath, defaultWinRollbackRenameAttempts, isRetryableWinFileErr); err != nil {
+			if failedPath != "" {
+				if rbErr := renameWithRetry(failedPath, targetPath, defaultWinRollbackRenameAttempts, isRetryableWinFileErr); rbErr != nil {
+					return fmt.Errorf("恢复二进制备份失败: %w（回退新二进制失败: %w）", err, rbErr)
+				}
+			}
+			return fmt.Errorf("恢复二进制备份失败: %w", err)
+		}
+		if failedPath != "" {
+			_ = os.Remove(failedPath)
+		}
+		rememberReplacedExecutable("", "")
+		return nil
 	}
 	if err := os.Rename(backupPath, targetPath); err != nil {
 		return fmt.Errorf("恢复二进制备份失败: %w", err)

@@ -184,8 +184,8 @@ var (
 		}
 		return findExecutable("nvidia-smi")
 	}
-	archAliases              = map[string]string{"x86_64": "amd64", "x64": "amd64", "i386": "386", "i686": "386", "x86": "386", "aarch64": "arm64", "armv7l": "arm", "armv6l": "arm"}
-	winArchMap               = map[string]string{"ARM64": "arm64", "AMD64": "amd64", "X86": "386"}
+	hostInfoFn               = host.Info
+	platformInfoFn           = host.PlatformInformation
 	skipMountPrefixes        = []string{"/proc", "/sys", "/dev", "/run", "/run/user", "/run/credentials", "/var/run", "/etc", "/snap", "/var/snap", "/var/lib/docker", "/var/lib/containerd", "/var/lib/containers", "/var/lib/kubelet", "/var/lib/flatpak", "/Library/Developer/CoreSimulator", "/System/Volumes", "/private/var/run", "/Volumes/.timemachine", "/Volumes/com.apple.TimeMachine", "/Volumes/com.apple.TimeMachine.localsnapshots"}
 	skipFilesystems          = makeStringSet("proc procfs linprocfs sysfs linsysfs tmpfs devtmpfs devfs squashfs erofs cramfs overlay overlayfs unionfs aufs ramfs autofs autofs4 securityfs selinuxfs efivarfs pstore hugetlbfs configfs cgroup cgroup2 devpts mqueue debugfs tracefs fusectl binfmt_misc rpc_pipefs nsfs bpf lxcfs nfs nfs4 cifs smbfs smb smb2 smb3 fuse macfuse osxfuse fuse-t rclone webdav davfs 9p virtiofs afs ceph cephfs glusterfs lustre gfs gfs2 ocfs2 beegfs sshfs fdescfs devicefs nullfs iso9660 udf cdfs vboxsf vmhgfs prl_fs")
 	indexedVirtualPrefixes   = strings.Fields("nan gif stf sit gre gretap ip6tnl ip6gre tunl anpi ap xhc vhc ipsec enc pflog pfsync ppp")
@@ -586,13 +586,24 @@ func (c *Collector) refreshStaticInfoAt(now time.Time, partitions []disk.Partiti
 			next.Cores = n
 		}
 	}
-	hostInfo, _ := host.Info()
+	hostInfo, err := hostInfoFn()
+	if err != nil {
+		c.warnOnce("host.Info", err)
+	}
 	if hostInfo != nil {
-		next.OS, next.Arch = normalizeOSLabel(hostInfo.Platform, hostInfo.PlatformVersion), cmp.Or(normalizeArch(hostInfo.KernelArch), next.Arch)
+		next.OS = normalizeOSLabel(hostInfo.Platform, hostInfo.PlatformVersion)
 	}
 	next.Virtualization = detectVirtualization(c.hostRoot, hostInfo)
 	if hostOS := readHostOSRelease(c.hostRoot); hostOS != "" {
 		next.OS = normalizeOSLabel(hostOS, "")
+	}
+	if next.OS == "" {
+		if plat, _, ver, pErr := platformInfoFn(); pErr == nil {
+			next.OS = normalizeOSLabel(plat, ver)
+		}
+	}
+	if next.OS == "" {
+		next.OS = fallbackOSLabel(runtime.GOOS)
 	}
 	c.staticInfoMu.Lock()
 	next.DiskType = cmp.Or(next.DiskType, c.staticInfo.DiskType)
@@ -1505,7 +1516,20 @@ func readHostCPUInfo(hostRoot string) (model string, cores int) {
 	})
 	return cmp.Or(model, hardware), cores
 }
-func normalizeArch(v string) string { return cmp.Or(archAliases[trimLower(v)], trimLower(v)) }
+func fallbackOSLabel(goos string) string {
+	switch trimLower(goos) {
+	case "windows":
+		return "Windows"
+	case "darwin":
+		return "macOS"
+	case "linux":
+		return "Linux"
+	case "freebsd":
+		return "FreeBSD"
+	default:
+		return strings.TrimSpace(goos)
+	}
+}
 func normalizeOSLabel(platform, version string) string {
 	name, ver := strings.TrimSpace(platform), strings.TrimSpace(version)
 	if name == "" {
@@ -1522,18 +1546,7 @@ func normalizeOSLabel(platform, version string) string {
 	}
 	return name
 }
-func detectArch() string {
-	if runtime.GOOS == "windows" {
-		for _, env := range []string{"PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432"} {
-			if v := strings.ToUpper(strings.TrimSpace(os.Getenv(env))); winArchMap[v] != "" {
-				return winArchMap[v]
-			} else if strings.HasPrefix(v, "ARM") {
-				return "arm"
-			}
-		}
-	}
-	return runtime.GOARCH
-}
+func detectArch() string { return runtime.GOARCH }
 func detectDiskType(partitions []disk.PartitionStat, hostRoot string) string {
 	candidates := slices.Clone(partitions)
 	if strings.TrimSpace(hostRoot) != "" {

@@ -4,6 +4,7 @@ package updater
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,6 +27,59 @@ const (
 	winServiceNameEnv    = "VITALS_WINDOWS_SERVICE_NAME"
 )
 
+func configureSmokeTestCmd(cmd *exec.Cmd) {
+	if cmd == nil {
+		return
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.HideWindow = true
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = 500 * time.Millisecond
+	}
+}
+
+func winErrnoCode(err error) (uint32, bool) {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return uint32(errno), true
+	}
+	return 0, false
+}
+
+func isRetryableWinFileErr(err error) bool {
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	if code, ok := winErrnoCode(err); ok {
+		return isTransientWinFileCode(code)
+	}
+	return false
+}
+
+func isTransientWinExecErr(err error) bool {
+	return isRetryableWinFileErr(err)
+}
+
+func classifyWinServiceStartErr(err error) winServiceStartAction {
+	if code, ok := winErrnoCode(err); ok {
+		return classifyWinServiceStartCode(code)
+	}
+	return winServiceStartOtherFailure
+}
+
+func classifyWinSCExecErr(err error) winServiceStartAction {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() > 0 {
+		return classifyWinServiceStartCode(uint32(exitErr.ExitCode()))
+	}
+	if code, ok := winErrnoCode(err); ok {
+		return classifyWinServiceStartCode(code)
+	}
+	return winServiceStartOtherFailure
+}
+
 func hasStopHook() bool {
 	stopHookMu.Lock()
 	ok := stopHook != nil
@@ -33,18 +87,50 @@ func hasStopHook() bool {
 	return ok
 }
 
-func startDetachedWinProcess(exePath string, args, env []string) error {
+func startDetachedWinProcessOnce(exePath string, args, env []string, breakaway bool) error {
+	flags := uint32(windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS)
+	if breakaway {
+		flags |= windows.CREATE_BREAKAWAY_FROM_JOB
+	}
 	cmd := exec.Command(exePath, args...)
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
+		CreationFlags: flags,
 	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	_ = cmd.Process.Release()
 	return nil
+}
+
+func startDetachedWinProcess(exePath string, args, env []string) error {
+	err := startDetachedWinProcessOnce(exePath, args, env, true)
+	if err != nil && (errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_INVALID_PARAMETER)) {
+		err = startDetachedWinProcessOnce(exePath, args, env, false)
+	}
+	return err
+}
+
+func startDetachedWinProcessWithRetry(exePath string, args, env []string, maxAttempts int) error {
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+	var lastErr error
+	for attempt := range maxAttempts {
+		lastErr = startDetachedWinProcess(exePath, args, env)
+		if lastErr == nil {
+			return nil
+		}
+		if !isTransientWinExecErr(lastErr) {
+			return lastErr
+		}
+		if attempt+1 < maxAttempts {
+			winRetrySleepFn(winServiceRetryDelay(attempt))
+		}
+	}
+	return lastErr
 }
 
 func RestartSelf() error {
@@ -67,7 +153,7 @@ func RestartSelf() error {
 	if svcName != "" {
 		extra = append(extra, winRestartSvcEnv+"="+svcName)
 	}
-	if err := startDetachedWinProcess(exePath, os.Args[1:], filteredExecEnv(extra...)); err != nil {
+	if err := startDetachedWinProcessWithRetry(exePath, os.Args[1:], filteredExecEnv(extra...), 4); err != nil {
 		return fmt.Errorf("启动 Windows 更新重启助手失败: %w", err)
 	}
 	if triggerStopHook() {
@@ -115,6 +201,13 @@ func cleanupWinBackupTargets(exePath string) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+	if exePath != "" {
+		if failedMatches, err := filepath.Glob(exePath + ".failed.*"); err == nil {
+			for _, p := range failedMatches {
+				_ = os.Remove(p)
+			}
+		}
+	}
 }
 
 func waitWinProcessExit(pid int, timeoutMs uint32) {
@@ -124,6 +217,35 @@ func waitWinProcessExit(pid int, timeoutMs uint32) {
 	if h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid)); err == nil {
 		_, _ = windows.WaitForSingleObject(h, timeoutMs)
 		_ = windows.CloseHandle(h)
+	}
+}
+
+func scheduleWinDeleteOnReboot(path string) {
+	if path == "" {
+		return
+	}
+	if p, err := syscall.UTF16PtrFromString(path); err == nil {
+		_ = windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
+	}
+}
+
+func CleanupStaleWindowsArtifacts() {
+	exePath, err := resolveExecutablePathFn()
+	if err != nil || exePath == "" {
+		return
+	}
+	if failedMatches, err := filepath.Glob(exePath + ".failed.*"); err == nil {
+		for _, p := range failedMatches {
+			_ = os.Remove(p)
+		}
+	}
+	if oldMatches, err := filepath.Glob(exePath + ".old.*"); err == nil {
+		cutoff := time.Now().Add(-5 * time.Minute)
+		for _, p := range oldMatches {
+			if info, statErr := os.Stat(p); statErr == nil && info.ModTime().Before(cutoff) {
+				_ = os.Remove(p)
+			}
+		}
 	}
 }
 
@@ -146,12 +268,24 @@ func restoreWinBackupTarget(exePath string) bool {
 		return false
 	}
 	failedPath := exePath + ".failed." + strconv.FormatInt(time.Now().UnixNano(), 10)
-	_ = os.Rename(exePath, failedPath)
-	if err := os.Rename(backupPath, exePath); err != nil {
-		_ = os.Rename(failedPath, exePath)
+	movedCurrent := false
+	if _, err := os.Stat(exePath); err == nil {
+		if err := renameWithRetry(exePath, failedPath, defaultWinRenameAttempts, isRetryableWinFileErr); err != nil {
+			return false
+		}
+		movedCurrent = true
+	}
+	if err := renameWithRetry(backupPath, exePath, defaultWinRollbackRenameAttempts, isRetryableWinFileErr); err != nil {
+		if movedCurrent {
+			_ = renameWithRetry(failedPath, exePath, defaultWinRollbackRenameAttempts, isRetryableWinFileErr)
+		}
 		return false
 	}
-	_ = os.Remove(failedPath)
+	if movedCurrent {
+		if err := os.Remove(failedPath); err != nil && !os.IsNotExist(err) {
+			scheduleWinDeleteOnReboot(failedPath)
+		}
+	}
 	return true
 }
 
@@ -171,71 +305,124 @@ func MaybeRunWindowsRestartHelper() bool {
 		if hasHook {
 			waitWinProcessExit(oldPID, 30_000)
 		}
-		if !restartWindowsServiceViaSCM(svcName, oldPID, exePath) {
-			cmd := exec.Command("sc.exe", "start", svcName)
-			cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-			if err := cmd.Run(); err == nil {
-				cleanupWinBackupTargets(exePath)
-			} else if restoreWinBackupTarget(exePath) {
-				retryCmd := exec.Command("sc.exe", "start", svcName)
-				retryCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-				_ = retryCmd.Run()
-			}
+		if restartWindowsServiceViaSCM(svcName, oldPID, exePath) == winServiceRestartFallbackSC {
+			restartWindowsServiceViaSC(svcName, oldPID, exePath)
 		}
 		return true
 	}
 
 	waitWinProcessExit(oldPID, 30_000)
 	if exePath != "" {
-		if err := startDetachedWinProcess(exePath, os.Args[1:], filteredExecEnv()); err == nil {
+		if err := startDetachedWinProcessWithRetry(exePath, os.Args[1:], filteredExecEnv(), 6); err == nil {
 			cleanupWinBackupTargets(exePath)
-		} else if restoreWinBackupTarget(exePath) {
-			_ = startDetachedWinProcess(exePath, os.Args[1:], filteredExecEnv())
+		} else if (oldPID <= 0 || !isWinProcessAlive(oldPID)) && restoreWinBackupTarget(exePath) {
+			_ = startDetachedWinProcessWithRetry(exePath, os.Args[1:], filteredExecEnv(), 3)
 		}
 	}
 	return true
 }
 
-func restartWindowsServiceViaSCM(name string, oldPID int, exePath string) bool {
-	m, err := mgr.Connect()
+func openWindowsServiceLeastPrivilege(name string) (*mgr.Mgr, *mgr.Service, error) {
+	scmHandle, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
-		return false
+		return nil, nil, err
+	}
+	m := &mgr.Mgr{Handle: scmHandle}
+	namePtr, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		_ = m.Disconnect()
+		return nil, nil, err
+	}
+	svcHandle, err := windows.OpenService(
+		m.Handle,
+		namePtr,
+		windows.SERVICE_QUERY_STATUS|windows.SERVICE_START|windows.SERVICE_STOP,
+	)
+	if err != nil {
+		_ = m.Disconnect()
+		return nil, nil, err
+	}
+	return m, &mgr.Service{Name: name, Handle: svcHandle}, nil
+}
+
+func mapWinServiceState(state svc.State) winServiceState {
+	switch state {
+	case svc.Stopped:
+		return winSvcStopped
+	case svc.StartPending:
+		return winSvcStartPending
+	case svc.StopPending:
+		return winSvcStopPending
+	case svc.Running:
+		return winSvcRunning
+	default:
+		return winSvcOther
+	}
+}
+
+func restartWindowsServiceViaSCM(name string, oldPID int, exePath string) winServiceRestartOutcome {
+	m, s, err := openWindowsServiceLeastPrivilege(name)
+	if err != nil {
+		return winServiceRestartFallbackSC
 	}
 	defer func() { _ = m.Disconnect() }()
-	s, err := m.OpenService(name)
+	defer func() { _ = s.Close() }()
+
+	ops := winServiceOps{
+		now:             time.Now,
+		sleep:           time.Sleep,
+		isProcessAlive:  isWinProcessAlive,
+		waitProcessExit: waitWinProcessExit,
+		query: func() (winServiceStatus, error) {
+			st, qErr := s.Query()
+			if qErr != nil {
+				return winServiceStatus{}, qErr
+			}
+			return winServiceStatus{
+				State:     mapWinServiceState(st.State),
+				ProcessID: st.ProcessId,
+			}, nil
+		},
+		stop: func() error {
+			_, stopErr := s.Control(svc.Stop)
+			return stopErr
+		},
+		start:            func() error { return s.Start() },
+		classifyStartErr: classifyWinServiceStartErr,
+		cleanupBackup:    func() { cleanupWinBackupTargets(exePath) },
+		restoreBackup:    func() bool { return restoreWinBackupTarget(exePath) },
+	}
+	return runWinServiceRestartLoop(ops, oldPID, time.Now().Add(90*time.Second))
+}
+
+func runSCCommand(args ...string) error {
+	cmd := exec.Command("sc.exe", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd.Run()
+}
+
+func queryWinServiceViaSC(svcName string) (winServiceStatus, bool) {
+	cmd := exec.Command("sc.exe", "queryex", svcName)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := cmd.Output()
 	if err != nil {
-		return false
+		return winServiceStatus{}, false
 	}
-	defer s.Close()
-	if oldPID > 0 && isWinProcessAlive(oldPID) {
-		_, _ = s.Control(svc.Stop)
+	return parseWinSCQueryExOutput(string(out))
+}
+
+func restartWindowsServiceViaSC(svcName string, oldPID int, exePath string) bool {
+	ops := winSCOps{
+		now:              time.Now,
+		sleep:            time.Sleep,
+		isProcessAlive:   isWinProcessAlive,
+		waitProcessExit:  waitWinProcessExit,
+		query:            func() (winServiceStatus, bool) { return queryWinServiceViaSC(svcName) },
+		stop:             func() error { return runSCCommand("stop", svcName) },
+		start:            func() error { return runSCCommand("start", svcName) },
+		classifyStartErr: classifyWinSCExecErr,
+		cleanupBackup:    func() { cleanupWinBackupTargets(exePath) },
+		restoreBackup:    func() bool { return restoreWinBackupTarget(exePath) },
 	}
-	deadline := time.Now().Add(25 * time.Second)
-	for time.Now().Before(deadline) {
-		st, err := s.Query()
-		if err != nil {
-			return false
-		}
-		switch st.State {
-		case svc.Running, svc.StartPending:
-			if oldPID <= 0 || (!isWinProcessAlive(oldPID) && st.ProcessId != 0 && st.ProcessId != uint32(oldPID)) {
-				cleanupWinBackupTargets(exePath)
-				return true
-			}
-		case svc.Stopped:
-			waitWinProcessExit(oldPID, 5_000)
-			if err := s.Start(); err == nil {
-				cleanupWinBackupTargets(exePath)
-				return true
-			}
-			if restoreWinBackupTarget(exePath) {
-				if err := s.Start(); err == nil {
-					return true
-				}
-			}
-		default:
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	return false
+	return runWinSCFallbackLoop(ops, oldPID, time.Now().Add(90*time.Second))
 }

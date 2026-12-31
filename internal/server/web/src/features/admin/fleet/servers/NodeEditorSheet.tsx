@@ -25,6 +25,7 @@ import { NodeUpdateDangerTab } from "./NodeUpdateDangerTab";
 import {
   buildNodeFormState,
   buildNodeProfilePayload,
+  localizeAgentUpdateMessage,
   serializeNodeFormState,
   type GroupCatalogEntry,
   type NodeFormState,
@@ -155,7 +156,7 @@ function NodeEditorSheetBody({
       setLocalUpdateInfo(info);
       onUpdateInfoChange(nodeId, info);
       if (info.supported === false) {
-        toast.error(info.message || (isEn ? "Updates unsupported" : "当前节点不支持远程更新"));
+        toast.error(localizeAgentUpdateMessage(info.message, isEn, true));
       } else {
         toast.success(
           info.available && info.latest_version

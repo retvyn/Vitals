@@ -28,6 +28,7 @@ export {
   isStaleAgentUpdateFailure,
   isVersionCurrentOrNewer,
   isVersionOlder,
+  localizeAgentUpdateMessage,
   normalizeCheckedUpdateInfo,
   normalizeRegionInput,
   resolveAgentUpdateBadgeMeta,

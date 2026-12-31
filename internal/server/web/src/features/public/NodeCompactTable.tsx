@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { ChevronRight } from "lucide-react";
 import { DataTable } from "@/components/shared/data-table";
 import { BraunTickMeter } from "@/components/shared/metric-bar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -283,17 +282,6 @@ export function NodeCompactTable({
             </div>
           );
         },
-      },
-      {
-        id: "open",
-        header: () => <span className="sr-only">{locale === "en-US" ? "Details" : "详情"}</span>,
-        enableSorting: false,
-        cell: () => (
-          <ChevronRight
-            aria-hidden="true"
-            className="mx-auto size-3.5 text-muted-foreground/50 transition-colors group-hover/row:text-foreground"
-          />
-        ),
       },
     ];
   }, [locale, staleOnlineIds, t]);

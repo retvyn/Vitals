@@ -88,6 +88,60 @@ export function isAgentUpdateInProgress(node: Pick<NodeView, "agent_update_state
   return state === "pending" || state === "updating" || state === "restarting";
 }
 
+const AGENT_UPDATE_MESSAGE_EN: Record<string, string> = {
+  当前Agent未上报远程更新能力: "This agent has not reported remote update capability.",
+  "当前 Agent 未上报远程更新能力": "This agent has not reported remote update capability.",
+  "Agent 已禁用远程更新": "Remote updates are disabled on this agent.",
+  "当前 Agent 已禁用远程更新": "Remote updates are disabled on this agent.",
+  当前平台暂不支持远程更新: "Remote updates are not supported on this platform.",
+  "当前节点还没有上报 Agent 版本": "This agent has not reported its version yet.",
+  当前节点还没有上报操作系统和架构信息: "This agent has not reported its OS and architecture yet.",
+  当前节点还没有上报操作系统信息: "This agent has not reported its operating system yet.",
+  "当前节点还没有上报 CPU 架构信息": "This agent has not reported its CPU architecture yet.",
+  "未找到当前节点平台对应的 Agent 安装包":
+    "No matching agent release asset found for this node's platform.",
+  "已下发更新任务，等待 Agent 执行": "Update queued; waiting for the agent to start.",
+  "正在下载并替换 Agent 二进制": "Downloading and replacing the agent binary…",
+  "更新包已写入，Agent 正在重启": "Binary written; agent is restarting…",
+  "Agent 已运行目标版本": "Agent is already running the target version.",
+  节点已是最新版本: "Agent is already running the latest version.",
+  "更新任务超过 1 小时未完成，已自动收口":
+    "Update task timed out after 1 hour and was closed automatically.",
+};
+
+export function localizeAgentUpdateMessage(
+  message: string | undefined,
+  isEn: boolean,
+  fallbackWhenUnsupported = true
+): string {
+  const trimmed = (message || "").trim();
+  if (!trimmed) {
+    if (!fallbackWhenUnsupported) return "";
+    return isEn
+      ? "Remote updates are disabled or unsupported on this agent."
+      : "当前 Agent 已禁用远程更新或平台暂不支持。";
+  }
+  if (!isEn) return trimmed;
+  if (AGENT_UPDATE_MESSAGE_EN[trimmed]) return AGENT_UPDATE_MESSAGE_EN[trimmed];
+  if (trimmed.startsWith("当前 Docker Agent 未启用远程更新")) {
+    return "Remote updates are not enabled for this Docker agent (update to an in-container update image and keep /app writable).";
+  }
+  const unsupportedPlatformMatch = trimmed.match(
+    /^当前节点平台 \(([^)]+)\) 暂未提供官方 Agent 发行包/
+  );
+  if (unsupportedPlatformMatch) {
+    return `No official agent release binary is available for ${unsupportedPlatformMatch[1]}.`;
+  }
+  const missingAssetMatch = trimmed.match(/^未找到当前节点平台 \(([^)]+)\) 对应的 Agent 安装包/);
+  if (missingAssetMatch) {
+    return `No matching agent release asset found for ${missingAssetMatch[1]}.`;
+  }
+  if (fallbackWhenUnsupported && /[\u4e00-\u9fff]/.test(trimmed)) {
+    return "Remote updates are currently unavailable for this agent.";
+  }
+  return trimmed;
+}
+
 export function normalizeCheckedUpdateInfo(
   node: Pick<NodeView, "stats">,
   checked?: AgentUpdateInfo | null

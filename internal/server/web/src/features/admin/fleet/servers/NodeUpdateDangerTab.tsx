@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import {
   isAgentUpdateInProgress,
   isStaleAgentUpdateFailure,
+  localizeAgentUpdateMessage,
   normalizeCheckedUpdateInfo,
   resolveAgentUpdateBadgeMeta,
 } from "./node-form-utils";
@@ -36,32 +37,12 @@ export interface NodeUpdateDangerTabProps {
   onDelete: () => Promise<void>;
 }
 
-const AGENT_UPDATE_REASON_EN: Record<string, string> = {
-  当前Agent未上报远程更新能力: "This agent has not reported remote update capability.",
-  "当前 Agent 未上报远程更新能力": "This agent has not reported remote update capability.",
-  "Agent 已禁用远程更新": "Remote updates are disabled on this agent.",
-  当前平台暂不支持远程更新: "Remote updates are not supported on this platform.",
-};
-
-function localizeAgentUpdateMessage(message: string | undefined, isEn: boolean): string {
-  const trimmed = (message || "").trim();
-  if (!trimmed) {
-    return isEn
-      ? "Remote updates are disabled or unsupported on this agent."
-      : "当前 Agent 已禁用远程更新或平台暂不支持。";
-  }
-  if (!isEn) return trimmed;
-  if (AGENT_UPDATE_REASON_EN[trimmed]) return AGENT_UPDATE_REASON_EN[trimmed];
-  if (/[\u4e00-\u9fff]/.test(trimmed)) {
-    return "Remote updates are currently unavailable for this agent.";
-  }
-  return trimmed;
-}
-
 function formatAgentUpdateMode(mode: string | undefined, isEn: boolean): string {
   switch ((mode || "").trim().toLowerCase()) {
     case "binary":
       return isEn ? "Direct install" : "直接安装";
+    case "windows":
+      return isEn ? "Windows (direct install)" : "Windows 直接安装";
     case "docker_managed":
       return isEn ? "Managed container" : "受管容器";
     case "docker_unmanaged":
@@ -107,7 +88,17 @@ export function NodeUpdateDangerTab({
     effectiveUpdateInfo.supported !== false &&
     !effectiveUpdateInfo.available
   );
-  const visibleUpdateMessage = staleFailure ? "" : node.agent_update_message?.trim() || "";
+  const checkedUnsupported = effectiveUpdateInfo?.supported === false;
+  const rawVisibleMessage = checkedUnsupported
+    ? effectiveUpdateInfo?.message?.trim() || ""
+    : staleFailure
+      ? ""
+      : node.agent_update_message?.trim() || effectiveUpdateInfo?.message?.trim() || "";
+  const visibleUpdateMessage = localizeAgentUpdateMessage(
+    rawVisibleMessage,
+    isEn,
+    checkedUnsupported
+  );
   const endpoint =
     settings?.agent_endpoint?.trim() || settings?.agent_endpoint_suggestion?.trim() || "";
   const rawToken = settings?.agent_token?.trim() || "";

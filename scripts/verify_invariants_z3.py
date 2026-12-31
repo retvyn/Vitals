@@ -447,8 +447,9 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
   (not (or safe_new safe_old))))
 """,
         ),
-        # 4. Agent update state machine & lease invariants
-        # (internal/server/server.go: expireStaleAgentUpdateLocked, QueueAgentUpdate, ReportAgentUpdate, updateNodeStats;
+        # 4. Agent update state machine, lease invariants & livelock-free bounded termination
+        # (internal/server/server.go: isAgentUpdateExpiredAt, expireStaleAgentUpdateLocked,
+        #  QueueAgentUpdate, applyAgentUpdateReportNodeLocked, DeliverAgentConfig, updateNodeStats;
         #  internal/server/invariants.go: VerifyInvariants).
         (
             "agent_update.state_machine_and_lease_invariants",
@@ -467,44 +468,86 @@ def build_proof_suite() -> List[Tuple[str, str, str]]:
     (=> has_upd (>= lease 0))
     (=> (or (= st 2) (= st 3)) (> lease 0))))
 
+; Server timeout/lease constants (internal/server/server.go):
+(define-fun dispatch_timeout () Int 3600)
+(define-fun report_grace () Int 600)
+(define-fun hard_timeout () Int (+ dispatch_timeout report_grace))
+(define-fun pending_lease () Int 120)
+(define-fun updating_lease () Int 600)
+(define-fun restarting_lease () Int 600)
+
+; Exact model of isAgentUpdateExpiredAt(p, now):
+(define-fun is_expired ((has_upd Bool) (st Int) (req_at Int) (rep_at Int) (now Int)) Bool
+  (and has_upd
+       (not (idle_or_terminal st))
+       (> req_at 0)
+       (>= (- now req_at) dispatch_timeout)
+       (or (>= (- now req_at) hard_timeout)
+           (<= rep_at 0)
+           (>= (- now rep_at) report_grace))))
+
 (declare-const has_upd Bool)
 (declare-const st Int)
 (declare-const lease Int)
 (declare-const now Int)
-(declare-const lease_ttl Int)
+(declare-const req_at Int)
+(declare-const rep_at Int)
 (declare-const op Int)
 
 (assert (valid_profile_state has_upd st lease))
-(assert (> now 0))
-(assert (> lease_ttl 0))
-(assert (and (>= op 0) (<= op 6)))
+(assert (> req_at 0))
+(assert (>= now req_at))
+(assert (and (>= rep_at 0) (<= rep_at now)))
+(assert (and (>= op 0) (<= op 7)))
 
 ; Transitions:
 ;   0: admin dispatch (new update instruction -> pending, lease=0)
-;   1: agent report updating (if has_upd -> updating, lease=now+lease_ttl)
-;   2: agent report restarting (if has_upd -> restarting, lease=now+lease_ttl)
+;   1: agent report updating (if has_upd -> updating, lease=now+updating_lease)
+;   2: agent report restarting (if has_upd -> restarting, lease=now+restarting_lease)
 ;   3: agent report succeeded (if has_upd -> succeeded, cleared instruction & lease=0)
 ;   4: agent report failed (if has_upd -> failed, cleared instruction & lease=0)
 ;   5: updateNodeStats observed target version (if has_upd -> succeeded, lease=0)
 ;   6: expireStaleAgentUpdateLocked timeout (if has_upd -> failed, lease=0)
+;   7: DeliverAgentConfig (expires stale first; else if has_upd && lease <= now -> pending, lease=now+pending_lease)
+(define-fun exp_now () Bool (is_expired has_upd st req_at rep_at now))
+(define-fun deliver_dispatches () Bool
+  (and (= op 7) has_upd (not exp_now) (<= lease now)))
+
 (define-fun next_has_upd () Bool
   (ite (= op 0) true
   (ite (not has_upd) has_upd
-  (ite (or (= op 1) (= op 2)) true false))))
+  (ite (or (= op 1) (= op 2)) true
+  (ite (= op 7) (not exp_now) false)))))
 
 (define-fun next_st () Int
   (ite (= op 0) 1
   (ite (not has_upd) st
   (ite (= op 1) 2
   (ite (= op 2) 3
-  (ite (or (= op 3) (= op 5)) 4 5))))))
+  (ite (or (= op 3) (= op 5)) 4
+  (ite (= op 7) (ite exp_now 5 (ite (<= lease now) 1 st)) 5)))))))
 
 (define-fun next_lease () Int
   (ite (= op 0) 0
   (ite (not has_upd) lease
-  (ite (or (= op 1) (= op 2)) (+ now lease_ttl) 0))))
+  (ite (= op 1) (+ now updating_lease)
+  (ite (= op 2) (+ now restarting_lease)
+  (ite (= op 7) (ite exp_now 0 (ite (<= lease now) (+ now pending_lease) lease)) 0))))))
 
-(assert (not (valid_profile_state next_has_upd next_st next_lease)))
+; Refute ANY violation of:
+;   Law 1: valid_profile_state is preserved across all transitions 0..7.
+;   Law 2: updating_lease >= report_grace && restarting_lease >= report_grace
+;          (lease expiry at >=1h always expires instead of livelocking).
+;   Law 3: Hard ceiling termination: whenever has_upd && now - req_at >= hard_timeout, is_expired MUST be true
+;          for ALL rep_at <= now (cannot be kept alive indefinitely by repeated reports).
+;   Law 4: DeliverAgentConfig NEVER dispatches an expired instruction (and transitions it to failed/cleared).
+(assert (or
+  (not (valid_profile_state next_has_upd next_st next_lease))
+  (< updating_lease report_grace)
+  (< restarting_lease report_grace)
+  (and has_upd (>= (- now req_at) hard_timeout) (not exp_now))
+  (and exp_now deliver_dispatches)
+  (and (= op 7) exp_now (or next_has_upd (distinct next_st 5) (distinct next_lease 0)))))
 """,
         ),
         # 5. 64-bit unsigned traffic counter monotonicity & reboot safety

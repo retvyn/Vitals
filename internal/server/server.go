@@ -69,44 +69,47 @@ type NotifyChannelType string
 type AgentUpdateState string
 
 const (
-	maxJSONBodySize, maxPublicRequestBodySize                                                           = 4 * 1024 * 1024, 16 * 1024 * 1024
-	wsMaxClientMessageBytes, wsSendQueueSize                                                            = 4 * 1024, 8
-	wsWriteWait, wsPongWait, wsPingPeriod                                                               = 10 * time.Second, 60 * time.Second, 20 * time.Second
-	wsAppHeartbeatInterval, agentIngestWindow                                                           = 15 * time.Second, time.Second
-	agentUpdateStatePending                                                           AgentUpdateState  = "pending"
-	agentUpdateStateUpdating                                                          AgentUpdateState  = "updating"
-	agentUpdateStateRestarting                                                        AgentUpdateState  = "restarting"
-	agentUpdateStateSucceeded                                                         AgentUpdateState  = "succeeded"
-	agentUpdateStateFailed                                                            AgentUpdateState  = "failed"
-	defaultAgentIngestLimit, maxNetworkTestsPerNode                                                     = 2, 128
-	maxLoginUsernameLen, maxAgentRateEntries                                                            = 256, 8192
-	nodeStatusOnline, nodeStatusOffline                                                                 = "online", "offline"
-	nodeStatusWaitingRegistration                                                                       = "waiting_registration"
-	publicVariantBalanced, adminVariant                                                                 = "balanced", "admin"
-	adminSessionCookieName                                                                              = "vitals_admin_session"
-	publicWSGlobalLimit, publicWSPerIPLimit                                                             = 512, 8
-	defaultTestIntervalSec, defaultDiskCheckIntervalSec, disabledDiskCheckIntervalSec                   = 5, 604800, -1
-	agentUpdateDispatchTimeout, publicHistoryQueryTimeout                                               = time.Hour, 30 * time.Second
-	adminLogLevelAll, defaultAdminLogLimit, maxAdminLogLimit                                            = "all", 300, 1000
-	systemUpdateRefreshWindow, systemUpdateCheckTimeout                                                 = 60 * time.Second, 15 * time.Second
-	adminTokenLength, configExportVersion, maxTestCatalogItems                                          = 12, 1, 512
-	defaultSiteTitle, defaultHomeTitle, defaultHomeSub                                                  = "Vitals", "Vitals", "主机监控"
-	defaultLocale, testHistoryFileName                                                                  = "zh-CN", "test_history.json"
-	defaultAlertOfflineSec, maxDurationSettingSec                                                       = 300, 30 * 24 * 3600
-	defaultLoginFailLimit, defaultLoginFailWindow                                                       = 5, 15 * 60
-	defaultLoginLockSec                                                                                 = 15 * 60
-	legacyFeishuChannelID, legacyTelegramChannelID                                                      = "feishu", "telegram"
-	notifyChannelTypeTelegram                                                         NotifyChannelType = "telegram"
-	notifyChannelTypeFeishu                                                           NotifyChannelType = "feishu"
-	notifyChannelTypeBark                                                             NotifyChannelType = "bark"
-	notifyChannelTypeSlack                                                            NotifyChannelType = "slack"
-	notifyChannelTypeDingtalk                                                         NotifyChannelType = "dingtalk"
-	notifyChannelTypeWecom                                                            NotifyChannelType = "wecom"
-	notifyChannelTypeEmail                                                            NotifyChannelType = "email"
-	defaultTelegramAPIEndpoint                                                                          = "https://api.telegram.org"
-	agentUpdateQueueNotFound                                                                            = agentUpdateQueueStatus("not_found")
-	agentUpdateQueueActive                                                                              = agentUpdateQueueStatus("active")
-	agentUpdateQueueQueued                                                                              = agentUpdateQueueStatus("queued")
+	maxJSONBodySize, maxPublicRequestBodySize                                                                = 4 * 1024 * 1024, 16 * 1024 * 1024
+	wsMaxClientMessageBytes, wsSendQueueSize                                                                 = 4 * 1024, 8
+	wsWriteWait, wsPongWait, wsPingPeriod                                                                    = 10 * time.Second, 60 * time.Second, 20 * time.Second
+	wsAppHeartbeatInterval, agentIngestWindow                                                                = 15 * time.Second, time.Second
+	agentUpdateStatePending                                                                AgentUpdateState  = "pending"
+	agentUpdateStateUpdating                                                               AgentUpdateState  = "updating"
+	agentUpdateStateRestarting                                                             AgentUpdateState  = "restarting"
+	agentUpdateStateSucceeded                                                              AgentUpdateState  = "succeeded"
+	agentUpdateStateFailed                                                                 AgentUpdateState  = "failed"
+	defaultAgentIngestLimit, maxNetworkTestsPerNode                                                          = 2, 128
+	maxLoginUsernameLen, maxAgentRateEntries                                                                 = 256, 8192
+	nodeStatusOnline, nodeStatusOffline                                                                      = "online", "offline"
+	nodeStatusWaitingRegistration                                                                            = "waiting_registration"
+	publicVariantBalanced, adminVariant                                                                      = "balanced", "admin"
+	adminSessionCookieName                                                                                   = "vitals_admin_session"
+	publicWSGlobalLimit, publicWSPerIPLimit                                                                  = 512, 8
+	defaultTestIntervalSec, defaultDiskCheckIntervalSec, disabledDiskCheckIntervalSec                        = 5, 604800, -1
+	agentUpdateDispatchTimeout, publicHistoryQueryTimeout                                                    = time.Hour, 30 * time.Second
+	agentUpdateReportGraceSec                                                              int64             = 600
+	agentUpdateHardTimeoutSec                                                              int64             = int64(agentUpdateDispatchTimeout/time.Second) + agentUpdateReportGraceSec
+	agentUpdatePendingLeaseSec, agentUpdateUpdatingLeaseSec, agentUpdateRestartingLeaseSec int64             = 120, 600, 600
+	adminLogLevelAll, defaultAdminLogLimit, maxAdminLogLimit                                                 = "all", 300, 1000
+	systemUpdateRefreshWindow, systemUpdateCheckTimeout                                                      = 60 * time.Second, 15 * time.Second
+	adminTokenLength, configExportVersion, maxTestCatalogItems                                               = 12, 1, 512
+	defaultSiteTitle, defaultHomeTitle, defaultHomeSub                                                       = "Vitals", "Vitals", "主机监控"
+	defaultLocale, testHistoryFileName                                                                       = "zh-CN", "test_history.json"
+	defaultAlertOfflineSec, maxDurationSettingSec                                                            = 300, 30 * 24 * 3600
+	defaultLoginFailLimit, defaultLoginFailWindow                                                            = 5, 15 * 60
+	defaultLoginLockSec                                                                                      = 15 * 60
+	legacyFeishuChannelID, legacyTelegramChannelID                                                           = "feishu", "telegram"
+	notifyChannelTypeTelegram                                                              NotifyChannelType = "telegram"
+	notifyChannelTypeFeishu                                                                NotifyChannelType = "feishu"
+	notifyChannelTypeBark                                                                  NotifyChannelType = "bark"
+	notifyChannelTypeSlack                                                                 NotifyChannelType = "slack"
+	notifyChannelTypeDingtalk                                                              NotifyChannelType = "dingtalk"
+	notifyChannelTypeWecom                                                                 NotifyChannelType = "wecom"
+	notifyChannelTypeEmail                                                                 NotifyChannelType = "email"
+	defaultTelegramAPIEndpoint                                                                               = "https://api.telegram.org"
+	agentUpdateQueueNotFound                                                                                 = agentUpdateQueueStatus("not_found")
+	agentUpdateQueueActive                                                                                   = agentUpdateQueueStatus("active")
+	agentUpdateQueueQueued                                                                                   = agentUpdateQueueStatus("queued")
 )
 
 //go:embed web/dist/index.html web/dist/favicon.svg web/dist/admin/index.html web/dist/assets/*
@@ -2763,8 +2766,21 @@ func normalizeAgentUpdateReportState(state AgentUpdateState) (AgentUpdateState, 
 		return "", false
 	}
 }
+func isAgentUpdateExpiredAt(p *NodeProfile, nowUnix int64) bool {
+	if p == nil || p.AgentUpdate == nil || isAgentUpdateTerminalState(p.AgentUpdateState) || p.AgentUpdate.RequestedAt <= 0 {
+		return false
+	}
+	age := nowUnix - p.AgentUpdate.RequestedAt
+	if age < int64(agentUpdateDispatchTimeout/time.Second) {
+		return false
+	}
+	if age >= agentUpdateHardTimeoutSec {
+		return true
+	}
+	return p.AgentUpdateReportedAt <= 0 || nowUnix-p.AgentUpdateReportedAt >= agentUpdateReportGraceSec
+}
 func expireStaleAgentUpdateLocked(p *NodeProfile, now time.Time) bool {
-	if p == nil || p.AgentUpdate == nil || isAgentUpdateTerminalState(p.AgentUpdateState) || p.AgentUpdate.RequestedAt <= 0 || now.Unix()-p.AgentUpdate.RequestedAt < int64(agentUpdateDispatchTimeout/time.Second) || (p.AgentUpdateReportedAt > 0 && now.Unix()-p.AgentUpdateReportedAt < 600) {
+	if !isAgentUpdateExpiredAt(p, now.Unix()) {
 		return false
 	}
 	p.AgentUpdate, p.AgentUpdateState, p.AgentUpdateLeaseUntil, p.AgentUpdateReportedAt, p.AgentUpdateMessage = nil, agentUpdateStateFailed, 0, now.Unix(), "更新任务超过 1 小时未完成，已自动收口"
@@ -2787,6 +2803,9 @@ func resolveAgentUpdateUnsupportedReason(stats metrics.NodeStats) string {
 		return scIf(strings.EqualFold(strings.TrimSpace(stats.DeployMode), string(updater.DeployModeDocker)),
 			"当前 Docker Agent 未启用远程更新（请更新至支持容器内直接更新的新版镜像并保持 /app 可写）",
 			"当前 Agent 未上报远程更新能力")
+	}
+	if goos, goarch := resolveAgentPlatform(stats); goos != "" && goarch != "" && !isSupportedAgentReleasePlatform(goos, goarch) {
+		return fmt.Sprintf("当前节点平台 (%s/%s) 暂未提供官方 Agent 发行包，暂不支持远程更新", goos, goarch)
 	}
 	return ""
 }
@@ -5532,6 +5551,10 @@ func (s *Store) QueueAgentUpdate(nodeID string, inst AgentUpdateInstruction) (No
 		return NodeProfile{}, agentUpdateQueueNotFound, nil
 	}
 	p := s.ensureProfileLocked(nodeID)
+	now := time.Now()
+	if expireStaleAgentUpdateLocked(p, now) {
+		s.persistDirtyGen++
+	}
 	if p.AgentUpdate != nil && !isAgentUpdateTerminalState(p.AgentUpdateState) {
 		res := cloneNodeProfileValue(p)
 		s.mu.Unlock()
@@ -5546,7 +5569,7 @@ func (s *Store) QueueAgentUpdate(nodeID string, inst AgentUpdateInstruction) (No
 		}
 		inst.ID = id
 	}
-	inst.RequestedAt = time.Now().Unix()
+	inst.RequestedAt = now.Unix()
 	p.AgentUpdate, p.AgentUpdateState, p.AgentUpdateTargetVersion, p.AgentUpdateMessage, p.AgentUpdateLeaseUntil, p.AgentUpdateReportedAt, p.UpdatedAt = scClonePtr(&inst), agentUpdateStatePending, inst.Version, "已下发更新任务，等待 Agent 执行", 0, inst.RequestedAt, inst.RequestedAt
 	s.markAgentConfigRefreshLocked(nodeID)
 	res := cloneNodeProfileValue(p)
@@ -5576,9 +5599,9 @@ func (s *Store) applyAgentUpdateReportNodeLocked(nodeID string, report AgentUpda
 	var lease int64
 	switch state {
 	case agentUpdateStateUpdating:
-		lease = 600
+		lease = agentUpdateUpdatingLeaseSec
 	case agentUpdateStateRestarting:
-		lease = 300
+		lease = agentUpdateRestartingLeaseSec
 	default:
 	}
 	p.AgentUpdateState, p.AgentUpdateMessage, p.AgentUpdateReportedAt, p.UpdatedAt = state, strings.TrimSpace(report.Message), nowU, nowU
@@ -5623,10 +5646,19 @@ func (s *Store) clearStaleFailedAgentUpdateIfCurrent(nodeID, currentVer, latestV
 func (s *Store) DeliverAgentConfig(nodeID string, remoteUpdateCapable bool) (AgentConfig, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cfg, leaseUpdated := s.buildAgentConfigAtLocked(nodeID, time.Now(), remoteUpdateCapable), false
+	now := time.Now()
+	expired := false
+	if p := s.profiles[nodeID]; p != nil {
+		expired = expireStaleAgentUpdateLocked(p, now)
+		if expired {
+			s.persistDirtyGen++
+		}
+	}
+	cfg, leaseUpdated := s.buildAgentConfigAtLocked(nodeID, now, remoteUpdateCapable), expired
 	if cfg.Update != nil && s.profiles[nodeID] != nil {
 		s.profiles[nodeID].AgentUpdateState = agentUpdateStatePending
-		s.profiles[nodeID].AgentUpdateLeaseUntil, leaseUpdated = time.Now().Add(2*time.Minute).Unix(), true
+		s.profiles[nodeID].AgentUpdateLeaseUntil, leaseUpdated = now.Add(time.Duration(agentUpdatePendingLeaseSec)*time.Second).Unix(), true
+		s.persistDirtyGen++
 	}
 	delete(s.configRefresh, nodeID)
 	return cfg, leaseUpdated
@@ -6347,6 +6379,44 @@ func handleReleaseUpdateGate(w http.ResponseWriter, info updater.ReleaseInfo) bo
 	}
 	return false
 }
+func normalizeAgentArch(raw string) string {
+	switch a := scLow(raw); a {
+	case "x86_64", "x64":
+		return "amd64"
+	case "aarch64":
+		return "arm64"
+	case "armv7", "armv7l", "armv6l":
+		return "arm"
+	case "i386", "i486", "i586", "i686", "x86":
+		return "386"
+	default:
+		return a
+	}
+}
+func isSupportedAgentReleasePlatform(goos, goarch string) bool {
+	switch scLow(goos) {
+	case "linux":
+		return goarch == "amd64" || goarch == "arm64" || goarch == "arm"
+	case "darwin", "windows", "freebsd":
+		return goarch == "amd64" || goarch == "arm64"
+	default:
+		return false
+	}
+}
+func validateAgentUpdatePlatform(goos, goarch string) string {
+	switch {
+	case goos == "" && goarch == "":
+		return "当前节点还没有上报操作系统和架构信息"
+	case goos == "":
+		return "当前节点还没有上报操作系统信息"
+	case goarch == "":
+		return "当前节点还没有上报 CPU 架构信息"
+	case !isSupportedAgentReleasePlatform(goos, goarch):
+		return fmt.Sprintf("当前节点平台 (%s/%s) 暂未提供官方 Agent 发行包，暂不支持远程更新", goos, goarch)
+	default:
+		return ""
+	}
+}
 func resolveAgentPlatform(stats metrics.NodeStats) (string, string) {
 	osL := scLow(stats.OS)
 	var goos string
@@ -6359,10 +6429,20 @@ func resolveAgentPlatform(stats metrics.NodeStats) (string, string) {
 		goos = "darwin"
 	case strings.Contains(osL, "freebsd"):
 		goos = "freebsd"
+	case strings.Contains(osL, "openbsd"):
+		goos = "openbsd"
+	case strings.Contains(osL, "netbsd"):
+		goos = "netbsd"
+	case strings.Contains(osL, "dragonfly"):
+		goos = "dragonfly"
+	case strings.Contains(osL, "solaris") || strings.Contains(osL, "sunos") || strings.Contains(osL, "illumos"):
+		goos = "solaris"
+	case strings.Contains(osL, "aix"):
+		goos = "aix"
 	default:
 		goos = "linux"
 	}
-	return goos, strings.TrimSpace(stats.Arch)
+	return goos, normalizeAgentArch(stats.Arch)
 }
 func scFinishNodePurge(w http.ResponseWriter, store *Store, hub *Hub, okStatus, errStatus, action string, err error) {
 	var partial *historyCleanupError
@@ -6875,8 +6955,7 @@ func scHashProfile(id string, p *NodeProfile, tickU int64, tickW, snapW *[32][2]
 	rd := normalizeTrafficResetDay(p.TrafficResetDay)
 	cs, ncs := snapW[rd][0], snapW[rd][1]
 	needRec := chk && ((p.AutoRenew && p.ExpireAt > 0 && p.RenewIntervalSec > 0 && tickU >= p.ExpireAt) ||
-		(p.AgentUpdate != nil && !isAgentUpdateTerminalState(p.AgentUpdateState) && p.AgentUpdate.RequestedAt > 0 &&
-			tickU-p.AgentUpdate.RequestedAt >= int64(agentUpdateDispatchTimeout/time.Second) && (p.AgentUpdateReportedAt <= 0 || tickU-p.AgentUpdateReportedAt >= 600)))
+		isAgentUpdateExpiredAt(p, tickU))
 	if tc := p.TrafficCounter; tc != nil {
 		h.u64(1)
 		h.u64(uint64(tc.CycleStart))
@@ -7923,12 +8002,17 @@ func releaseUpdateAssetError(c *updater.Client, dockerManaged bool, missingMsg s
 	return ""
 }
 func agentUpdateReleaseAssetError(stats metrics.NodeStats, info updater.ReleaseInfo) string {
+	goos, goarch := resolveAgentPlatform(stats)
+	if msg := validateAgentUpdatePlatform(goos, goarch); msg != "" {
+		return msg
+	}
 	c := updater.NewClient(updater.DefaultRepo, updater.KindAgent, "")
-	c.GOOS, c.GOARCH = resolveAgentPlatform(stats)
-	return releaseUpdateAssetError(c, false, "未找到当前节点平台对应的 Agent 安装包", info)
+	c.GOOS, c.GOARCH = goos, goarch
+	return releaseUpdateAssetError(c, false, fmt.Sprintf("未找到当前节点平台 (%s/%s) 对应的 Agent 安装包", goos, goarch), info)
 }
 func buildAgentUpdateView(stats metrics.NodeStats, info updater.ReleaseInfo, msg string) AgentUpdateView {
-	return AgentUpdateView{strings.TrimSpace(stats.AgentVersion), strings.TrimSpace(info.LatestVersion), info.HasUpdate, resolveAgentUpdateSupported(stats), resolveAgentUpdateMode(stats), strings.TrimSpace(msg), strings.TrimSpace(info.HTMLURL), strings.TrimSpace(info.PublishedAt)}
+	supported := resolveAgentUpdateSupported(stats) && strings.TrimSpace(msg) == ""
+	return AgentUpdateView{strings.TrimSpace(stats.AgentVersion), strings.TrimSpace(info.LatestVersion), info.HasUpdate, supported, resolveAgentUpdateMode(stats), strings.TrimSpace(msg), strings.TrimSpace(info.HTMLURL), strings.TrimSpace(info.PublishedAt)}
 }
 func (e *agentAPIError) Error() string {
 	if e == nil {
@@ -8089,6 +8173,7 @@ func (a *agentAPI) config(nodeID, token string, cap bool) (AgentConfig, *agentAP
 	cfg, leased := a.store.DeliverAgentConfig(id, cap)
 	unlock()
 	a.store.scPersistIf(leased)
+	scWhen(leased, func() { broadcastStoreSnapshot(a.hub, a.store) })
 	return cfg, nil
 }
 func agentRemoteUpdateCapable(c []string) bool {
@@ -9105,6 +9190,10 @@ func handleAdminNodeAgentUpdate(w http.ResponseWriter, r *http.Request, store *S
 	if msg == "" && strings.TrimSpace(stats.AgentVersion) == "" {
 		msg = "当前节点还没有上报 Agent 版本"
 	}
+	goos, goarch := resolveAgentPlatform(stats)
+	if msg == "" {
+		msg = validateAgentUpdatePlatform(goos, goarch)
+	}
 	if msg != "" {
 		if r.Method == http.MethodGet {
 			return buildAgentUpdateView(stats, updater.ReleaseInfo{}, msg), nil
@@ -9113,7 +9202,6 @@ func handleAdminNodeAgentUpdate(w http.ResponseWriter, r *http.Request, store *S
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	ver := strings.TrimSpace(stats.AgentVersion)
-	goos, goarch := resolveAgentPlatform(stats)
 	key, now := ver+"\x00"+goos+"\x00"+goarch, time.Now()
 	var (
 		hit  bool
@@ -9148,7 +9236,11 @@ func handleAdminNodeAgentUpdate(w http.ResponseWriter, r *http.Request, store *S
 		broadcastStoreSnapshot(hub, store)
 	}
 	if r.Method == http.MethodGet {
-		return buildAgentUpdateView(stats, info, ""), nil
+		assetMsg := ""
+		if info.HasUpdate {
+			assetMsg = agentUpdateReleaseAssetError(stats, info)
+		}
+		return buildAgentUpdateView(stats, info, assetMsg), nil
 	}
 	if handleReleaseUpdateGate(w, info) {
 		return nil, nil
